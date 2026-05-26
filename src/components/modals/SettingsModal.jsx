@@ -1,0 +1,172 @@
+import { useState } from 'react';
+import { Webhook, Send, Check, AlertCircle, Settings2, Euro } from 'lucide-react';
+import Modal from '../ui/Modal';
+import Field from '../ui/Field';
+import { detectWebhookType, testWebhook } from '../../lib/webhook';
+import { DEFAULT_PRICING } from '../../lib/pricing';
+
+export default function SettingsModal({ currentUrl, currentPricing, onSave, onClose }) {
+  const [tab, setTab] = useState('webhook');
+  const [url, setUrl] = useState(currentUrl || '');
+  const [pricing, setPricing] = useState({ ...DEFAULT_PRICING, ...(currentPricing || {}) });
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState(null);
+
+  const type = detectWebhookType(url);
+
+  const handleTest = async () => {
+    if (!url.trim()) return;
+    setTesting(true);
+    setTestResult(null);
+    const ok = await testWebhook(url);
+    setTestResult(ok ? 'success' : 'error');
+    setTesting(false);
+  };
+
+  const handleSave = () => {
+    onSave({ webhookUrl: url.trim(), pricing });
+  };
+
+  return (
+    <Modal onClose={onClose} size="lg">
+      <div className="flex items-center gap-2 text-[11px] font-mono tracking-[0.2em] text-zinc-500 mb-2">
+        <Settings2 className="w-3.5 h-3.5" /> PARAMÈTRES
+      </div>
+      <h3 className="text-2xl font-bold text-zinc-900 mb-4">Configuration</h3>
+
+      {/* Onglets */}
+      <div className="flex gap-1 mb-5 border-b border-zinc-200 -mx-6 px-6">
+        <TabBtn active={tab === 'webhook'} onClick={() => setTab('webhook')} icon={Webhook}>Notifications</TabBtn>
+        <TabBtn active={tab === 'pricing'} onClick={() => setTab('pricing')} icon={Euro}>Tarifs</TabBtn>
+      </div>
+
+      {tab === 'webhook' && (
+        <WebhookSettings
+          url={url}
+          setUrl={(v) => { setUrl(v); setTestResult(null); }}
+          type={type}
+          testing={testing}
+          testResult={testResult}
+          onTest={handleTest}
+        />
+      )}
+
+      {tab === 'pricing' && (
+        <PricingSettings pricing={pricing} setPricing={setPricing} />
+      )}
+
+      <div className="flex gap-2 mt-6 justify-end">
+        <button onClick={onClose} className="btn btn-secondary">ANNULER</button>
+        <button onClick={handleSave} className="btn btn-primary">ENREGISTRER</button>
+      </div>
+    </Modal>
+  );
+}
+
+function TabBtn({ active, onClick, icon: Icon, children }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition ${
+        active
+          ? 'text-violet-700 border-violet-600'
+          : 'text-zinc-500 border-transparent hover:text-zinc-900'
+      }`}
+    >
+      <Icon className="w-4 h-4" /> {children}
+    </button>
+  );
+}
+
+function WebhookSettings({ url, setUrl, type, testing, testResult, onTest }) {
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs space-y-1.5 text-amber-900">
+        <div className="font-mono font-bold">COMMENT OBTENIR UN WEBHOOK ?</div>
+        <div><strong>Discord</strong> (recommandé) :</div>
+        <ol className="list-decimal list-inside space-y-0.5 ml-1">
+          <li>Ouvre/crée un canal sur ton serveur Discord</li>
+          <li>Icône ⚙️ du canal → Intégrations → Webhooks → Nouveau webhook</li>
+          <li>Copie l'URL du webhook et colle-la ci-dessous</li>
+          <li>Active les notifs Discord sur ton tel pour ce canal</li>
+        </ol>
+        <div className="mt-1"><strong>Slack</strong> : Apps → Incoming Webhooks → Add to workspace → copier l'URL.</div>
+      </div>
+
+      <Field label="URL du webhook">
+        <input
+          type="url"
+          className="field font-mono text-sm"
+          placeholder="https://discord.com/api/webhooks/…"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+      </Field>
+
+      {url && type && (
+        <div className="text-xs flex items-center gap-1.5 text-zinc-600">
+          <Webhook className="w-3.5 h-3.5" />
+          Type détecté : <span className="font-bold">{type}</span>
+        </div>
+      )}
+
+      {testResult === 'success' && (
+        <div className="rounded-lg p-3 border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-center gap-2">
+          <Check className="w-4 h-4" /> Test envoyé ! Vérifie ton canal.
+        </div>
+      )}
+      {testResult === 'error' && (
+        <div className="rounded-lg p-3 border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+          <div>Échec de l'envoi. Vérifie l'URL. Sur certains réseaux d'entreprise les webhooks sont bloqués.</div>
+        </div>
+      )}
+
+      <button onClick={onTest} disabled={!url.trim() || testing} className="btn btn-secondary">
+        <Send className={`w-3.5 h-3.5 ${testing ? 'spin-slow' : ''}`} />
+        {testing ? 'ENVOI…' : 'TESTER LE WEBHOOK'}
+      </button>
+    </div>
+  );
+}
+
+function PricingSettings({ pricing, setPricing }) {
+  const update = (k, v) => setPricing({ ...pricing, [k]: v });
+  const num = (v) => parseFloat(v) || 0;
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-zinc-500">
+        Ces tarifs servent à estimer automatiquement le prix d'une pièce à partir du volume de son STL.
+        L'estimation reste indicative — elle s'affiche au demandeur uniquement à titre d'information.
+      </p>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <Field label="Prix filament" hint="€ par kg">
+          <input type="number" step="0.5" className="field" value={pricing.filamentPricePerKg}
+            onChange={(e) => update('filamentPricePerKg', num(e.target.value))} />
+        </Field>
+        <Field label="Tarif machine" hint="€ par heure d'impression">
+          <input type="number" step="0.1" className="field" value={pricing.machineHourlyRate}
+            onChange={(e) => update('machineHourlyRate', num(e.target.value))} />
+        </Field>
+        <Field label="Remplissage par défaut" hint="0 à 1 (ex: 0.20 = 20 %)">
+          <input type="number" step="0.05" min="0" max="1" className="field" value={pricing.defaultInfill}
+            onChange={(e) => update('defaultInfill', num(e.target.value))} />
+        </Field>
+        <Field label="Densité filament" hint="g/cm³ — PLA ≈ 1.24, PETG ≈ 1.27">
+          <input type="number" step="0.01" className="field" value={pricing.defaultDensity}
+            onChange={(e) => update('defaultDensity', num(e.target.value))} />
+        </Field>
+        <Field label="Vitesse" hint="cm³ imprimés par heure">
+          <input type="number" step="1" className="field" value={pricing.speedCm3PerHour}
+            onChange={(e) => update('speedCm3PerHour', num(e.target.value))} />
+        </Field>
+        <Field label="Marge" hint="0 à 1 (ex: 0.10 = +10 %)">
+          <input type="number" step="0.05" min="0" max="1" className="field" value={pricing.margin}
+            onChange={(e) => update('margin', num(e.target.value))} />
+        </Field>
+      </div>
+    </div>
+  );
+}

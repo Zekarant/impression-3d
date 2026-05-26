@@ -1,0 +1,159 @@
+import { useState } from 'react';
+import {
+  Inbox, Loader, FileText, Package, ChevronRight,
+  ThumbsUp, ThumbsDown, Play, CheckCircle2, XCircle, Check,
+  ChevronUp, ChevronDown, Trash2,
+} from 'lucide-react';
+import SectionHeader from '../ui/SectionHeader';
+import AdminSection from '../admin/AdminSection';
+import AdminCard from '../admin/AdminCard';
+import AdminActions from '../admin/AdminActions';
+import AdminMembers from '../admin/AdminMembers';
+
+export default function AdminView({ requests, queuePositions, members = [], onUpdate, onDelete, onMove, onReject }) {
+  const [showHistory, setShowHistory] = useState(false);
+
+  const pending   = requests.filter(r => r.status === 'pending');
+  const accepted  = requests.filter(r => r.status === 'accepted');
+  const printing  = requests.filter(r => r.status === 'printing');
+  const completed = requests.filter(r => r.status === 'completed');
+  const history   = requests.filter(r => r.status === 'picked_up' || r.status === 'rejected');
+
+  return (
+    <div>
+      <SectionHeader
+        eyebrow="/ Tableau de bord"
+        title="Administration"
+        desc="Valide, refuse, lance les impressions et suis l'historique."
+      />
+
+      <AdminSection
+        title="À valider"
+        icon={Inbox}
+        count={pending.length}
+        emphasis={pending.length > 0}
+        emptyMsg="Aucune demande en attente de validation."
+      >
+        {pending.map(req => (
+          <AdminCard key={req.id} req={req}>
+            <AdminActions
+              primary={[
+                { label: 'ACCEPTER', icon: ThumbsUp, color: 'green', onClick: () => onUpdate(req.id, { status: 'accepted' }) },
+                { label: 'REFUSER',  icon: ThumbsDown, color: 'red',  onClick: () => onReject(req.id) },
+              ]}
+              secondary={[
+                { label: 'Supprimer', icon: Trash2, onClick: () => onDelete(req.id) },
+              ]}
+            />
+          </AdminCard>
+        ))}
+      </AdminSection>
+
+      <AdminSection
+        title="En impression"
+        icon={Loader}
+        count={printing.length}
+        spinIcon
+        emptyMsg="Aucune impression en cours."
+      >
+        {printing.map(req => (
+          <AdminCard key={req.id} req={req} position={queuePositions[req.id]}>
+            <AdminActions
+              primary={[
+                { label: 'TERMINÉ', icon: CheckCircle2, color: 'green', onClick: () => onUpdate(req.id, { status: 'completed' }) },
+              ]}
+              secondary={[
+                { label: 'Remettre en file', icon: ChevronUp, onClick: () => onUpdate(req.id, { status: 'accepted' }) },
+                { label: 'Refuser', icon: XCircle, onClick: () => onReject(req.id) },
+              ]}
+            />
+          </AdminCard>
+        ))}
+      </AdminSection>
+
+      <AdminSection
+        title="En file d'attente"
+        icon={FileText}
+        count={accepted.length}
+        emptyMsg="La file est vide."
+      >
+        {accepted.map((req, idx) => (
+          <AdminCard key={req.id} req={req} position={queuePositions[req.id]}>
+            <div className="flex flex-wrap items-center gap-2">
+              <button onClick={() => onMove(req.id, -1)} disabled={idx === 0} className="btn-icon" title="Monter">
+                <ChevronUp className="w-4 h-4" />
+              </button>
+              <button onClick={() => onMove(req.id, 1)} disabled={idx === accepted.length - 1} className="btn-icon" title="Descendre">
+                <ChevronDown className="w-4 h-4" />
+              </button>
+              <div className="flex-1" />
+              <AdminActions
+                primary={[
+                  { label: 'LANCER', icon: Play, color: 'blue', onClick: () => onUpdate(req.id, { status: 'printing' }) },
+                ]}
+                secondary={[
+                  { label: 'Refuser', icon: XCircle, onClick: () => onReject(req.id) },
+                  { label: 'Supprimer', icon: Trash2, onClick: () => onDelete(req.id) },
+                ]}
+              />
+            </div>
+          </AdminCard>
+        ))}
+      </AdminSection>
+
+      <AdminSection
+        title="À récupérer"
+        icon={Package}
+        count={completed.length}
+        emptyMsg="Aucune pièce à remettre."
+      >
+        {completed.map(req => (
+          <AdminCard key={req.id} req={req}>
+            <AdminActions
+              primary={[
+                { label: 'MARQUER RÉCUPÉRÉ', icon: Check, color: 'green', onClick: () => onUpdate(req.id, { status: 'picked_up' }) },
+              ]}
+              secondary={[
+                { label: 'Remettre en file', icon: ChevronUp, onClick: () => onUpdate(req.id, { status: 'accepted' }) },
+              ]}
+            />
+          </AdminCard>
+        ))}
+      </AdminSection>
+
+      <AdminMembers members={members} />
+
+      <div className="mt-8 border-t border-zinc-200 pt-6">
+        <button
+          onClick={() => setShowHistory(!showHistory)}
+          className="inline-flex items-center gap-2 text-sm font-mono tracking-wider text-zinc-500 hover:text-zinc-900 transition"
+        >
+          <ChevronRight className={`w-4 h-4 transition-transform ${showHistory ? 'rotate-90' : ''}`} />
+          HISTORIQUE ({history.length})
+        </button>
+        {showHistory && (
+          <div className="mt-4 space-y-2">
+            {history.length === 0 ? (
+              <div className="text-sm text-zinc-400 italic">Aucun historique pour le moment.</div>
+            ) : (
+              history
+                .sort((a, b) => b.createdAt - a.createdAt)
+                .map(req => (
+                  <AdminCard key={req.id} req={req} compact>
+                    <button
+                      onClick={() => onDelete(req.id)}
+                      className="btn-icon"
+                      style={{ color: '#dc2626', borderColor: '#fecaca' }}
+                      title="Supprimer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </AdminCard>
+                ))
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,189 @@
+# Impression Queue — Station Creality K2 Combo
+
+Application web de gestion de file d'attente pour une imprimante 3D partagée.
+Permet aux utilisateurs de soumettre des demandes d'impression et au propriétaire
+de l'imprimante de les valider, suivre et facturer.
+
+## Fonctionnalités
+
+- 📋 **File d'attente publique** : soumission d'une demande (nom, pièce, couleur(s), fichier STL/lien, description)
+- 🎨 **Multi-couleurs** : support du système CFS du K2 Combo (jusqu'à 4 couleurs ordonnées)
+- 🔐 **Connexion Google requise** pour soumettre une demande et accéder à « Mes demandes » (filtrage automatique par compte). La file d'attente reste visible publiquement. *Si Firebase n'est pas configuré, l'app reste totalement ouverte (mode local).*
+- 🔒 **Mode propriétaire** : protégé par PIN, valide / refuse / lance / termine les impressions
+- 💶 **Estimation automatique du prix** : si un STL est joint, le volume est calculé côté client et le prix estimé selon les tarifs admin
+- 🔔 **Notifications webhook** : Discord / Slack à chaque nouvelle demande
+- ☁️ **Synchronisation cloud** (optionnelle) : Firebase Auth (Google) + Firestore pour partager la file entre plusieurs utilisateurs en temps réel
+- 💾 **Mode hors-ligne** : si Firebase n'est pas configuré, l'app fonctionne en mode local (localStorage)
+
+## Architecture
+
+```
+src/
+├── main.jsx                 Bootstrap React
+├── App.jsx                  Racine, monte PrintQueueApp
+├── PrintQueueApp.jsx        Orchestrateur (~150 lignes)
+├── index.css                Tailwind + design system (palette indigo/violet)
+│
+├── constants/
+│   ├── statuses.js          Définitions des statuts + tons de couleur
+│   └── colors.js            Palette de couleurs filament
+│
+├── lib/
+│   ├── storage.js           Abstraction Firestore ⇄ localStorage
+│   ├── pricing.js           Estimation du prix (volume → poids → €)
+│   ├── stl-parser.js        Parser STL binaire/ASCII (volume cm³)
+│   ├── webhook.js           Notifications Discord/Slack
+│   └── utils.js             Helpers (uid, formatters)
+│
+├── firebase/
+│   └── config.js            Init Firebase (lit les env vars Vite)
+│
+├── hooks/
+│   ├── useAuth.js           Connexion Google
+│   ├── useRequests.js       CRUD + sync temps réel + stats
+│   └── useToast.js          Toast léger
+│
+└── components/
+    ├── ui/                  Atomes (Modal, Toast, Field, StatCell, …)
+    ├── layout/              Header, Footer
+    ├── request/             RequestCard, ColorSwatches
+    ├── forms/               SubmissionForm, ColorPicker, PriceEstimator
+    ├── modals/              Pin, Confirm, Reject, Settings
+    ├── admin/               AdminSection, AdminCard, AdminActions
+    └── views/               QueueView, MyRequestsView, AdminView
+```
+
+Le composant `PrintQueueApp` orchestre uniquement les hooks et délègue tout le
+rendu aux vues. La logique métier (stockage, calcul, notifications) est isolée
+dans `lib/`. Aucun composant ne dépend directement de Firebase : l'abstraction
+`storage.js` choisit le backend approprié.
+
+## Installation locale
+
+```bash
+npm install
+npm run dev
+```
+
+L'app démarre sur `http://localhost:5173`. **Sans Firebase configuré**, elle
+fonctionne en mode local : les données sont stockées dans le `localStorage` du
+navigateur (mono-utilisateur).
+
+## Configurer Firebase (synchronisation cloud)
+
+1. **Créer un projet Firebase**
+   - Va sur [console.firebase.google.com](https://console.firebase.google.com/)
+   - Clique sur « Ajouter un projet » → donne-lui un nom
+   - Désactive Google Analytics si tu veux (pas requis)
+
+2. **Activer Authentication**
+   - Sidebar → « Authentication » → « Get started »
+   - Onglet « Sign-in method » → active **Google**
+   - Renseigne ton email d'assistance
+
+3. **Activer Firestore Database**
+   - Sidebar → « Firestore Database » → « Create database »
+   - Choisis « Start in production mode » + la région la plus proche (`eur3` pour la France)
+   - Une fois créée, va dans l'onglet « Rules » et colle :
+     ```
+     rules_version = '2';
+     service cloud.firestore {
+       match /databases/{database}/documents {
+         // File d'attente partagée
+         match /queue/{document} {
+           allow read, write: if request.auth != null;
+         }
+         // Profils utilisateurs : chacun n'écrit que son propre doc,
+         // tous les authentifiés peuvent lire la liste (pour l'admin).
+         match /users/{userId} {
+           allow read: if request.auth != null;
+           allow write: if request.auth != null && request.auth.uid == userId;
+         }
+       }
+     }
+     ```
+     → seuls les utilisateurs connectés peuvent lire/écrire.
+
+4. **Récupérer la config**
+   - Paramètres du projet (engrenage) → « Vos applications » → icône `</>` (Web)
+   - Donne un surnom à l'app → « Enregistrer l'application »
+   - Copie l'objet `firebaseConfig` qui s'affiche
+
+5. **Créer `.env.local`** à la racine du projet :
+   ```env
+   # Firebase
+   VITE_FIREBASE_API_KEY=AIza…
+   VITE_FIREBASE_AUTH_DOMAIN=ton-projet.firebaseapp.com
+   VITE_FIREBASE_PROJECT_ID=ton-projet
+   VITE_FIREBASE_STORAGE_BUCKET=ton-projet.appspot.com
+   VITE_FIREBASE_MESSAGING_SENDER_ID=123456789
+   VITE_FIREBASE_APP_ID=1:123456789:web:abc…
+
+   # Liste des emails autorisés à activer le mode propriétaire (CSV).
+   # Si défini, le PIN est désactivé : seul un email de la liste passe admin.
+   VITE_ADMIN_EMAILS=colin42660@gmail.com
+
+   # Webhook Discord par défaut (optionnel — sinon configurable dans l'UI)
+   # ⚠️ Visible publiquement dans le bundle JS si tu la mets ici.
+   VITE_DEFAULT_WEBHOOK_URL=https://discord.com/api/webhooks/…
+   ```
+
+6. **Redémarre** `npm run dev`. Le footer doit afficher « SYNC CLOUD » au lieu de « STOCKAGE LOCAL ».
+
+> 💡 Si tu modifies ces variables, redémarre Vite : il ne recharge pas les `.env` à chaud.
+
+## Déployer sur Vercel (gratuit)
+
+1. **Pousser le code sur GitHub** (repo public ou privé)
+2. Va sur [vercel.com](https://vercel.com/) → « Add New… » → « Project »
+3. Importe le repo GitHub → Vercel détecte Vite automatiquement
+4. **Variables d'environnement** : avant de cliquer « Deploy », ajoute toutes les `VITE_FIREBASE_*` de ton `.env.local`
+5. Clique « Deploy » → ~1 minute plus tard, l'app est en ligne
+6. Retourne dans la **console Firebase → Authentication → Settings → Authorized domains** et ajoute le domaine Vercel (`ton-app.vercel.app`), sinon le sign-in échouera.
+
+Chaque `git push` redéploie automatiquement.
+
+## Estimation du prix
+
+L'estimation est calculée **uniquement si l'utilisateur joint un fichier STL**.
+Le parser lit le volume du mesh côté client, puis :
+
+```
+poids   = volume × densité × (coque + (1 − coque) × infill)
+durée   = volume / vitesse
+prix    = (poids/1000 × €filament) + (durée × €machine)
+total   = prix × (1 + marge)
+```
+
+Tous les paramètres sont configurables par le propriétaire dans **Paramètres → Tarifs** :
+
+| Paramètre | Défaut | Description |
+|-----------|--------|-------------|
+| `filamentPricePerKg` | 25 € | Prix du kg de filament |
+| `machineHourlyRate` | 1.50 € | Tarif horaire machine (élec + amortissement) |
+| `defaultInfill` | 0.20 | Remplissage moyen (0 à 1) |
+| `defaultDensity` | 1.24 g/cm³ | Densité (PLA ≈ 1.24, PETG ≈ 1.27) |
+| `speedCm3PerHour` | 12 | Débit estimé (cm³/h) |
+| `margin` | 0 | Marge appliquée (0 à 1) |
+
+> ⚠️ L'estimation est **indicative**. Une pièce avec beaucoup de supports, un infill élevé ou des paramètres slicer particuliers peut coûter sensiblement plus.
+
+## Configurer les notifications Discord/Slack
+
+Dans **Paramètres → Notifications** (mode propriétaire) :
+- **Discord** : ⚙️ d'un canal → Intégrations → Webhooks → Nouveau → copier l'URL
+- **Slack** : Apps → Incoming Webhooks → Add to workspace → choisir un canal → copier l'URL
+
+Colle l'URL puis clique sur **TESTER** pour vérifier.
+
+## Stack
+
+- **React 19** + **Vite 8** — outillage minimal et rapide
+- **Tailwind 4** — design system custom (palette indigo/violet)
+- **Firebase 11** (modulaire) — Auth + Firestore
+- **lucide-react** — icônes
+
+## Versions
+
+- **v2.0** — Refonte SOLID (1 fichier → ~25 modules), DA indigo/violet, Firebase Auth + Firestore, estimation prix via parsing STL, déploiement Vercel
+- **v1.0** — Version initiale (un seul fichier `PrintQueueApp.jsx`, style néobrutaliste orange, localStorage uniquement)

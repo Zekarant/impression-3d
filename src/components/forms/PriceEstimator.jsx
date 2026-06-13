@@ -11,7 +11,7 @@ export default function PriceEstimator({ estimate, format }) {
         <Info className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
         <div>
           <div className="font-medium text-zinc-700">Aucune estimation disponible</div>
-          <div className="text-xs mt-0.5">Joins un fichier STL pour obtenir une estimation automatique du prix.</div>
+          <div className="text-xs mt-0.5">Joins un fichier STL ou 3MF pour obtenir une estimation automatique du prix.</div>
         </div>
       </div>
     );
@@ -25,7 +25,7 @@ export default function PriceEstimator({ estimate, format }) {
         </div>
         {format && (
           <div className="text-[10px] font-mono text-zinc-500">
-            STL {format}
+            {format === '3mf' ? '3MF' : `STL ${format}`}
           </div>
         )}
       </div>

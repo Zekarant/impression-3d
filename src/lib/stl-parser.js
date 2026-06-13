@@ -49,7 +49,8 @@ const parseAscii = (text) => {
   return Math.abs(volumeMm3);
 };
 
-const signedTetraVolume = (x1, y1, z1, x2, y2, z2, x3, y3, z3) =>
+// Volume signé du tétraèdre (origine, p1, p2, p3). Réutilisé par le parser 3MF.
+export const signedTetraVolume = (x1, y1, z1, x2, y2, z2, x3, y3, z3) =>
   (x1 * (y2 * z3 - y3 * z2) - x2 * (y1 * z3 - y3 * z1) + x3 * (y1 * z2 - y2 * z1)) / 6;
 
 // Lit un File ou Blob STL et renvoie { volumeCm3, format }.
@@ -65,7 +66,8 @@ export async function parseSTL(file) {
     if (!text.includes('vertex')) return null;
     const volumeMm3 = parseAscii(text);
     return { volumeCm3: volumeMm3 / 1000, format: 'ascii' };
-  } catch {
+  } catch (e) {
+    console.warn('[parseSTL] échec:', e);
     return null;
   }
 }

@@ -23,16 +23,19 @@ export const DEFAULT_PRICING = {
   margin: 0,
 };
 
-export function estimatePrice({ volumeCm3, quantity = 1 }, pricing = DEFAULT_PRICING) {
+// `density` (optionnel) surcharge la densité par défaut : permet d'utiliser la
+// densité réelle du matériau choisi (PLA, PETG, TPU…) pour affiner le poids.
+export function estimatePrice({ volumeCm3, quantity = 1, density }, pricing = DEFAULT_PRICING) {
   if (!volumeCm3 || volumeCm3 <= 0) return null;
   const p = { ...DEFAULT_PRICING, ...pricing };
+  const effectiveDensity = density || p.defaultDensity;
 
   // Volume effectif = volume coque + volume rempli
   // Approximation : la coque pèse ~30% du volume plein, le reste est multiplié par l'infill
   const shellFraction = 0.30;
   const effectiveVolume = volumeCm3 * (shellFraction + (1 - shellFraction) * p.defaultInfill);
 
-  const grams = effectiveVolume * p.defaultDensity;
+  const grams = effectiveVolume * effectiveDensity;
   const hours = volumeCm3 / Math.max(1, p.speedCm3PerHour);
 
   const filamentCost = (grams / 1000) * p.filamentPricePerKg;

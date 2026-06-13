@@ -1,9 +1,12 @@
-import { User, Layers, Link2, ExternalLink, Upload, Euro } from 'lucide-react';
+import { User, Layers, Link2, ExternalLink, Euro, CalendarClock } from 'lucide-react';
 import { formatDateTime, formatEuros } from '../../lib/utils';
+import { materialName } from '../../constants/materials';
 import ColorSwatches from '../request/ColorSwatches';
 import StatusBadge from '../ui/StatusBadge';
+import PrintProgress from '../request/PrintProgress';
+import FileAttachment from '../request/FileAttachment';
 
-export default function AdminCard({ req, position, compact, children }) {
+export default function AdminCard({ req, position, scheduleEntry, compact, children }) {
   return (
     <div className="card p-3">
       <div className="flex flex-wrap items-start gap-3">
@@ -28,6 +31,11 @@ export default function AdminCard({ req, position, compact, children }) {
           <div className="text-xs text-zinc-500 flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-0.5">
             <span className="inline-flex items-center gap-1"><User className="w-3 h-3" /> {req.firstName} {req.lastName}</span>
             <ColorSwatches req={req} size="xs" />
+            {materialName(req.material) && (
+              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600">
+                {materialName(req.material)}
+              </span>
+            )}
             <span className="font-mono">{formatDateTime(req.createdAt)}</span>
             {req.estimate?.total !== undefined && req.estimate?.total !== null && (
               <span className="inline-flex items-center gap-1 font-mono text-violet-700">
@@ -46,12 +54,16 @@ export default function AdminCard({ req, position, compact, children }) {
                   <Link2 className="w-3 h-3" /> Lien externe <ExternalLink className="w-2.5 h-2.5" />
                 </a>
               )}
-              {req.file && (
-                <a href={req.file.data} download={req.file.name}
-                   className="inline-flex items-center gap-1 text-violet-700 hover:underline">
-                  <Upload className="w-3 h-3" /> {req.file.name}
-                </a>
+              {req.file && (req.file.fileId || req.file.url || req.file.data) && (
+                <FileAttachment file={req.file} showPreview={false} />
               )}
+            </div>
+          )}
+          {!compact && req.status === 'printing' && <PrintProgress req={req} />}
+          {!compact && req.status === 'accepted' && scheduleEntry && (
+            <div className="mt-1.5 text-[11px] font-mono text-zinc-500 inline-flex items-center gap-1.5">
+              <CalendarClock className="w-3 h-3 text-zinc-400" />
+              Passage ≈ {formatDateTime(scheduleEntry.startAt)}
             </div>
           )}
           {compact && (

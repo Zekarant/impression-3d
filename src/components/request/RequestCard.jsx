@@ -1,14 +1,17 @@
 import { useState } from 'react';
 import {
-  User, Layers, Link2, ExternalLink, Upload, Settings2,
-  ChevronUp, ChevronDown, Trash2, Clock, Euro,
+  User, Layers, Link2, ExternalLink, Settings2,
+  ChevronUp, ChevronDown, Trash2, Clock, Euro, CalendarClock,
 } from 'lucide-react';
 import { STATUSES, STATUS_TONES, isActive, isPending } from '../../constants/statuses';
-import { formatDate, formatEuros, cls } from '../../lib/utils';
+import { materialName } from '../../constants/materials';
+import { formatDate, formatDateTime, formatEuros, cls } from '../../lib/utils';
 import StatusBadge from '../ui/StatusBadge';
 import ColorSwatches from './ColorSwatches';
+import PrintProgress from './PrintProgress';
+import FileAttachment from './FileAttachment';
 
-export default function RequestCard({ req, position, isAdmin, isFirst, isLast, onUpdate, onDelete, onMove, onReject }) {
+export default function RequestCard({ req, position, scheduleEntry, isAdmin, isFirst, isLast, onUpdate, onDelete, onMove, onReject }) {
   const [expanded, setExpanded] = useState(false);
   const status = STATUSES[req.status];
   const tone = STATUS_TONES[status.tone];
@@ -63,6 +66,11 @@ export default function RequestCard({ req, position, isAdmin, isFirst, isLast, o
             <div className="text-sm text-zinc-500 flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="inline-flex items-center gap-1"><User className="w-3 h-3" /> {req.firstName} {req.lastName}</span>
               <ColorSwatches req={req} />
+              {materialName(req.material) && (
+                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600">
+                  {materialName(req.material)}
+                </span>
+              )}
               <span className="font-mono text-xs">{formatDate(req.createdAt)}</span>
               {req.estimate?.total !== undefined && req.estimate?.total !== null && (
                 <span className="inline-flex items-center gap-1 font-mono text-xs text-violet-700 bg-violet-50 px-1.5 py-0.5 rounded">
@@ -82,6 +90,17 @@ export default function RequestCard({ req, position, isAdmin, isFirst, isLast, o
         <div className="mt-3 sm:hidden">
           <StatusBadge status={req.status} />
         </div>
+
+        {/* Progression d'impression (toujours visible si en cours) */}
+        {printing && <PrintProgress req={req} />}
+
+        {/* Passage estimé pour les demandes en file */}
+        {req.status === 'accepted' && scheduleEntry && (
+          <div className="mt-2 text-[11px] font-mono text-zinc-500 inline-flex items-center gap-1.5">
+            <CalendarClock className="w-3.5 h-3.5 text-zinc-400" />
+            Passage estimé ≈ {formatDateTime(scheduleEntry.startAt)}
+          </div>
+        )}
 
         {canToggle && (
           <button
@@ -109,14 +128,9 @@ export default function RequestCard({ req, position, isAdmin, isFirst, isLast, o
                 </a>
               </Detail>
             )}
-            {req.file && (
+            {req.file && (req.file.fileId || req.file.url || req.file.data) && (
               <Detail label="FICHIER">
-                <a href={req.file.data} download={req.file.name}
-                   className="inline-flex items-center gap-1.5 text-violet-700 hover:text-violet-900 hover:underline">
-                  <Upload className="w-3.5 h-3.5" />
-                  {req.file.name}
-                  <span className="text-zinc-500 text-xs">({Math.round(req.file.size / 1024)} ko)</span>
-                </a>
+                <FileAttachment file={req.file} />
               </Detail>
             )}
             {req.estimate?.total !== undefined && req.estimate?.total !== null && (

@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { Search, Link2, ExternalLink, Layers } from 'lucide-react';
+import { Search, Link2, ExternalLink, Layers, CalendarClock } from 'lucide-react';
 import { STATUSES, STATUS_TONES } from '../../constants/statuses';
-import { formatDate, formatEuros, cls } from '../../lib/utils';
+import { materialName } from '../../constants/materials';
+import { formatDate, formatDateTime, formatEuros, cls } from '../../lib/utils';
 import Field from '../ui/Field';
 import EmptyState from '../ui/EmptyState';
 import SectionHeader from '../ui/SectionHeader';
 import StatusBadge from '../ui/StatusBadge';
+import PrintProgress from '../request/PrintProgress';
 import NotificationPrompt from '../auth/NotificationPrompt';
 
-export default function MyRequestsView({ requests, queuePositions, user }) {
+export default function MyRequestsView({ requests, queuePositions, schedule = {}, user }) {
   // Deux modes :
   //  - Authentifié (Firebase actif + user connecté) : filtrage auto par ownerUid.
   //  - Local (pas d'user) : recherche manuelle par nom comme avant.
@@ -68,7 +70,7 @@ export default function MyRequestsView({ requests, queuePositions, user }) {
       ) : (
         <div className="space-y-3">
           {sorted.map((req) => (
-            <MyRequestCard key={req.id} req={req} position={queuePositions[req.id]} />
+            <MyRequestCard key={req.id} req={req} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]} />
           ))}
         </div>
       )}
@@ -76,7 +78,7 @@ export default function MyRequestsView({ requests, queuePositions, user }) {
   );
 }
 
-function MyRequestCard({ req, position }) {
+function MyRequestCard({ req, position, scheduleEntry }) {
   const status = STATUSES[req.status];
   const tone = STATUS_TONES[status.tone];
   const isActive = req.status === 'accepted' || req.status === 'printing';
@@ -92,6 +94,11 @@ function MyRequestCard({ req, position }) {
             <h3 className="text-xl font-semibold text-zinc-900">{req.partName}</h3>
             <div className="text-sm text-zinc-500 mt-0.5 flex items-center gap-2 flex-wrap">
               <span>{req.firstName} {req.lastName} · {formatDate(req.createdAt)}</span>
+              {materialName(req.material) && (
+                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600">
+                  {materialName(req.material)}
+                </span>
+              )}
               {isMulti && (
                 <span className="inline-flex items-center gap-1">
                   <Layers className="w-3 h-3" />
@@ -123,6 +130,15 @@ function MyRequestCard({ req, position }) {
               )}
             </div>
           </InfoBlock>
+        )}
+
+        {req.status === 'printing' && <PrintProgress req={req} />}
+
+        {req.status === 'accepted' && scheduleEntry && (
+          <div className="mt-2 text-xs font-mono text-zinc-500 inline-flex items-center gap-1.5">
+            <CalendarClock className="w-3.5 h-3.5 text-zinc-400" />
+            Passage estimé ≈ {formatDateTime(scheduleEntry.startAt)}
+          </div>
         )}
 
         {req.estimate?.total !== undefined && req.estimate?.total !== null && (

@@ -20,3 +20,14 @@ export const formatGrams = (n) => {
 };
 
 export const cls = (...parts) => parts.filter(Boolean).join(' ');
+
+// Formate une durée en millisecondes : "2 h 15", "45 min", "< 1 min".
+export const formatDuration = (ms) => {
+  if (typeof ms !== 'number' || !isFinite(ms) || ms <= 0) return '< 1 min';
+  const totalMin = Math.round(ms / 60000);
+  if (totalMin < 1) return '< 1 min';
+  if (totalMin < 60) return `${totalMin} min`;
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return m === 0 ? `${h} h` : `${h} h ${String(m).padStart(2, '0')}`;
+};

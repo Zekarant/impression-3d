@@ -28,12 +28,13 @@ import SettingsModal from './components/modals/SettingsModal';
 
 export default function PrintQueueApp() {
   const {
-    data, loading, queuePositions, stats, unseenCount,
+    data, loading, queuePositions, schedule, spools, stats, unseenCount,
     addRequest, updateRequest, deleteRequest, moveRequest,
+    addSpool, updateSpool, deleteSpool,
     setAdminPin, markAdminSeen, setWebhookUrl, setPricing,
   } = useRequests();
   const auth = useAuth();
-  const members = useMembers();
+  const members = useMembers(auth.user);
   const { toast, show: showToast } = useToast();
   const statusNotifs = useStatusNotifications(data.requests, auth.user);
 
@@ -114,9 +115,14 @@ export default function PrintQueueApp() {
   };
 
   const handleAddRequest = async (req) => {
-    await addRequest(req);
-    showToast('Demande envoyée ! Elle sera bientôt validée.');
-    setTab('queue');
+    try {
+      await addRequest(req);
+      showToast('Demande envoyée ! Elle sera bientôt validée.');
+      setTab('queue');
+    } catch (e) {
+      console.error('Échec de la soumission:', e);
+      showToast("Échec de l'envoi — le fichier est peut-être trop lourd. Réessaie ou utilise un lien.", 'error');
+    }
   };
 
   const handleDelete = async (id) => {
@@ -166,6 +172,7 @@ export default function PrintQueueApp() {
             requests={filteredRequests}
             allRequests={data.requests}
             queuePositions={queuePositions}
+            schedule={schedule}
             isAdmin={isAdmin}
             search={search} setSearch={setSearch}
             statusFilter={statusFilter} setStatusFilter={setStatusFilter}
@@ -197,6 +204,7 @@ export default function PrintQueueApp() {
             <MyRequestsView
               requests={data.requests}
               queuePositions={queuePositions}
+              schedule={schedule}
               user={auth.user}
             />
           </AuthGate>
@@ -205,7 +213,12 @@ export default function PrintQueueApp() {
           <AdminView
             requests={data.requests}
             queuePositions={queuePositions}
+            schedule={schedule}
             members={members}
+            spools={spools}
+            onAddSpool={addSpool}
+            onUpdateSpool={updateSpool}
+            onDeleteSpool={deleteSpool}
             onUpdate={updateRequest}
             onDelete={(id) => setConfirmDeleteId(id)}
             onMove={moveRequest}

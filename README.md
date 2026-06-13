@@ -10,7 +10,13 @@ de l'imprimante de les valider, suivre et facturer.
 - 🎨 **Multi-couleurs** : support du système CFS du K2 Combo (jusqu'à 4 couleurs ordonnées)
 - 🔐 **Connexion Google requise** pour soumettre une demande et accéder à « Mes demandes » (filtrage automatique par compte). La file d'attente reste visible publiquement. *Si Firebase n'est pas configuré, l'app reste totalement ouverte (mode local).*
 - 🔒 **Mode propriétaire** : protégé par PIN, valide / refuse / lance / termine les impressions
-- 💶 **Estimation automatique du prix** : si un STL est joint, le volume est calculé côté client et le prix estimé selon les tarifs admin
+- 💶 **Estimation automatique du prix** : si un fichier STL ou 3MF est joint, le volume est calculé côté client et le prix estimé selon les tarifs admin
+- 🧪 **Choix du matériau** (PLA, PETG, ABS, ASA, TPU, Nylon, PC) : la densité réelle affine l'estimation du poids/prix
+- 📦 **Aperçu 3D** du STL/3MF directement dans la carte (Three.js, chargé à la demande)
+- ⏳ **Progression d'impression** en temps réel (barre + temps restant estimé) pendant l'impression
+- 🗓️ **Planning estimé** : date de passage prévisionnelle de chaque demande validée
+- 🧵 **Gestion des bobines** : suivi du stock de filament par couleur/matériau avec alerte de stock bas
+- 💾 **Fichiers gratuits dans Firestore (chunks)** : les STL/3MF joints (jusqu'à 10 Mo) sont découpés en morceaux < 1 Mio hors du document de la file — 100 % gratuit, sans Firebase Storage payant, et plus aucune disparition de données
 - 🔔 **Notifications webhook** : Discord / Slack à chaque nouvelle demande
 - ☁️ **Synchronisation cloud** (optionnelle) : Firebase Auth (Google) + Firestore pour partager la file entre plusieurs utilisateurs en temps réel
 - 💾 **Mode hors-ligne** : si Firebase n'est pas configuré, l'app fonctionne en mode local (localStorage)
@@ -89,12 +95,24 @@ navigateur (mono-utilisateur).
      rules_version = '2';
      service cloud.firestore {
        match /databases/{database}/documents {
-         // File d'attente partagée
+         // File d'attente : lecture publique (la file est visible sans connexion),
+         // écriture réservée aux utilisateurs connectés.
          match /queue/{document} {
-           allow read, write: if request.auth != null;
+           allow read: if true;
+           allow write: if request.auth != null;
          }
-         // Profils utilisateurs : chacun n'écrit que son propre doc,
-         // tous les authentifiés peuvent lire la liste (pour l'admin).
+         // Fichiers joints (STL/3MF) découpés en chunks. Stockés hors du doc de
+         // la file pour ne jamais dépasser la limite de 1 Mio par document.
+         match /files/{fileId} {
+           allow read: if true;
+           allow write: if request.auth != null;
+           match /chunks/{chunkId} {
+             allow read: if true;
+             allow write: if request.auth != null;
+           }
+         }
+         // Profils utilisateurs : réservé aux connectés (liste vue par l'admin),
+         // chacun n'écrit que son propre doc.
          match /users/{userId} {
            allow read: if request.auth != null;
            allow write: if request.auth != null && request.auth.uid == userId;
@@ -102,7 +120,14 @@ navigateur (mono-utilisateur).
        }
      }
      ```
-     → seuls les utilisateurs connectés peuvent lire/écrire.
+     → la file est lisible publiquement ; seules les écritures et la liste des
+     membres nécessitent une connexion Google.
+
+   > 💡 **100 % gratuit, sans carte bancaire** : tout passe par Firestore (plan
+   > Spark). Pas besoin de Firebase Storage (qui exige le plan payant Blaze). Les
+   > fichiers joints sont découpés en morceaux < 1 Mio dans la collection `files`,
+   > ce qui garde le document de la file minuscule — c'est ce qui empêche
+   > définitivement les données de « disparaître ».
 
 4. **Récupérer la config**
    - Paramètres du projet (engrenage) → « Vos applications » → icône `</>` (Web)
@@ -185,5 +210,6 @@ Colle l'URL puis clique sur **TESTER** pour vérifier.
 
 ## Versions
 
+- **v2.1** — Fichiers joints stockés gratuitement dans Firestore, découpés en chunks < 1 Mio hors du document de la file (fin des disparitions de données + migration auto des anciens fichiers base64, sans Firebase Storage payant), support 3MF, choix du matériau, aperçu 3D, progression d'impression, planning estimé, gestion des bobines. Mise à jour des dépendances (Firebase 12, Vite 8.0.16).
 - **v2.0** — Refonte SOLID (1 fichier → ~25 modules), DA indigo/violet, Firebase Auth + Firestore, estimation prix via parsing STL, déploiement Vercel
 - **v1.0** — Version initiale (un seul fichier `PrintQueueApp.jsx`, style néobrutaliste orange, localStorage uniquement)

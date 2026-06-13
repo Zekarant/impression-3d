@@ -3,7 +3,7 @@ import RequestCard from '../request/RequestCard';
 import EmptyState from '../ui/EmptyState';
 
 export default function QueueView({
-  requests, allRequests, queuePositions, isAdmin,
+  requests, allRequests, queuePositions, schedule = {}, isAdmin,
   search, setSearch, statusFilter, setStatusFilter,
   onUpdate, onDelete, onMove, onReject,
 }) {
@@ -54,6 +54,7 @@ export default function QueueView({
               key={req.id}
               req={req}
               position={queuePositions[req.id]}
+              scheduleEntry={schedule[req.id]}
               isAdmin={isAdmin}
               isFirst={idx === 0}
               isLast={idx === requests.length - 1}

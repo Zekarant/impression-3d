@@ -9,8 +9,13 @@ import AdminSection from '../admin/AdminSection';
 import AdminCard from '../admin/AdminCard';
 import AdminActions from '../admin/AdminActions';
 import AdminMembers from '../admin/AdminMembers';
+import AdminSpools from '../admin/AdminSpools';
 
-export default function AdminView({ requests, queuePositions, members = [], onUpdate, onDelete, onMove, onReject }) {
+export default function AdminView({
+  requests, queuePositions, schedule = {}, members = [],
+  spools = [], onAddSpool, onUpdateSpool, onDeleteSpool,
+  onUpdate, onDelete, onMove, onReject,
+}) {
   const [showHistory, setShowHistory] = useState(false);
 
   const pending   = requests.filter(r => r.status === 'pending');
@@ -57,7 +62,7 @@ export default function AdminView({ requests, queuePositions, members = [], onUp
         emptyMsg="Aucune impression en cours."
       >
         {printing.map(req => (
-          <AdminCard key={req.id} req={req} position={queuePositions[req.id]}>
+          <AdminCard key={req.id} req={req} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}>
             <AdminActions
               primary={[
                 { label: 'TERMINÉ', icon: CheckCircle2, color: 'green', onClick: () => onUpdate(req.id, { status: 'completed' }) },
@@ -78,7 +83,7 @@ export default function AdminView({ requests, queuePositions, members = [], onUp
         emptyMsg="La file est vide."
       >
         {accepted.map((req, idx) => (
-          <AdminCard key={req.id} req={req} position={queuePositions[req.id]}>
+          <AdminCard key={req.id} req={req} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}>
             <div className="flex flex-wrap items-center gap-2">
               <button onClick={() => onMove(req.id, -1)} disabled={idx === 0} className="btn-icon" title="Monter">
                 <ChevronUp className="w-4 h-4" />
@@ -120,6 +125,13 @@ export default function AdminView({ requests, queuePositions, members = [], onUp
           </AdminCard>
         ))}
       </AdminSection>
+
+      <AdminSpools
+        spools={spools}
+        onAdd={onAddSpool}
+        onUpdate={onUpdateSpool}
+        onDelete={onDeleteSpool}
+      />
 
       <AdminMembers members={members} />
 

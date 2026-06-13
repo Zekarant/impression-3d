@@ -1,7 +1,8 @@
 import { useState, useRef } from 'react';
 import { Plus, Upload, X, AlertCircle, Link2, Sparkles } from 'lucide-react';
 import { DEFAULT_COLOR } from '../../constants/colors';
-import { parseSTL } from '../../lib/stl-parser';
+import { MATERIALS, DEFAULT_MATERIAL, materialDensity } from '../../constants/materials';
+import { parseModel } from '../../lib/model-parser';
 import { estimatePrice, DEFAULT_PRICING } from '../../lib/pricing';
 import Field from '../ui/Field';
 import SectionHeader from '../ui/SectionHeader';
@@ -14,6 +15,7 @@ const EMPTY_FORM = {
   partName: '',
   description: '',
   quantity: 1,
+  material: DEFAULT_MATERIAL,
   colorType: 'mono',
   color: DEFAULT_COLOR,
   colors: [],
@@ -49,7 +51,10 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
   // tarifs admin changent. L'estimation est mémorisée dans le state local.
   const effectivePricing = pricing || DEFAULT_PRICING;
   const estimate = volumeCm3
-    ? estimatePrice({ volumeCm3, quantity: form.quantity }, effectivePricing)
+    ? estimatePrice(
+        { volumeCm3, quantity: form.quantity, density: materialDensity(form.material) },
+        effectivePricing,
+      )
     : null;
 
   const handleFile = async (e) => {
@@ -59,27 +64,33 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
     setVolumeCm3(null);
     setStlFormat(null);
 
-    if (file.size > 4 * 1024 * 1024) {
-      setFileError("Le fichier dépasse 4 Mo. Utilise plutôt un lien (MakerWorld, Drive…).");
+    if (file.size > 10 * 1024 * 1024) {
+      setFileError("Le fichier dépasse 10 Mo. Utilise plutôt un lien (MakerWorld, Drive…).");
       e.target.value = '';
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      update('file', { name: file.name, size: file.size, data: ev.target.result });
-    };
-    reader.readAsDataURL(file);
+    // On conserve l'objet File tel quel : il sera découpé et stocké dans la
+    // collection Firestore `files` au moment de la soumission (jamais en base64
+    // dans le document de la file).
+    update('file', file);
 
-    // Parsing STL en parallèle pour l'estimation (best-effort, ne bloque rien)
-    if (/\.stl$/i.test(file.name)) {
+    // Parsing STL/3MF en parallèle pour l'estimation (best-effort, ne bloque rien)
+    const isModel = /\.(stl|3mf)$/i.test(file.name);
+    console.log('[estimation] fichier =', file.name, '| reconnu STL/3MF =', isModel);
+    if (isModel) {
       setParsing(true);
-      const result = await parseSTL(file);
+      const result = await parseModel(file);
       setParsing(false);
+      console.log('[estimation] résultat du parsing =', result);
       if (result && result.volumeCm3 > 0) {
         setVolumeCm3(result.volumeCm3);
         setStlFormat(result.format);
+      } else {
+        setFileError("Le volume n'a pas pu être calculé depuis ce fichier (estimation indisponible), mais tu peux quand même envoyer la demande.");
       }
+    } else {
+      console.log('[estimation] extension non reconnue → pas d’estimation (seuls .stl et .3mf sont analysés)');
     }
   };
 
@@ -104,6 +115,7 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
       partName: form.partName.trim(),
       description: form.description.trim(),
       quantity: form.quantity,
+      material: form.material,
       colorType: form.colorType,
       color: form.colorType === 'mono' ? form.color : null,
       colors: form.colorType === 'multi' ? form.colors : [],
@@ -181,6 +193,18 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
           </Field>
         </div>
 
+        <Field label="Matériau" hint="Sert à affiner l'estimation du poids (densité du filament)">
+          <select
+            className="field"
+            value={form.material}
+            onChange={(e) => update('material', e.target.value)}
+          >
+            {Object.entries(MATERIALS).map(([key, m]) => (
+              <option key={key} value={key}>{m.name}</option>
+            ))}
+          </select>
+        </Field>
+
         <Field label="Description / contexte" hint="Dimensions, usage, contraintes particulières…">
           <textarea
             className="field" rows={3}
@@ -190,7 +214,7 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
           />
         </Field>
 
-        <Field label="Fichier ou lien" hint="STL/3MF (max 4 Mo) OU lien MakerWorld / Printables / Thingiverse">
+        <Field label="Fichier ou lien" hint="STL/3MF (max 10 Mo) OU lien MakerWorld / Printables / Thingiverse">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="relative">
               <Link2 className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />

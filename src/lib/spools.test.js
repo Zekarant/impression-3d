@@ -1,0 +1,147 @@
+import { describe, it, expect } from 'vitest';
+import {
+  isLow, suggestSpool, buildUsageRows, computeDeductions, computeRefunds,
+} from './spools';
+
+const spool = (over = {}) => ({
+  id: 's1', name: 'PLA noir', material: 'pla', colorHex: '#1a1a1a',
+  totalGrams: 1000, remainingGrams: 500, ...over,
+});
+
+const SPOOLS = [
+  spool({ id: 'plaBlack' }),
+  spool({ id: 'petgBlack', name: 'PETG noir', material: 'petg', remainingGrams: 300 }),
+  spool({ id: 'plaRed', name: 'PLA rouge', colorHex: '#dc2626', remainingGrams: 600 }),
+];
+
+describe('isLow', () => {
+  it('alerte sous 80 g', () => {
+    expect(isLow(spool({ remainingGrams: 80 }))).toBe(true);
+    expect(isLow(spool({ remainingGrams: 81, totalGrams: 500 }))).toBe(false);
+  });
+  it('alerte sous 12 % du poids total', () => {
+    expect(isLow(spool({ remainingGrams: 119, totalGrams: 1000 }))).toBe(true);
+    expect(isLow(spool({ remainingGrams: 120, totalGrams: 1000 }))).toBe(false);
+  });
+});
+
+describe('suggestSpool', () => {
+  it('choisit la bobine de la bonne couleur', () => {
+    expect(suggestSpool(SPOOLS, '#dc2626', 'pla')).toBe('plaRed');
+  });
+  it('préfère le même matériau à couleur égale', () => {
+    expect(suggestSpool(SPOOLS, '#1a1a1a', 'petg')).toBe('petgBlack');
+    expect(suggestSpool(SPOOLS, '#1a1a1a', 'pla')).toBe('plaBlack');
+  });
+  it('se rabat sur un autre matériau plutôt que rien', () => {
+    expect(suggestSpool(SPOOLS, '#dc2626', 'petg')).toBe('plaRed');
+  });
+  it('ne propose rien pour « Au choix » ou une couleur absente du stock', () => {
+    expect(suggestSpool(SPOOLS, null, 'pla')).toBe('');
+    expect(suggestSpool(SPOOLS, '#2563eb', 'pla')).toBe('');
+  });
+  it('ignore les bobines vides', () => {
+    expect(suggestSpool([spool({ remainingGrams: 0 })], '#1a1a1a', 'pla')).toBe('');
+  });
+});
+
+describe('buildUsageRows', () => {
+  const base = { material: 'pla', quantity: 1 };
+
+  it('lien seul (pas d\'estimation) : bobine suggérée, poids à saisir', () => {
+    const rows = buildUsageRows({ ...base, colorType: 'mono', color: { name: 'Noir', hex: '#1a1a1a' }, estimate: null }, SPOOLS);
+    expect(rows).toEqual([{ label: 'Noir', hex: '#1a1a1a', spoolId: 'plaBlack', grams: '' }]);
+  });
+
+  it('« Au choix » : une ligne sans couleur ni bobine', () => {
+    const rows = buildUsageRows({ ...base, colorType: 'mono', color: { name: 'Au choix', hex: null } }, SPOOLS);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ label: 'Au choix', spoolId: '', grams: '' });
+  });
+
+  it('mono avec estimation : poids prérempli', () => {
+    const rows = buildUsageRows(
+      { ...base, quantity: 2, colorType: 'mono', color: { name: 'Noir', hex: '#1a1a1a' }, estimate: { grams: 40 } },
+      SPOOLS,
+    );
+    expect(rows[0].grams).toBe(40);
+  });
+
+  it('multi avec poids par filament : une ligne par couleur, × quantité', () => {
+    const rows = buildUsageRows({
+      ...base, quantity: 2, colorType: 'multi',
+      colors: [{ name: 'Noir', hex: '#1a1a1a' }, { name: 'Rouge', hex: '#dc2626' }],
+      estimate: { grams: 30, perFilament: [10, 5] },
+    }, SPOOLS);
+    expect(rows.map((r) => [r.spoolId, r.grams])).toEqual([['plaBlack', 20], ['plaRed', 10]]);
+  });
+
+  it('multi sans détail par filament : ne devine pas la répartition', () => {
+    const rows = buildUsageRows({
+      ...base, colorType: 'multi',
+      colors: [{ name: 'Noir', hex: '#1a1a1a' }, { name: 'Rouge', hex: '#dc2626' }],
+      estimate: { grams: 30 },
+    }, SPOOLS);
+    expect(rows.map((r) => r.grams)).toEqual(['', '']);
+  });
+
+  it('ignore les filaments inutilisés (0 g) du slicer', () => {
+    const rows = buildUsageRows({
+      ...base, colorType: 'multi',
+      colors: [{ name: 'Noir', hex: '#1a1a1a' }, { name: 'Rouge', hex: '#dc2626' }],
+      estimate: { perFilament: [10, 5, 0, 0] },
+    }, SPOOLS);
+    expect(rows.map((r) => r.grams)).toEqual([10, 5]);
+  });
+});
+
+describe('computeDeductions', () => {
+  it('retire le poids de la bonne bobine et mémorise ce qui a été retiré', () => {
+    const { patches, used } = computeDeductions([{ spoolId: 'plaBlack', grams: '20' }], SPOOLS);
+    expect(patches).toEqual([{ id: 'plaBlack', remainingGrams: 480 }]);
+    expect(used).toEqual([{ spoolId: 'plaBlack', spoolName: 'PLA noir', grams: 20 }]);
+  });
+
+  it('regroupe deux lignes sur la même bobine', () => {
+    const { patches, used } = computeDeductions(
+      [{ spoolId: 'plaBlack', grams: 20 }, { spoolId: 'plaBlack', grams: 5 }], SPOOLS,
+    );
+    expect(patches).toEqual([{ id: 'plaBlack', remainingGrams: 475 }]);
+    expect(used[0].grams).toBe(25);
+  });
+
+  it('ne descend jamais sous 0 et ne mémorise que ce qui était disponible', () => {
+    const { patches, used } = computeDeductions([{ spoolId: 'petgBlack', grams: 1000 }], SPOOLS);
+    expect(patches[0].remainingGrams).toBe(0);
+    expect(used[0].grams).toBe(300);
+  });
+
+  it('ignore les lignes sans bobine, sans poids ou avec bobine inconnue', () => {
+    const { patches, used } = computeDeductions([
+      { spoolId: '', grams: 10 }, { spoolId: 'plaBlack', grams: '' },
+      { spoolId: 'plaBlack', grams: 0 }, { spoolId: 'ghost', grams: 10 },
+    ], SPOOLS);
+    expect(patches).toEqual([]);
+    expect(used).toEqual([]);
+  });
+});
+
+describe('computeRefunds', () => {
+  it('rend le filament retiré', () => {
+    const used = [{ spoolId: 'plaBlack', spoolName: 'PLA noir', grams: 20 }];
+    expect(computeRefunds(used, SPOOLS)).toEqual([{ id: 'plaBlack', remainingGrams: 520 }]);
+  });
+  it('ne dépasse pas le poids total de la bobine', () => {
+    const used = [{ spoolId: 'plaBlack', spoolName: 'x', grams: 900 }];
+    expect(computeRefunds(used, SPOOLS)[0].remainingGrams).toBe(1000);
+  });
+  it('ignore une bobine supprimée entre-temps, et un historique vide', () => {
+    expect(computeRefunds([{ spoolId: 'ghost', grams: 5 }], SPOOLS)).toEqual([]);
+    expect(computeRefunds(undefined, SPOOLS)).toEqual([]);
+  });
+  it('déduction puis restitution : retour à l\'état initial', () => {
+    const { patches, used } = computeDeductions([{ spoolId: 'plaBlack', grams: 33.3 }], SPOOLS);
+    const after = SPOOLS.map((s) => (s.id === 'plaBlack' ? { ...s, remainingGrams: patches[0].remainingGrams } : s));
+    expect(computeRefunds(used, after)[0].remainingGrams).toBe(500);
+  });
+});

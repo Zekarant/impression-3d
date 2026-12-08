@@ -83,6 +83,14 @@ Quand le propriétaire passe une demande à **Terminé** (et qu'au moins une bob
 - La bobine est pré-sélectionnée d'après la couleur demandée (même matériau en priorité) ; multi-couleurs : une ligne par couleur.
 - Tout est optionnel : « Terminer sans décompter » est toujours possible.
 - Si on remet ensuite la demande en file, le filament est **restitué** à la bobine (`filamentUsed` mémorise ce qui a été retiré).
+## Tests
+
+```bash
+npm test          # une exécution (Vitest)
+npm run test:watch
+```
+
+Couvrent la logique métier pure : estimation de prix (volume et G-code), lecture des G-code, parser STL, planning, stock de bobines (suggestion, décompte, restitution), messages Discord/Slack et la route `api/notify` (jeton invalide, demande d'un autre, rejeu, contenu fourni par le client…). Les règles Firestore et le parser 3MF (qui demande un DOM) ne sont pas testés automatiquement.
 ## Configurer Firebase (synchronisation cloud)
 
 1. **Créer un projet Firebase**

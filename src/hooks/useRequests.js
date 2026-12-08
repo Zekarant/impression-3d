@@ -82,6 +82,9 @@ export function useRequests({ admin = false } = {}) {
     return storage.updateRequest(id, next);
   }, [data.requests]);
 
+  // Annulation par l'auteur (règles Firestore : seulement si « pending »).
+  const cancelRequest = useCallback((id) => storage.updateRequest(id, { status: 'cancelled' }), []);
+
   const deleteRequest = useCallback(async (id) => {
     const target = data.requests.find(r => r.id === id);
     await storage.deleteRequest(id);
@@ -168,6 +171,7 @@ export function useRequests({ admin = false } = {}) {
     addRequest,
     updateRequest,
     deleteRequest,
+    cancelRequest,
     moveRequest,
     addSpool,
     updateSpool,

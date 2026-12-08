@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Search, Link2, ExternalLink, Layers, CalendarClock } from 'lucide-react';
+import { Search, Link2, ExternalLink, Layers, CalendarClock, XCircle } from 'lucide-react';
 import { STATUSES, STATUS_TONES } from '../../constants/statuses';
 import { materialName } from '../../constants/materials';
 import { formatDate, formatDateTime, formatEuros, cls } from '../../lib/utils';
@@ -10,7 +10,7 @@ import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
 import NotificationPrompt from '../auth/NotificationPrompt';
 
-export default function MyRequestsView({ requests, queuePositions, schedule = {}, user }) {
+export default function MyRequestsView({ requests, queuePositions, schedule = {}, user, onCancel }) {
   // Deux modes :
   //  - Authentifié (Firebase actif + user connecté) : filtrage auto par ownerUid.
   //  - Local (pas d'user) : recherche manuelle par nom comme avant.
@@ -70,7 +70,8 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
       ) : (
         <div className="space-y-3">
           {sorted.map((req) => (
-            <MyRequestCard key={req.id} req={req} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]} />
+            <MyRequestCard key={req.id} req={req} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}
+              onCancel={isAuthMode ? onCancel : undefined} />
           ))}
         </div>
       )}
@@ -78,7 +79,7 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
   );
 }
 
-function MyRequestCard({ req, position, scheduleEntry }) {
+function MyRequestCard({ req, position, scheduleEntry, onCancel }) {
   const status = STATUSES[req.status];
   const tone = STATUS_TONES[status.tone];
   const isActive = req.status === 'accepted' || req.status === 'printing';
@@ -118,6 +119,17 @@ function MyRequestCard({ req, position, scheduleEntry }) {
         {isPending && (
           <InfoBlock tone="amber" label="STATUT">
             Ta demande attend la validation du propriétaire. Tu recevras une position dans la file dès qu'elle sera acceptée.
+            {onCancel && (
+              <div className="mt-2">
+                <button
+                  type="button"
+                  onClick={() => onCancel(req.id)}
+                  className="inline-flex items-center gap-1.5 text-xs text-rose-700 hover:underline"
+                >
+                  <XCircle className="w-3.5 h-3.5" /> Annuler ma demande
+                </button>
+              </div>
+            )}
           </InfoBlock>
         )}
 

@@ -41,15 +41,28 @@ service cloud.firestore {
         && d.quantity is number && d.quantity >= 1 && d.quantity <= 1000;
     }
 
+    // Annulation par l'auteur : uniquement tant que la demande est « pending »,
+    // et seul le champ `status` change, vers « cancelled ». Vérifié côté serveur :
+    // si le propriétaire l'a validée entre-temps, l'annulation est refusée.
+    function isOwnerCancel() {
+      return signedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status == 'cancelled';
+    }
+
     // ---------- File d'attente ----------
 
     // Lecture publique (la file est visible sans connexion).
     // Création : tout utilisateur connecté, pour lui-même uniquement.
-    // Modification / suppression : propriétaire uniquement.
+    // Modification / suppression : propriétaire ; l'auteur peut seulement annuler
+    // sa demande tant qu'elle est en attente.
     match /requests/{requestId} {
       allow read: if true;
       allow create: if isAdmin() || (signedIn() && isValidNewRequest(requestId));
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() || isOwnerCancel();
+      allow delete: if isAdmin();
     }
 
     // Stock de filament : propriétaire uniquement.

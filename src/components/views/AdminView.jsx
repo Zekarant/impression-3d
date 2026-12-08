@@ -22,7 +22,7 @@ export default function AdminView({
   const accepted  = requests.filter(r => r.status === 'accepted');
   const printing  = requests.filter(r => r.status === 'printing');
   const completed = requests.filter(r => r.status === 'completed');
-  const history   = requests.filter(r => r.status === 'picked_up' || r.status === 'rejected');
+  const history   = requests.filter(r => r.status === 'picked_up' || r.status === 'rejected' || r.status === 'cancelled');
 
   return (
     <div>

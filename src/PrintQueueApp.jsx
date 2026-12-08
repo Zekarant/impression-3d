@@ -35,7 +35,7 @@ export default function PrintQueueApp() {
   const canAdmin = auth.enabled && isAdminEmail(auth.user?.email);
   const {
     data, loading, queuePositions, schedule, spools, stats, unseenCount,
-    addRequest, updateRequest, deleteRequest, moveRequest,
+    addRequest, updateRequest, deleteRequest, cancelRequest, moveRequest,
     addSpool, updateSpool, deleteSpool,
     setAdminPin, markAdminSeen, setWebhookUrl, setPricing,
   } = useRequests({ admin: canAdmin });
@@ -56,6 +56,7 @@ export default function PrintQueueApp() {
   const [rejectingId, setRejectingId] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [completingId, setCompletingId] = useState(null);
+  const [cancellingId, setCancellingId] = useState(null);
 
   // Si l'utilisateur passe en admin, on note qu'il a vu les demandes pending
   useEffect(() => {
@@ -181,6 +182,19 @@ export default function PrintQueueApp() {
     }
   };
 
+  const handleCancel = async () => {
+    const id = cancellingId;
+    setCancellingId(null);
+    try {
+      await cancelRequest(id);
+      showToast('Demande annulée');
+    } catch (e) {
+      // Typiquement : le propriétaire l'a validée entre-temps (règles Firestore).
+      console.warn('Annulation refusée:', e);
+      showToast("Impossible d'annuler : la demande vient sans doute d'être validée.", 'error');
+    }
+  };
+
   const handleDelete = async (id) => {
     await deleteRequest(id);
     setConfirmDeleteId(null);
@@ -262,6 +276,7 @@ export default function PrintQueueApp() {
               queuePositions={queuePositions}
               schedule={schedule}
               user={auth.user}
+              onCancel={(id) => setCancellingId(id)}
             />
           </AuthGate>
         )}
@@ -302,6 +317,17 @@ export default function PrintQueueApp() {
           danger
           onConfirm={() => handleDelete(confirmDeleteId)}
           onClose={() => setConfirmDeleteId(null)}
+        />
+      )}
+
+      {cancellingId && (
+        <ConfirmModal
+          title="Annuler cette demande ?"
+          message="Elle sera retirée de la file d'attente. Tu pourras en soumettre une nouvelle à tout moment."
+          confirmLabel="ANNULER LA DEMANDE"
+          danger
+          onConfirm={handleCancel}
+          onClose={() => setCancellingId(null)}
         />
       )}
 

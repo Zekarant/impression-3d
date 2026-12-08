@@ -75,6 +75,9 @@ L'app démarre sur `http://localhost:5173`. **Sans Firebase configuré**, elle
 fonctionne en mode local : les données sont stockées dans le `localStorage` du
 navigateur (mono-utilisateur).
 
+## Annuler sa demande
+
+Dans « Mes demandes », le demandeur peut **annuler une demande tant qu'elle est en attente de validation** (lien « Annuler ma demande », avec confirmation). Elle passe au statut « Annulée par le demandeur » et reste visible dans l'historique du propriétaire, qui peut la supprimer. La règle est vérifiée côté Firestore : si le propriétaire l'a validée entre-temps, l'annulation est refusée et l'app l'indique. Après une modification de `firestore.rules`, pense à **republier les règles** dans la console Firebase.
 ## Décompte automatique du filament
 
 Quand le propriétaire passe une demande à **Terminé** (et qu'au moins une bobine existe), une fenêtre lui demande quelle bobine a servi et combien de grammes. Le stock est mis à jour et l'alerte de stock bas s'applique.
@@ -97,7 +100,7 @@ Couvrent la logique métier pure : estimation de prix (volume et G-code), lectur
 npm run test:rules
 ```
 
-Les 30 tests de [`tests/rules`](tests/rules/firestore.rules.test.js) vérifient `firestore.rules` contre l'émulateur Firestore (port 8189) : un visiteur ou un autre utilisateur ne peut ni valider, ni modifier, ni supprimer une demande, lire le webhook ou les bobines, écraser un fichier joint ou lister les membres ; l'email propriétaire doit être vérifié et exact. **Java 21 requis** (`winget install Microsoft.OpenJDK.21` sous Windows) ; l'émulateur est téléchargé au premier lancement. Si tu changes ton email dans `isAdmin()`, mets à jour `ADMIN_EMAIL` en tête du fichier de test. Ces tests ne tournent pas avec `npm test`.
+Les 37 tests de [`tests/rules`](tests/rules/firestore.rules.test.js) vérifient `firestore.rules` contre l'émulateur Firestore (port 8189) : un visiteur ou un autre utilisateur ne peut ni valider, ni modifier, ni supprimer une demande, lire le webhook ou les bobines, écraser un fichier joint ou lister les membres ; l'email propriétaire doit être vérifié et exact. **Java 21 requis** (`winget install Microsoft.OpenJDK.21` sous Windows) ; l'émulateur est téléchargé au premier lancement. Si tu changes ton email dans `isAdmin()`, mets à jour `ADMIN_EMAIL` en tête du fichier de test. Ces tests ne tournent pas avec `npm test`.
 ## Configurer Firebase (synchronisation cloud)
 
 1. **Créer un projet Firebase**
@@ -120,7 +123,7 @@ Les 30 tests de [`tests/rules`](tests/rules/firestore.rules.test.js) vérifient 
 
      | Collection | Lecture | Écriture |
      |------------|---------|----------|
-     | `requests/{id}` | publique | création : tout connecté, pour lui-même (statut `pending`, champs bornés) ; modification / suppression : propriétaire |
+     | `requests/{id}` | publique | création : tout connecté, pour lui-même (statut `pending`, champs bornés) ; l'auteur peut seulement passer sa demande de `pending` à `cancelled` ; le reste : propriétaire |
      | `spools`, `config/private` | propriétaire | propriétaire |
      | `config/public` (tarifs) | publique | propriétaire |
      | `files` + `chunks` | publique | création : tout connecté, jamais d'écrasement ; modification / suppression : propriétaire |

@@ -32,6 +32,7 @@ export default function QueueView({
           <option value="printing">En impression</option>
           <option value="completed">Terminées</option>
           <option value="picked_up">Récupérées</option>
+          <option value="cancelled">Annulées</option>
           <option value="rejected">Refusées</option>
         </select>
       </div>

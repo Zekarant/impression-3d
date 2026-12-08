@@ -1,5 +1,5 @@
 import {
-  Clock, Loader, CheckCircle2, XCircle, Package, FileText,
+  Clock, Loader, CheckCircle2, XCircle, Package, FileText, Ban,
 } from 'lucide-react';
 
 export const STATUSES = {
@@ -39,6 +39,12 @@ export const STATUSES = {
     icon: XCircle,
     tone: 'rose',
   },
+  cancelled: {
+    label: 'Annulée par le demandeur',
+    shortLabel: 'Annulée',
+    icon: Ban,
+    tone: 'zinc',
+  },
 };
 
 export const STATUS_TONES = {
@@ -52,4 +58,4 @@ export const STATUS_TONES = {
 
 export const isActive = (status) => status === 'accepted' || status === 'printing';
 export const isPending = (status) => status === 'pending';
-export const isTerminal = (status) => status === 'picked_up' || status === 'rejected';
+export const isTerminal = (status) => status === 'picked_up' || status === 'rejected' || status === 'cancelled';

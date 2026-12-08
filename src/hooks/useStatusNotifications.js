@@ -47,7 +47,8 @@ export function useStatusNotifications(requests, user) {
       const prev = prevRef.current[id];
       // On notifie uniquement les transitions (id existait déjà avec un autre statut).
       // Les nouvelles soumissions (prev === undefined) ne déclenchent rien.
-      if (prev !== undefined && prev !== curr) {
+      // (sauf l'annulation : c'est l'utilisateur lui-même qui vient de la faire)
+      if (prev !== undefined && prev !== curr && curr !== 'cancelled') {
         const req = mine.find(r => r.id === id);
         const statusLabel = STATUSES[curr]?.label || curr;
         notify(`🖨️ ${req?.partName || 'Ta demande'}`, {

@@ -117,6 +117,56 @@ describe('requests', () => {
     await assertFails(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ status: 'completed' })));
   });
 
+  describe('annulation par l\'auteur', () => {
+    const cancel = (db, id = 'r1') => updateDoc(doc(db, 'requests', id), { status: 'cancelled' });
+
+    it('l\'auteur annule sa demande tant qu\'elle est en attente', async () => {
+      await seedRequest();
+      await assertSucceeds(cancel(ada()));
+    });
+
+    it('refusé si la demande a déjà été validée, lancée ou terminée', async () => {
+      for (const status of ['accepted', 'printing', 'completed', 'picked_up', 'rejected']) {
+        await seedRequest({ id: `r_${status}`, status });
+        await assertFails(cancel(ada(), `r_${status}`));
+      }
+    });
+
+    it('refusé pour un autre utilisateur ou un visiteur', async () => {
+      await seedRequest();
+      await assertFails(cancel(bob()));
+      await assertFails(cancel(anon()));
+    });
+
+    it('le seul changement permis est status → « cancelled »', async () => {
+      await seedRequest();
+      const ref = (db) => doc(db, 'requests', 'r1');
+      await assertFails(updateDoc(ref(ada()), { status: 'accepted' }));
+      await assertFails(updateDoc(ref(ada()), { status: 'printing' }));
+      await assertFails(updateDoc(ref(ada()), { status: 'rejected' }));
+      await assertFails(updateDoc(ref(ada()), { status: 'cancelled', ownerNotes: 'hop' }));
+      await assertFails(updateDoc(ref(ada()), { status: 'cancelled', ownerUid: 'uid_bob' }));
+      await assertFails(updateDoc(ref(ada()), { status: 'cancelled', order: 0 }));
+      await assertFails(updateDoc(ref(ada()), { partName: 'autre' }));
+    });
+
+    it('une demande annulée ne peut pas être « réactivée » par son auteur', async () => {
+      await seedRequest();
+      await assertSucceeds(cancel(ada()));
+      await assertFails(updateDoc(doc(ada(), 'requests', 'r1'), { status: 'pending' }));
+      await assertFails(updateDoc(doc(ada(), 'requests', 'r1'), { status: 'accepted' }));
+    });
+
+    it('l\'auteur ne peut toujours pas supprimer', async () => {
+      await seedRequest();
+      await assertFails(deleteDoc(doc(ada(), 'requests', 'r1')));
+    });
+
+    it('le propriétaire peut toujours traiter une demande annulée', async () => {
+      await seedRequest({ status: 'cancelled' });
+      await assertSucceeds(deleteDoc(doc(admin(), 'requests', 'r1')));
+    });
+  });
   it('le propriétaire modifie et supprime', async () => {
     await seedRequest();
     await assertSucceeds(updateDoc(doc(admin(), 'requests', 'r1'), { status: 'accepted', ownerNotes: 'ok' }));

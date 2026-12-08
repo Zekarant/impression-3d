@@ -213,7 +213,7 @@ Tous les paramètres sont configurables par le propriétaire dans **Paramètres 
 
 L'onglet « Nouvelle demande » affiche en haut une **grille tarifaire**, visible même sans être connecté : tarif filament (€/kg), tarif machine (€/h) et quatre exemples de pièces avec leur prix. Les tarifs affichés sont ceux réglés dans Paramètres → Tarifs, **marge incluse** (ce qui est affiché est ce qui est appliqué).
 
-Comme la plupart des demandes sont un simple lien, le formulaire propose aussi deux champs **Poids (g)** et **Durée (h)** : ces valeurs figurent sur la page du modèle (MakerWorld, Printables…) ou dans le slicer. Dès qu'elles sont renseignées, le prix est calculé comme avec un G-code (`estimate.source = 'manual'`, 1 exemplaire × quantité). Priorité des sources : G-code > valeurs saisies > volume du STL.
+Comme la plupart des demandes sont un simple lien, le formulaire ne demande ni poids ni durée : le demandeur n'a rien à calculer, le prix est annoncé à la validation (voir ci-dessous). Une estimation indicative n'apparaît que si un fichier est joint. Priorité des sources : G-code > volume du STL.
 
 ### Prix annoncé à la validation
 

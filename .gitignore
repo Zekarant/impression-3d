@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Émulateur Firebase
+firestore-debug.log
+ui-debug.log
+firebase-debug.log

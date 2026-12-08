@@ -90,7 +90,14 @@ npm test          # une exécution (Vitest)
 npm run test:watch
 ```
 
-Couvrent la logique métier pure : estimation de prix (volume et G-code), lecture des G-code, parser STL, planning, stock de bobines (suggestion, décompte, restitution), messages Discord/Slack et la route `api/notify` (jeton invalide, demande d'un autre, rejeu, contenu fourni par le client…). Les règles Firestore et le parser 3MF (qui demande un DOM) ne sont pas testés automatiquement.
+Couvrent la logique métier pure : estimation de prix (volume et G-code), lecture des G-code, parser STL, planning, stock de bobines (suggestion, décompte, restitution), messages Discord/Slack et la route `api/notify` (jeton invalide, demande d'un autre, rejeu, contenu fourni par le client…). Le parser 3MF (qui demande un DOM) n'est pas testé automatiquement.
+### Tests des règles Firestore
+
+```bash
+npm run test:rules
+```
+
+Les 30 tests de [`tests/rules`](tests/rules/firestore.rules.test.js) vérifient `firestore.rules` contre l'émulateur Firestore (port 8189) : un visiteur ou un autre utilisateur ne peut ni valider, ni modifier, ni supprimer une demande, lire le webhook ou les bobines, écraser un fichier joint ou lister les membres ; l'email propriétaire doit être vérifié et exact. **Java 21 requis** (`winget install Microsoft.OpenJDK.21` sous Windows) ; l'émulateur est téléchargé au premier lancement. Si tu changes ton email dans `isAdmin()`, mets à jour `ADMIN_EMAIL` en tête du fichier de test. Ces tests ne tournent pas avec `npm test`.
 ## Configurer Firebase (synchronisation cloud)
 
 1. **Créer un projet Firebase**

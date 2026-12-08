@@ -156,7 +156,7 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote 
         {req.estimate?.total !== undefined && req.estimate?.total !== null && (
           req.estimate.source === 'quote' ? (
             <InfoBlock tone="violet" label={isQuoted ? 'PRIX PROPOSÉ PAR LE PROPRIÉTAIRE' : 'PRIX CONVENU'}>
-              <div className="text-3xl font-bold font-mono text-zinc-900">{formatEuros(req.estimate.total)}</div>
+              <div className="text-3xl font-bold font-mono text-zinc-900">{req.estimate.total > 0 ? formatEuros(req.estimate.total) : 'Gratuit'}</div>
               {(req.estimate.grams > 0 || req.estimate.hours > 0) && (
                 <div className="font-mono text-xs text-zinc-500 mt-1">
                   {req.estimate.grams > 0 && <>{req.estimate.grams.toFixed(0)} g</>}

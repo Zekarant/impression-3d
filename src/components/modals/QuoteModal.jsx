@@ -72,6 +72,9 @@ export default function QuoteModal({ request, pricing, onConfirm, onSkip, onClos
             {quote?.adjusted && <span className="text-amber-700"> · prix ajusté à la main</span>}
           </div>
         )}
+        {quote && quote.total === 0 && (
+          <div className="text-[11px] text-emerald-700 mt-1">Gratuit : la demande sera validée directement, sans attendre de réponse.</div>
+        )}
         <label className="flex items-center gap-2 mt-3">
           <span className="text-xs text-zinc-600 shrink-0">Ajuster le prix (€)</span>
           <input type="number" min="0" step="0.5" inputMode="decimal"
@@ -85,7 +88,7 @@ export default function QuoteModal({ request, pricing, onConfirm, onSkip, onClos
         <button onClick={onClose} className="btn btn-secondary">ANNULER</button>
         <button onClick={onSkip} className="btn btn-secondary">VALIDER SANS PRIX (EN FILE)</button>
         <button onClick={() => onConfirm(quote)} disabled={!quote} className="btn btn-primary">
-          <ThumbsUp className="w-4 h-4" /> ENVOYER CE PRIX
+          <ThumbsUp className="w-4 h-4" /> {quote && quote.total === 0 ? 'VALIDER (GRATUIT)' : 'ENVOYER CE PRIX'}
         </button>
       </div>
     </Modal>

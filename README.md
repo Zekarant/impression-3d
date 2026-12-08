@@ -221,7 +221,7 @@ Quand le propriétaire clique sur **ACCEPTER**, une fenêtre lui demande le **po
 
 Workflow du devis :
 
-1. **« Envoyer ce prix »** enregistre `estimate.source = 'quote'` et passe la demande au statut **`quoted`** (« Devis envoyé · réponse attendue »). Elle n'est pas encore dans la file. « Valider sans prix » la met directement en file.
+1. **« Envoyer ce prix »** enregistre `estimate.source = 'quote'` et passe la demande au statut **`quoted`** (« Devis envoyé · réponse attendue »). Elle n'est pas encore dans la file. « Valider sans prix » la met directement en file, de même qu'un prix à **0 €** (gratuit) : rien à accepter dans ces cas.
 2. Le demandeur reçoit une notification navigateur avec le montant et voit dans « Mes demandes » **Accepter le prix** / **Refuser**.
 3. **Accepter** → `accepted` (en file). **Refuser** → `cancelled`. Le propriétaire voit les devis en attente dans la section « Devis envoyés » de l'admin, où il peut modifier le prix, valider sans attendre ou refuser.
 

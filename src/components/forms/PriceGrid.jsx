@@ -16,11 +16,6 @@ export default function PriceGrid({ pricing }) {
         <Euro className="w-4 h-4 text-violet-600" />
         <h3 className="text-sm font-mono tracking-wider text-zinc-700">GRILLE TARIFAIRE</h3>
       </div>
-      <p className="text-sm text-zinc-500 mb-4">
-        Le prix dépend de la matière utilisée et du temps d'impression. Tu peux le calculer
-        toi-même avec le poids et la durée indiqués sur la page du modèle (MakerWorld, Printables…)
-        ou dans ton slicer.
-      </p>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
         <Rate icon={Scale} label="Filament" value={`${formatEuros(grid.perKg)} / kg`}

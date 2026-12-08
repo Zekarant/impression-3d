@@ -181,9 +181,15 @@ export default function PrintQueueApp() {
     const id = quotingId;
     setQuotingId(null);
     try {
-      // Avec un prix : le demandeur doit l'accepter avant d'entrer en file (statut « quoted »).
-      await updateRequest(id, quote ? { status: 'quoted', estimate: quote } : { status: 'accepted' });
-      showToast(quote ? `Devis envoyé · ${formatEuros(quote.total)}, en attente de réponse` : 'Demande validée');
+      // Avec un prix > 0 : le demandeur doit l'accepter avant d'entrer en file (« quoted »).
+      // Sans prix ou gratuit (0 €) : rien à accepter, la demande est validée directement.
+      const paid = quote && quote.total > 0;
+      await updateRequest(id, paid
+        ? { status: 'quoted', estimate: quote }
+        : quote ? { status: 'accepted', estimate: quote } : { status: 'accepted' });
+      showToast(paid
+        ? `Devis envoyé · ${formatEuros(quote.total)}, en attente de réponse`
+        : quote ? 'Demande validée · gratuit' : 'Demande validée');
     } catch (e) {
       console.error('Échec de la validation:', e);
       showToast("Échec de l'enregistrement, réessaie.", 'error');

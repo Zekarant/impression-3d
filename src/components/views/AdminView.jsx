@@ -10,6 +10,7 @@ import AdminCard from '../admin/AdminCard';
 import AdminActions from '../admin/AdminActions';
 import AdminMembers from '../admin/AdminMembers';
 import AdminSpools from '../admin/AdminSpools';
+import AdminStats from '../admin/AdminStats';
 
 export default function AdminView({
   requests, queuePositions, schedule = {}, members = [],
@@ -125,6 +126,8 @@ export default function AdminView({
           </AdminCard>
         ))}
       </AdminSection>
+
+      <AdminStats requests={requests} />
 
       <AdminSpools
         spools={spools}

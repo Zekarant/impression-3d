@@ -75,6 +75,14 @@ L'app démarre sur `http://localhost:5173`. **Sans Firebase configuré**, elle
 fonctionne en mode local : les données sont stockées dans le `localStorage` du
 navigateur (mono-utilisateur).
 
+## Statistiques propriétaire
+
+L'onglet Admin affiche un bloc **Statistiques** : demandes terminées, taux d'acceptation (annulations exclues), délai moyen, heures d'impression, filament consommé, revenus estimés, impressions par mois (graphique + tableau) et classement des matériaux et des demandeurs.
+
+- Les totaux portent sur **ce qui est connu** : sous chaque chiffre, « connu pour 11 / 14 » indique sur combien de demandes terminées il repose, la plupart arrivant avec un simple lien donc sans estimation.
+- Priorité aux valeurs réelles : durée = fin − début d'impression, filament = poids saisi à la clôture ; sinon l'estimation.
+- Les **revenus** sont des estimations de prix, pas des paiements encaissés (pas encore de suivi de paiement).
+- Le délai moyen et les durées mesurées utilisent `completedAt`, posé à partir de cette version : les anciennes demandes n'en ont pas.
 ## Annuler sa demande
 
 Dans « Mes demandes », le demandeur peut **annuler une demande tant qu'elle est en attente de validation** (lien « Annuler ma demande », avec confirmation). Elle passe au statut « Annulée par le demandeur » et reste visible dans l'historique du propriétaire, qui peut la supprimer. La règle est vérifiée côté Firestore : si le propriétaire l'a validée entre-temps, l'annulation est refusée et l'app l'indique. Après une modification de `firestore.rules`, pense à **republier les règles** dans la console Firebase.

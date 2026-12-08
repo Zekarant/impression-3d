@@ -1,0 +1,176 @@
+// Statistiques du propriétaire : production (terminées, heures, filament),
+// revenus estimés, délais, et activité des 6 derniers mois.
+// Les totaux portent sur ce qui est connu : sous chaque chiffre, la couverture
+// dit sur combien de demandes terminées il repose (beaucoup arrivent avec un
+// simple lien, donc sans estimation).
+
+import { useMemo } from 'react';
+import { BarChart3 } from 'lucide-react';
+import { computeStats } from '../../lib/stats';
+import { formatEuros } from '../../lib/utils';
+
+const fmtNum = (n, digits = 0) =>
+  n.toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: digits });
+
+const fmtGrams = (g) => (g >= 1000 ? `${fmtNum(g / 1000, 2)} kg` : `${fmtNum(g)} g`);
+
+const fmtHours = (h) => {
+  if (h < 1) return `${Math.round(h * 60)} min`;
+  if (h < 48) return `${fmtNum(h, 1)} h`;
+  return `${fmtNum(h / 24, 1)} j`;
+};
+
+export default function AdminStats({ requests }) {
+  const s = useMemo(() => computeStats(requests), [requests]);
+  const { coverage: c, totals: t } = s;
+
+  const hint = (known, total, measured) => {
+    if (total === 0) return 'aucune demande terminée';
+    const base = `connu pour ${known} / ${total}`;
+    return measured !== undefined && known > 0 ? `${base} · dont ${measured} mesuré${measured > 1 ? 'es' : 'e'}` : base;
+  };
+
+  return (
+    <div className="mt-8 border-t border-zinc-200 pt-6">
+      <div className="flex items-center gap-2 mb-4">
+        <BarChart3 className="w-4 h-4 text-zinc-500" />
+        <h3 className="text-sm font-mono tracking-wider text-zinc-700">STATISTIQUES</h3>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6">
+        <Tile label="Terminées" value={fmtNum(t.completed)}
+          hint={`${fmtNum(t.requests)} demande${t.requests > 1 ? 's' : ''} au total`} />
+        <Tile label="Taux d'acceptation"
+          value={t.acceptanceRate === null ? '—' : `${Math.round(t.acceptanceRate * 100)} %`}
+          hint={`${t.rejected} refusée${t.rejected > 1 ? 's' : ''} · ${t.cancelled} annulée${t.cancelled > 1 ? 's' : ''}`} />
+        <Tile label="Délai moyen"
+          value={s.avgLeadTimeHours === null ? '—' : fmtHours(s.avgLeadTimeHours)}
+          hint={s.avgLeadTimeHours === null ? 'mesuré dès les prochaines impressions' : `demande → terminée · ${c.leadTime} demande${c.leadTime > 1 ? 's' : ''}`} />
+        <Tile label="Heures d'impression" value={fmtHours(s.hours)} hint={hint(c.hours, c.done, c.hoursMeasured)} />
+        <Tile label="Filament" value={fmtGrams(s.grams)} hint={hint(c.grams, c.done, c.gramsMeasured)} />
+        <Tile label="Revenus estimés" value={formatEuros(s.revenue)}
+          hint={`${hint(c.revenue, c.done)} · estimations, hors paiements`} />
+      </div>
+
+      <MonthlyChart months={s.monthly} />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mt-6">
+        <RankList title="MATÉRIAUX" rows={s.byMaterial} empty="Aucune impression terminée." />
+        <RankList title="TOP DEMANDEURS" rows={s.topRequesters} empty="Aucune impression terminée." />
+      </div>
+    </div>
+  );
+}
+
+function Tile({ label, value, hint }) {
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3">
+      <div className="text-[10px] font-mono tracking-[0.2em] uppercase text-zinc-500 mb-1">{label}</div>
+      <div className="text-2xl font-bold leading-none font-mono text-zinc-900">{value}</div>
+      <div className="mt-1.5 text-[11px] text-zinc-500 leading-snug">{hint}</div>
+    </div>
+  );
+}
+
+// Barres : impressions terminées par mois. Une seule série (une teinte), donc
+// ni légende ni dégradé de couleurs ; l'identité vient du titre. Valeur affichée
+// sur le mois le plus actif et le mois en cours, les autres au survol / dans le tableau.
+function MonthlyChart({ months }) {
+  const max = Math.max(1, ...months.map((m) => m.count));
+  const peak = months.reduce((best, m, i) => (m.count > months[best].count ? i : best), 0);
+  const total = months.reduce((n, m) => n + m.count, 0);
+  const CHART_H = 96;
+
+  return (
+    <div className="card p-4">
+      <div className="flex items-baseline justify-between mb-3">
+        <div className="text-[10px] font-mono tracking-widest text-zinc-500">IMPRESSIONS TERMINÉES PAR MOIS</div>
+        <div className="text-[11px] text-zinc-500">{total} sur {months.length} mois</div>
+      </div>
+
+      <div
+        role="img"
+        aria-label={`Impressions terminées par mois : ${months.map((m) => `${m.label} ${m.year} ${m.count}`).join(', ')}`}
+        className="relative"
+        style={{ height: CHART_H + 22 }}
+      >
+        {/* Repères discrets (grille recessive) */}
+        {[0, 0.5, 1].map((f) => (
+          <div key={f} className="absolute left-0 right-0 border-t border-zinc-100"
+               style={{ bottom: 22 + f * CHART_H }} />
+        ))}
+        <div className="absolute inset-x-0 bottom-0 flex items-end gap-2" style={{ height: CHART_H + 22 }}>
+          {months.map((m, i) => {
+            const h = m.count === 0 ? 0 : Math.max(4, Math.round((m.count / max) * (CHART_H - 14)));
+            const showValue = m.count > 0 && (i === peak || i === months.length - 1);
+            return (
+              <div key={m.key} className="flex-1 flex flex-col items-center justify-end group"
+                   style={{ height: '100%' }}
+                   title={`${m.label} ${m.year} : ${m.count} impression${m.count > 1 ? 's' : ''}${m.grams ? ` · ${fmtNum(m.grams)} g` : ''}${m.hours ? ` · ${fmtNum(m.hours, 1)} h` : ''}`}>
+                <div className="text-[11px] font-mono text-zinc-700 mb-1 h-4">{showValue ? m.count : ''}</div>
+                <div
+                  className="w-full max-w-[44px] bg-violet-600 group-hover:bg-violet-700 transition-colors"
+                  style={{ height: h, borderRadius: '4px 4px 0 0' }}
+                />
+                <div className="text-[11px] text-zinc-500 mt-1 h-4 capitalize">{m.label}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <details className="mt-3 text-xs text-zinc-600">
+        <summary className="cursor-pointer select-none text-zinc-500 hover:text-zinc-800">Voir le tableau</summary>
+        <table className="mt-2 w-full text-left font-mono">
+          <thead>
+            <tr className="text-[10px] tracking-wider text-zinc-400">
+              <th className="font-normal py-1">MOIS</th>
+              <th className="font-normal py-1 text-right">IMPRESSIONS</th>
+              <th className="font-normal py-1 text-right">FILAMENT</th>
+              <th className="font-normal py-1 text-right">HEURES</th>
+            </tr>
+          </thead>
+          <tbody>
+            {months.map((m) => (
+              <tr key={m.key} className="border-t border-zinc-100">
+                <td className="py-1 capitalize">{m.label} {m.year}</td>
+                <td className="py-1 text-right">{m.count}</td>
+                <td className="py-1 text-right">{m.grams ? fmtGrams(m.grams) : '—'}</td>
+                <td className="py-1 text-right">{m.hours ? fmtHours(m.hours) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </div>
+  );
+}
+
+// Liste classée avec une barre fine proportionnelle au nombre d'impressions.
+function RankList({ title, rows, empty }) {
+  const max = Math.max(1, ...rows.map((r) => r.count));
+  return (
+    <div className="card p-4">
+      <div className="text-[10px] font-mono tracking-widest text-zinc-500 mb-3">{title}</div>
+      {rows.length === 0 ? (
+        <div className="text-sm text-zinc-400 italic">{empty}</div>
+      ) : (
+        <ul className="space-y-2.5">
+          {rows.map((r) => (
+            <li key={r.key}>
+              <div className="flex items-baseline justify-between gap-2 text-sm">
+                <span className="truncate text-zinc-800">{r.name}</span>
+                <span className="font-mono text-xs text-zinc-500 shrink-0">
+                  {r.count} · {r.grams ? fmtGrams(r.grams) : '— g'}
+                </span>
+              </div>
+              <div className="mt-1 h-1.5 rounded-full bg-zinc-100 overflow-hidden">
+                <div className="h-full bg-violet-600 rounded-full" style={{ width: `${(r.count / max) * 100}%` }} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

@@ -144,8 +144,14 @@ export default function PrintQueueApp() {
   // brancher le stock de filament sur le cycle de vie :
   //   - passer à « Terminé » ouvre la saisie de consommation (si des bobines existent)
   //   - revenir en arrière sur une demande déjà décomptée restitue le filament
-  const handleUpdate = async (id, patch) => {
+  const handleUpdate = async (id, rawPatch) => {
     const req = data.requests.find(r => r.id === id);
+    // Horodatage de fin (statistiques) : posé à « Terminé », effacé si on revient en arrière.
+    const patch = rawPatch.status === 'completed'
+      ? { ...rawPatch, completedAt: Date.now() }
+      : req?.completedAt && rawPatch.status && rawPatch.status !== 'picked_up'
+        ? { ...rawPatch, completedAt: null }
+        : rawPatch;
     if (req && patch.status === 'completed' && spools.length > 0 && !req.filamentUsed?.length) {
       setCompletingId(id);
       return;
@@ -168,7 +174,7 @@ export default function PrintQueueApp() {
     setCompletingId(null);
     try {
       for (const p of patches) await updateSpool(p.id, { remainingGrams: p.remainingGrams });
-      await updateRequest(id, { status: 'completed', filamentUsed: used });
+      await updateRequest(id, { status: 'completed', filamentUsed: used, completedAt: Date.now() });
       const low = patches.map(p => spools.find(s => s.id === p.id))
         .filter(s => s && isLow({ ...s, remainingGrams: patches.find(p => p.id === s.id).remainingGrams }));
       showToast(

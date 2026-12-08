@@ -18,6 +18,7 @@ import QueueView from './components/views/QueueView';
 import MyRequestsView from './components/views/MyRequestsView';
 import AdminView from './components/views/AdminView';
 import SubmissionForm from './components/forms/SubmissionForm';
+import PriceGrid from './components/forms/PriceGrid';
 import AuthGate from './components/auth/AuthGate';
 
 import PinModal from './components/modals/PinModal';
@@ -259,6 +260,8 @@ export default function PrintQueueApp() {
           />
         )}
         {tab === 'new' && (
+          <>
+          <PriceGrid pricing={data.pricing} />
           <AuthGate
             auth={auth}
             title="Connecte-toi pour soumettre une demande"
@@ -270,6 +273,7 @@ export default function PrintQueueApp() {
               user={auth.user}
             />
           </AuthGate>
+          </>
         )}
         {tab === 'mine' && (
           <AuthGate

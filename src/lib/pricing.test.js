@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { estimatePrice, estimatePriceFromPrint, DEFAULT_PRICING } from './pricing';
+import { estimatePrice, estimatePriceFromPrint, priceGrid, DEFAULT_PRICING } from './pricing';
 
 describe('estimatePrice (à partir du volume)', () => {
   it('calcule poids, durée et prix avec les tarifs par défaut', () => {
@@ -73,5 +73,48 @@ describe('estimatePriceFromPrint (à partir du G-code)', () => {
   it('utilise les tarifs par défaut quand aucun n\'est fourni', () => {
     expect(DEFAULT_PRICING.filamentPricePerKg).toBe(25);
     expect(estimatePriceFromPrint({ grams: 1000, hours: 0 }).total).toBeCloseTo(25, 8);
+  });
+});
+
+describe('source de l\'estimation', () => {
+  it('« gcode » par défaut, « manual » quand le demandeur saisit les valeurs', () => {
+    expect(estimatePriceFromPrint({ grams: 10, hours: 1 }).source).toBe('gcode');
+    expect(estimatePriceFromPrint({ grams: 10, hours: 1, source: 'manual' }).source).toBe('manual');
+  });
+});
+
+describe('priceGrid (grille tarifaire publique)', () => {
+  it('affiche les tarifs par défaut', () => {
+    const g = priceGrid();
+    expect(g.perKg).toBe(25);
+    expect(g.perHour).toBe(1.5);
+    expect(g.examples.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('inclut la marge dans les tarifs affichés (ce qu\'on voit est ce qui est appliqué)', () => {
+    const g = priceGrid({ filamentPricePerKg: 20, machineHourlyRate: 2, margin: 0.5 });
+    expect(g.perKg).toBe(30);
+    expect(g.perHour).toBe(3);
+  });
+
+  it('chaque exemple vaut exactement le prix calculé pour ce poids et cette durée', () => {
+    const pricing = { filamentPricePerKg: 30, machineHourlyRate: 2, margin: 0.2 };
+    for (const e of priceGrid(pricing).examples) {
+      const direct = estimatePriceFromPrint({ grams: e.grams, hours: e.hours }, pricing).total;
+      expect(e.total).toBeCloseTo(direct, 8);
+      // cohérent avec les tarifs affichés : poids/1000 × €/kg + durée × €/h
+      const g = priceGrid(pricing);
+      expect(e.total).toBeCloseTo((e.grams / 1000) * g.perKg + e.hours * g.perHour, 8);
+    }
+  });
+
+  it('les prix augmentent avec la taille des pièces', () => {
+    const totals = priceGrid().examples.map((e) => e.total);
+    expect(totals).toEqual([...totals].sort((a, b) => a - b));
+  });
+
+  it('tolère des tarifs absents ou partiels (anciennes données Firestore)', () => {
+    expect(priceGrid(null).perKg).toBe(25);
+    expect(priceGrid({ margin: 0.1 }).perKg).toBeCloseTo(27.5, 8);
   });
 });

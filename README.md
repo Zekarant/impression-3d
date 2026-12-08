@@ -209,6 +209,11 @@ Tous les paramètres sont configurables par le propriétaire dans **Paramètres 
 | `speedCm3PerHour` | 12 | Débit estimé (cm³/h) |
 | `margin` | 0 | Marge appliquée (0 à 1) |
 
+### Grille tarifaire publique et saisie manuelle
+
+L'onglet « Nouvelle demande » affiche en haut une **grille tarifaire**, visible même sans être connecté : tarif filament (€/kg), tarif machine (€/h) et quatre exemples de pièces avec leur prix. Les tarifs affichés sont ceux réglés dans Paramètres → Tarifs, **marge incluse** (ce qui est affiché est ce qui est appliqué).
+
+Comme la plupart des demandes sont un simple lien, le formulaire propose aussi deux champs **Poids (g)** et **Durée (h)** : ces valeurs figurent sur la page du modèle (MakerWorld, Printables…) ou dans le slicer. Dès qu'elles sont renseignées, le prix est calculé comme avec un G-code (`estimate.source = 'manual'`, 1 exemplaire × quantité). Priorité des sources : G-code > valeurs saisies > volume du STL.
 ### Avec un G-code (estimation précise)
 
 Si l'utilisateur joint un fichier **G-code déjà slicé** (Creality Print, OrcaSlicer, PrusaSlicer, Bambu Studio, Cura), l'app lit le **temps et le poids réels** écrits par le slicer dans les commentaires du fichier, au lieu de les déduire du volume. Seuls le début et la fin du fichier sont lus : un G-code de 100 Mo est analysé instantanément. Le prix devient :

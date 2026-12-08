@@ -50,6 +50,10 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
   // Stats lues dans un G-code : { grams, hours, perFilament, fileName, attached }.
   // Plus fiables que le volume STL (temps et poids réels du slicer).
   const [printStats, setPrintStats] = useState(null);
+  // Poids / durée saisis à la main (recopiés de MakerWorld, du slicer…), pour
+  // obtenir un prix même sans fichier : la plupart des demandes sont un simple lien.
+  const [manualGrams, setManualGrams] = useState('');
+  const [manualHours, setManualHours] = useState('');
   const fileInputRef = useRef(null);
 
   const update = (k, v) => setForm(prev => ({ ...prev, [k]: v }));
@@ -57,14 +61,20 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
   // Recalcule l'estimation à chaque fois que le volume, la quantité ou les
   // tarifs admin changent. L'estimation est mémorisée dans le state local.
   const effectivePricing = pricing || DEFAULT_PRICING;
+  // Priorité : G-code (réel) > valeurs saisies > volume du STL (approximation).
+  const manual = Number(manualGrams) > 0 && Number(manualHours) > 0
+    ? { grams: Number(manualGrams), hours: Number(manualHours) }
+    : null;
   const estimate = printStats
     ? estimatePriceFromPrint({ ...printStats, quantity: form.quantity }, effectivePricing)
-    : volumeCm3
-      ? estimatePrice(
-          { volumeCm3, quantity: form.quantity, density: materialDensity(form.material) },
-          effectivePricing,
-        )
-      : null;
+    : manual
+      ? estimatePriceFromPrint({ ...manual, quantity: form.quantity, source: 'manual' }, effectivePricing)
+      : volumeCm3
+        ? estimatePrice(
+            { volumeCm3, quantity: form.quantity, density: materialDensity(form.material) },
+            effectivePricing,
+          )
+        : null;
 
   const handleFile = async (e) => {
     const file = e.target.files?.[0];
@@ -175,6 +185,8 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
       ownerEmail: user?.email || null,
     });
     setForm(initialForm(user));
+    setManualGrams('');
+    setManualHours('');
     setVolumeCm3(null);
     setStlFormat(null);
     setPrintStats(null);
@@ -302,32 +314,60 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
           )}
         </Field>
 
-        {/* Estimation prix (apparait si STL parsé) */}
-        {(parsing || estimate || form.file) && (
-          <Field
-            label="Estimation du prix"
-            hint={printStats
-              ? 'Temps et poids réels lus dans le G-code (1 exemplaire × quantité)'
-              : 'Calcul automatique à partir du volume du STL'}
-          >
-            {parsing ? (
-              <div className="rounded-xl border border-dashed border-violet-200 bg-violet-50/50 p-4 text-sm text-violet-700 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 animate-pulse" />
-                Analyse du fichier en cours…
-              </div>
-            ) : (
-              <PriceEstimator estimate={estimate} format={printStats ? 'gcode' : stlFormat} />
-            )}
-            {printStats && !printStats.attached && (
-              <div className="mt-2 flex items-center gap-2 text-xs text-zinc-600">
-                <span className="truncate">Estimation issue de {printStats.fileName} (non joint)</span>
-                <button type="button" onClick={removeFile} className="p-1 rounded hover:bg-rose-100" title="Retirer l'estimation">
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-          </Field>
-        )}
+        {/* Estimation du prix : toujours visible (la plupart des demandes sont un lien, sans fichier) */}
+        <Field
+          label="Estimation du prix"
+          hint={printStats
+            ? 'Temps et poids réels lus dans le G-code (1 exemplaire × quantité)'
+            : manual
+              ? 'Calcul à partir du poids et de la durée que tu as indiqués (1 exemplaire × quantité)'
+              : 'Indique le poids et la durée du modèle, ou joins un fichier STL / 3MF / G-code'}
+        >
+          {!printStats && (
+            <div className="grid grid-cols-2 gap-3 mb-3">
+              <label className="flex flex-col gap-1">
+                <span className="text-[10px] font-mono tracking-wider text-zinc-500">POIDS (g)</span>
+                <input
+                  type="number" min="0" step="1" inputMode="decimal"
+                  className="field font-mono"
+                  placeholder="Ex : 45"
+                  value={manualGrams}
+                  onChange={(e) => setManualGrams(e.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[10px] font-mono tracking-wider text-zinc-500">DURÉE (heures)</span>
+                <input
+                  type="number" min="0" step="0.1" inputMode="decimal"
+                  className="field font-mono"
+                  placeholder="Ex : 2.5"
+                  value={manualHours}
+                  onChange={(e) => setManualHours(e.target.value)}
+                />
+              </label>
+              <p className="col-span-2 text-[11px] text-zinc-500 -mt-1">
+                Ces valeurs sont affichées sur la page du modèle (MakerWorld, Printables…) ou dans ton slicer.
+                Pour 1 exemplaire : la quantité est multipliée automatiquement.
+              </p>
+            </div>
+          )}
+          {parsing ? (
+            <div className="rounded-xl border border-dashed border-violet-200 bg-violet-50/50 p-4 text-sm text-violet-700 flex items-center gap-2">
+              <Sparkles className="w-4 h-4 animate-pulse" />
+              Analyse du fichier en cours…
+            </div>
+          ) : (
+            <PriceEstimator estimate={estimate} format={printStats ? 'gcode' : stlFormat} />
+          )}
+          {printStats && !printStats.attached && (
+            <div className="mt-2 flex items-center gap-2 text-xs text-zinc-600">
+              <span className="truncate">Estimation issue de {printStats.fileName} (non joint)</span>
+              <button type="button" onClick={removeFile} className="p-1 rounded hover:bg-rose-100" title="Retirer l'estimation">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </Field>
 
         <div className="pt-2 flex flex-wrap items-center gap-3">
           <button onClick={handleSubmit} disabled={!canSubmit} className="btn btn-primary">

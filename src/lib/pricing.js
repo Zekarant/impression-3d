@@ -57,7 +57,9 @@ export function estimatePrice({ volumeCm3, quantity = 1, density }, pricing = DE
 // Estimation à partir de données RÉELLES du slicer (G-code) : poids de filament
 // et durée d'impression connus, donc pas d'approximation par le volume.
 // `grams` et `hours` valent pour UN exemplaire ; `quantity` les multiplie.
-export function estimatePriceFromPrint({ grams, hours, quantity = 1 }, pricing = DEFAULT_PRICING) {
+// `source` : 'gcode' (lu dans le fichier) ou 'manual' (saisi par le demandeur,
+// par ex. recopié depuis la page MakerWorld).
+export function estimatePriceFromPrint({ grams, hours, quantity = 1, source = 'gcode' }, pricing = DEFAULT_PRICING) {
   if (!(grams > 0) && !(hours > 0)) return null;
   const p = { ...DEFAULT_PRICING, ...pricing };
 
@@ -74,6 +76,29 @@ export function estimatePriceFromPrint({ grams, hours, quantity = 1 }, pricing =
     subtotal: subtotal * quantity,
     total: total * quantity,
     pricing: p,
-    source: 'gcode',
+    source,
+  };
+}
+
+// Exemples affichés dans la grille tarifaire publique.
+const GRID_EXAMPLES = [
+  { label: 'Petite pièce', hint: 'clip, porte-clé, cale', grams: 10, hours: 1 },
+  { label: 'Pièce moyenne', hint: 'support, boîtier, engrenage', grams: 50, hours: 3 },
+  { label: 'Grande pièce', hint: 'étui, pièce d\'assemblage', grams: 150, hours: 8 },
+  { label: 'Très grande pièce', hint: 'plateau presque plein', grams: 400, hours: 20 },
+];
+
+// Données de la grille tarifaire, MARGE INCLUSE : les tarifs affichés sont ceux
+// réellement appliqués, pas un prix de revient.
+export function priceGrid(pricing = DEFAULT_PRICING) {
+  const p = { ...DEFAULT_PRICING, ...(pricing || {}) };
+  const k = 1 + (p.margin || 0);
+  return {
+    perKg: p.filamentPricePerKg * k,
+    perHour: p.machineHourlyRate * k,
+    examples: GRID_EXAMPLES.map((e) => ({
+      ...e,
+      total: estimatePriceFromPrint({ grams: e.grams, hours: e.hours, source: 'manual' }, p).total,
+    })),
   };
 }

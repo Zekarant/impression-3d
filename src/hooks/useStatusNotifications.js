@@ -49,17 +49,17 @@ export function useStatusNotifications(requests, user) {
       // On notifie uniquement les transitions (id existait déjà avec un autre statut).
       // Les nouvelles soumissions (prev === undefined) ne déclenchent rien.
       // (sauf l'annulation : c'est l'utilisateur lui-même qui vient de la faire)
-      if (prev !== undefined && prev !== curr && curr !== 'cancelled') {
+      // (sauf l'acceptation du devis : c'est aussi l'utilisateur qui vient de la faire)
+      if (prev !== undefined && prev !== curr && curr !== 'cancelled'
+          && !(prev === 'quoted' && curr === 'accepted')) {
         const req = mine.find(r => r.id === id);
         const statusLabel = STATUSES[curr]?.label || curr;
-        // À la validation, le prix confirmé par le propriétaire est joint à la notification.
-        const price = curr === 'accepted' && req?.estimate?.source === 'quote'
-          ? formatEuros(req.estimate.total)
-          : '';
+        // Devis : le prix proposé est dans la notification, le demandeur doit répondre.
+        const body = curr === 'quoted' && req?.estimate?.total != null
+          ? `Prix proposé : ${formatEuros(req.estimate.total)} · ouvre « Mes demandes » pour accepter ou refuser`
+          : `Nouveau statut : ${statusLabel}`;
         notify(`🖨️ ${req?.partName || 'Ta demande'}`, {
-          body: price
-            ? `Nouveau statut : ${statusLabel} · prix ${price}`
-            : `Nouveau statut : ${statusLabel}`,
+          body,
           tag: `req-${id}`, // Discord-like : remplace la précédente notif pour cette même demande
         });
         changes += 1;

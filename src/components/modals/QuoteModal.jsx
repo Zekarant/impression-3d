@@ -41,7 +41,7 @@ export default function QuoteModal({ request, pricing, onConfirm, onSkip, onClos
 
       <p className="text-sm text-zinc-600 mb-4">
         Indique le poids et la durée lus dans ton slicer, <strong>pour toutes les pièces de la demande</strong>.
-        Le prix s'affichera dans « Mes demandes » du demandeur.
+        Le demandeur reçoit une notification et doit <strong>accepter ou refuser le prix</strong> dans « Mes demandes » avant d'entrer en file.
       </p>
 
       <div className="grid grid-cols-2 gap-3">
@@ -83,9 +83,9 @@ export default function QuoteModal({ request, pricing, onConfirm, onSkip, onClos
 
       <div className="flex flex-wrap gap-2 mt-6 justify-end">
         <button onClick={onClose} className="btn btn-secondary">ANNULER</button>
-        <button onClick={onSkip} className="btn btn-secondary">VALIDER SANS PRIX</button>
+        <button onClick={onSkip} className="btn btn-secondary">VALIDER SANS PRIX (EN FILE)</button>
         <button onClick={() => onConfirm(quote)} disabled={!quote} className="btn btn-primary">
-          <ThumbsUp className="w-4 h-4" /> VALIDER AVEC CE PRIX
+          <ThumbsUp className="w-4 h-4" /> ENVOYER CE PRIX
         </button>
       </div>
     </Modal>

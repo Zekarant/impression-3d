@@ -48,9 +48,18 @@ service cloud.firestore {
     function isOwnerCancel() {
       return signedIn()
         && resource.data.ownerUid == request.auth.uid
-        && resource.data.status in ['pending', 'accepted']
+        && resource.data.status in ['pending', 'quoted', 'accepted']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && request.resource.data.status == 'cancelled';
+    }
+
+    // Le demandeur accepte le prix proposé (« quoted » → « accepted »), rien d'autre ne change.
+    function isQuoteAccept() {
+      return signedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && resource.data.status == 'quoted'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status == 'accepted';
     }
 
     // ---------- File d'attente ----------
@@ -62,7 +71,7 @@ service cloud.firestore {
     match /requests/{requestId} {
       allow read: if true;
       allow create: if isAdmin() || (signedIn() && isValidNewRequest(requestId));
-      allow update: if isAdmin() || isOwnerCancel();
+      allow update: if isAdmin() || isOwnerCancel() || isQuoteAccept();
       allow delete: if isAdmin();
     }
 

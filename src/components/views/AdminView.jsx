@@ -2,7 +2,7 @@ import { useState } from 'react';
 import {
   Inbox, Loader, FileText, Package, ChevronRight,
   ThumbsUp, ThumbsDown, Play, CheckCircle2, XCircle, Check,
-  ChevronUp, ChevronDown, Trash2,
+  ChevronUp, ChevronDown, Trash2, Euro,
 } from 'lucide-react';
 import SectionHeader from '../ui/SectionHeader';
 import AdminSection from '../admin/AdminSection';
@@ -15,11 +15,12 @@ import AdminStats from '../admin/AdminStats';
 export default function AdminView({
   requests, queuePositions, schedule = {}, members = [],
   spools = [], onAddSpool, onUpdateSpool, onDeleteSpool,
-  onUpdate, onDelete, onMove, onReject,
+  onUpdate, onQuote, onDelete, onMove, onReject,
 }) {
   const [showHistory, setShowHistory] = useState(false);
 
   const pending   = requests.filter(r => r.status === 'pending');
+  const quoted    = requests.filter(r => r.status === 'quoted');
   const accepted  = requests.filter(r => r.status === 'accepted');
   const printing  = requests.filter(r => r.status === 'printing');
   const completed = requests.filter(r => r.status === 'completed');
@@ -48,6 +49,28 @@ export default function AdminView({
                 { label: 'REFUSER',  icon: ThumbsDown, color: 'red',  onClick: () => onReject(req.id) },
               ]}
               secondary={[
+                { label: 'Supprimer', icon: Trash2, onClick: () => onDelete(req.id) },
+              ]}
+            />
+          </AdminCard>
+        ))}
+      </AdminSection>
+
+      <AdminSection
+        title="Devis envoyés · réponse attendue"
+        icon={Euro}
+        count={quoted.length}
+        emptyMsg="Aucun devis en attente de réponse."
+      >
+        {quoted.map(req => (
+          <AdminCard key={req.id} req={req}>
+            <AdminActions
+              primary={[
+                { label: 'MODIFIER LE PRIX', icon: Euro, color: 'green', onClick: () => onQuote(req.id) },
+              ]}
+              secondary={[
+                { label: 'Valider sans attendre', icon: ThumbsUp, onClick: () => onUpdate(req.id, { status: 'accepted' }) },
+                { label: 'Refuser', icon: XCircle, onClick: () => onReject(req.id) },
                 { label: 'Supprimer', icon: Trash2, onClick: () => onDelete(req.id) },
               ]}
             />

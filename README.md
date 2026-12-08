@@ -85,7 +85,7 @@ L'onglet Admin affiche un bloc **Statistiques** : demandes terminées, taux d'ac
 - Le délai moyen et les durées mesurées utilisent `completedAt`, posé à partir de cette version : les anciennes demandes n'en ont pas.
 ## Annuler sa demande
 
-Dans « Mes demandes », le demandeur peut **annuler une demande tant qu'elle est en attente ou validée (pas encore lancée)** (lien « Annuler ma demande », avec confirmation). Cela lui permet de renoncer s'il n'est pas d'accord avec le prix annoncé. Elle passe au statut « Annulée par le demandeur » et reste visible dans l'historique du propriétaire, qui peut la supprimer. La règle est vérifiée côté Firestore : une fois la demande lancée, l'annulation est refusée et l'app l'indique. Après une modification de `firestore.rules`, pense à **republier les règles** dans la console Firebase.
+Dans « Mes demandes », le demandeur peut **annuler une demande tant qu'elle est en attente, en devis ou validée (pas encore lancée)** (lien « Annuler ma demande », avec confirmation). Cela lui permet de renoncer s'il n'est pas d'accord avec le prix annoncé. Elle passe au statut « Annulée par le demandeur » et reste visible dans l'historique du propriétaire, qui peut la supprimer. La règle est vérifiée côté Firestore : une fois la demande lancée, l'annulation est refusée et l'app l'indique. Après une modification de `firestore.rules`, pense à **republier les règles** dans la console Firebase.
 ## Décompte automatique du filament
 
 Quand le propriétaire passe une demande à **Terminé** (et qu'au moins une bobine existe), une fenêtre lui demande quelle bobine a servi et combien de grammes. Le stock est mis à jour et l'alerte de stock bas s'applique.
@@ -109,7 +109,7 @@ Couvrent la logique métier pure : estimation de prix (volume et G-code), lectur
 npm run test:rules
 ```
 
-Les 38 tests de [`tests/rules`](tests/rules/firestore.rules.test.js) vérifient `firestore.rules` contre l'émulateur Firestore (port 8189) : un visiteur ou un autre utilisateur ne peut ni valider, ni modifier, ni supprimer une demande, lire le webhook ou les bobines, écraser un fichier joint ou lister les membres ; l'email propriétaire doit être vérifié et exact. **Java 21 requis** (`winget install Microsoft.OpenJDK.21` sous Windows) ; l'émulateur est téléchargé au premier lancement. Si tu changes ton email dans `isAdmin()`, mets à jour `ADMIN_EMAIL` en tête du fichier de test. Ces tests ne tournent pas avec `npm test`.
+Les 45 tests de [`tests/rules`](tests/rules/firestore.rules.test.js) vérifient `firestore.rules` contre l'émulateur Firestore (port 8189) : un visiteur ou un autre utilisateur ne peut ni valider, ni modifier, ni supprimer une demande, lire le webhook ou les bobines, écraser un fichier joint ou lister les membres ; l'email propriétaire doit être vérifié et exact. **Java 21 requis** (`winget install Microsoft.OpenJDK.21` sous Windows) ; l'émulateur est téléchargé au premier lancement. Si tu changes ton email dans `isAdmin()`, mets à jour `ADMIN_EMAIL` en tête du fichier de test. Ces tests ne tournent pas avec `npm test`.
 ### Intégration continue
 
 Le workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaque push sur `main` et chaque pull request : lint, tests unitaires et build (job « Lint, tests, build »), et tests des règles Firestore dans l'émulateur (job « Règles Firestore »). Résultats dans l'onglet **Actions** du dépôt. Pour bloquer les merges en cas d'échec : Settings → Branches → règle sur `main` → « Require status checks to pass ».
@@ -217,7 +217,15 @@ Comme la plupart des demandes sont un simple lien, le formulaire ne demande ni p
 
 ### Prix annoncé à la validation
 
-Quand le propriétaire clique sur **ACCEPTER**, une fenêtre lui demande le **poids total (g)** et la **durée totale (h)** lus dans son slicer (préremplis si une estimation existe), calcule le prix en direct et permet de le forcer (« Ajuster le prix »). « Valider avec ce prix » enregistre `estimate.source = 'quote'` ; « Valider sans prix » valide simplement la demande. Le demandeur voit alors dans « Mes demandes » un bloc **« Prix confirmé par le propriétaire »** et reçoit la notification navigateur avec le montant. L'envoi du prix par e-mail pourra être ajouté plus tard (nécessite un service d'envoi côté serveur).
+Quand le propriétaire clique sur **ACCEPTER**, une fenêtre lui demande le **poids total (g)** et la **durée totale (h)** lus dans son slicer (préremplis si une estimation existe), calcule le prix en direct et permet de le forcer (« Ajuster le prix »).
+
+Workflow du devis :
+
+1. **« Envoyer ce prix »** enregistre `estimate.source = 'quote'` et passe la demande au statut **`quoted`** (« Devis envoyé · réponse attendue »). Elle n'est pas encore dans la file. « Valider sans prix » la met directement en file.
+2. Le demandeur reçoit une notification navigateur avec le montant et voit dans « Mes demandes » **Accepter le prix** / **Refuser**.
+3. **Accepter** → `accepted` (en file). **Refuser** → `cancelled`. Le propriétaire voit les devis en attente dans la section « Devis envoyés » de l'admin, où il peut modifier le prix, valider sans attendre ou refuser.
+
+Côté Firestore, le demandeur ne peut que passer `quoted` → `accepted` ou → `cancelled` (aucun autre champ, prix compris). Il faut **republier `firestore.rules`**. La réponse au devis exige d'être connecté (mode cloud) ; en mode local, le propriétaire utilise « Valider sans attendre ». L'envoi du prix par e-mail pourra être ajouté plus tard (nécessite un service d'envoi côté serveur).
 ### Avec un G-code (estimation précise)
 
 Si l'utilisateur joint un fichier **G-code déjà slicé** (Creality Print, OrcaSlicer, PrusaSlicer, Bambu Studio, Cura), l'app lit le **temps et le poids réels** écrits par le slicer dans les commentaires du fichier, au lieu de les déduire du volume. Seuls le début et la fin du fichier sont lus : un G-code de 100 Mo est analysé instantanément. Le prix devient :

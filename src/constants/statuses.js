@@ -1,5 +1,5 @@
 import {
-  Clock, Loader, CheckCircle2, XCircle, Package, FileText, Ban,
+  Clock, Loader, CheckCircle2, XCircle, Package, FileText, Ban, Euro,
 } from 'lucide-react';
 
 export const STATUSES = {
@@ -8,6 +8,12 @@ export const STATUSES = {
     shortLabel: 'À valider',
     icon: Clock,
     tone: 'amber',
+  },
+  quoted: {
+    label: 'Devis envoyé · réponse attendue',
+    shortLabel: 'Devis',
+    icon: Euro,
+    tone: 'violet',
   },
   accepted: {
     label: 'Validé · en file',
@@ -49,6 +55,7 @@ export const STATUSES = {
 
 export const STATUS_TONES = {
   amber:   { bg: 'bg-amber-50',   border: 'border-amber-200',   text: 'text-amber-700',   dot: 'bg-amber-400' },
+  violet:  { bg: 'bg-violet-50',  border: 'border-violet-200',  text: 'text-violet-700',  dot: 'bg-violet-500' },
   sky:     { bg: 'bg-sky-50',     border: 'border-sky-200',     text: 'text-sky-700',     dot: 'bg-sky-400' },
   indigo:  { bg: 'bg-indigo-50',  border: 'border-indigo-200',  text: 'text-indigo-700',  dot: 'bg-indigo-500' },
   emerald: { bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-700', dot: 'bg-emerald-500' },

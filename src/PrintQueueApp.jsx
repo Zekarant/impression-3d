@@ -79,7 +79,7 @@ export default function PrintQueueApp() {
         `${r.firstName} ${r.lastName} ${r.partName}`.toLowerCase().includes(search.toLowerCase());
       let matchesStatus = true;
       if (statusFilter === 'active') {
-        matchesStatus = r.status === 'pending' || r.status === 'accepted' || r.status === 'printing';
+        matchesStatus = r.status === 'pending' || r.status === 'quoted' || r.status === 'accepted' || r.status === 'printing';
       } else if (statusFilter !== 'all') {
         matchesStatus = r.status === statusFilter;
       }
@@ -181,8 +181,9 @@ export default function PrintQueueApp() {
     const id = quotingId;
     setQuotingId(null);
     try {
-      await updateRequest(id, quote ? { status: 'accepted', estimate: quote } : { status: 'accepted' });
-      showToast(quote ? `Demande validée · prix ${formatEuros(quote.total)}` : 'Demande validée');
+      // Avec un prix : le demandeur doit l'accepter avant d'entrer en file (statut « quoted »).
+      await updateRequest(id, quote ? { status: 'quoted', estimate: quote } : { status: 'accepted' });
+      showToast(quote ? `Devis envoyé · ${formatEuros(quote.total)}, en attente de réponse` : 'Demande validée');
     } catch (e) {
       console.error('Échec de la validation:', e);
       showToast("Échec de l'enregistrement, réessaie.", 'error');
@@ -220,6 +221,17 @@ export default function PrintQueueApp() {
       // Typiquement : l'impression vient de démarrer (règles Firestore).
       console.warn('Annulation refusée:', e);
       showToast("Impossible d'annuler : l'impression vient sans doute de démarrer.", 'error');
+    }
+  };
+
+  // Réponse du demandeur au prix proposé : accepter → en file ; refuser → annulée.
+  const respondToQuote = async (id, accept) => {
+    try {
+      await updateRequest(id, { status: accept ? 'accepted' : 'cancelled' });
+      showToast(accept ? 'Prix accepté · ta demande est en file' : 'Prix refusé · demande annulée');
+    } catch (e) {
+      console.warn('Réponse au devis refusée:', e);
+      showToast("Impossible d'enregistrer ta réponse, réessaie.", 'error');
     }
   };
 
@@ -308,6 +320,7 @@ export default function PrintQueueApp() {
               schedule={schedule}
               user={auth.user}
               onCancel={(id) => setCancellingId(id)}
+              onRespondQuote={respondToQuote}
             />
           </AuthGate>
         )}
@@ -322,6 +335,7 @@ export default function PrintQueueApp() {
             onUpdateSpool={updateSpool}
             onDeleteSpool={deleteSpool}
             onUpdate={handleUpdate}
+            onQuote={(id) => setQuotingId(id)}
             onDelete={(id) => setConfirmDeleteId(id)}
             onMove={moveRequest}
             onReject={(id) => setRejectingId(id)}

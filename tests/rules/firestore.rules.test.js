@@ -173,6 +173,53 @@ describe('requests', () => {
       await assertSucceeds(deleteDoc(doc(admin(), 'requests', 'r1')));
     });
   });
+
+  describe('réponse au devis (statut « quoted »)', () => {
+    const ref = (db, id = 'r1') => doc(db, 'requests', id);
+    const quote = { total: 5.63, grams: 45, hours: 3, source: 'quote' };
+
+    it('l\'auteur accepte le prix : quoted → accepted', async () => {
+      await seedRequest({ status: 'quoted', estimate: quote });
+      await assertSucceeds(updateDoc(ref(ada()), { status: 'accepted' }));
+    });
+
+    it('l\'auteur refuse le prix : quoted → cancelled', async () => {
+      await seedRequest({ status: 'quoted', estimate: quote });
+      await assertSucceeds(updateDoc(ref(ada()), { status: 'cancelled' }));
+    });
+
+    it('l\'acceptation ne passe que depuis « quoted »', async () => {
+      for (const status of ['pending', 'rejected', 'cancelled', 'completed']) {
+        await seedRequest({ id: `r_${status}`, status });
+        await assertFails(updateDoc(ref(ada(), `r_${status}`), { status: 'accepted' }));
+      }
+    });
+
+    it('l\'auteur ne peut pas changer le prix ni autre chose en répondant', async () => {
+      await seedRequest({ status: 'quoted', estimate: quote });
+      await assertFails(updateDoc(ref(ada()), { status: 'accepted', estimate: { ...quote, total: 0 } }));
+      await assertFails(updateDoc(ref(ada()), { status: 'printing' }));
+      await assertFails(updateDoc(ref(ada()), { estimate: { ...quote, total: 0 } }));
+    });
+
+    it('un autre utilisateur ou un visiteur ne répond pas à sa place', async () => {
+      await seedRequest({ status: 'quoted', estimate: quote });
+      await assertFails(updateDoc(ref(bob()), { status: 'accepted' }));
+      await assertFails(updateDoc(ref(anon()), { status: 'accepted' }));
+      await assertFails(updateDoc(ref(bob()), { status: 'cancelled' }));
+    });
+
+    it('le propriétaire envoie le devis (pending → quoted)', async () => {
+      await seedRequest();
+      await assertSucceeds(updateDoc(ref(admin()), { status: 'quoted', estimate: quote }));
+    });
+
+    it('l\'auteur ne peut pas s\'auto-envoyer un devis', async () => {
+      await seedRequest();
+      await assertFails(updateDoc(ref(ada()), { status: 'quoted', estimate: quote }));
+    });
+  });
+
   it('le propriétaire modifie et supprime', async () => {
     await seedRequest();
     await assertSucceeds(updateDoc(doc(admin(), 'requests', 'r1'), { status: 'accepted', ownerNotes: 'ok' }));

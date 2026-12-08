@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Search, Link2, ExternalLink, Layers, CalendarClock, XCircle } from 'lucide-react';
+import { Search, Link2, ExternalLink, Layers, CalendarClock, XCircle, ThumbsUp, ThumbsDown } from 'lucide-react';
 import { STATUSES, STATUS_TONES } from '../../constants/statuses';
 import { materialName } from '../../constants/materials';
 import { formatDate, formatDateTime, formatEuros, cls } from '../../lib/utils';
@@ -10,7 +10,7 @@ import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
 import NotificationPrompt from '../auth/NotificationPrompt';
 
-export default function MyRequestsView({ requests, queuePositions, schedule = {}, user, onCancel }) {
+export default function MyRequestsView({ requests, queuePositions, schedule = {}, user, onCancel, onRespondQuote }) {
   // Deux modes :
   //  - Authentifié (Firebase actif + user connecté) : filtrage auto par ownerUid.
   //  - Local (pas d'user) : recherche manuelle par nom comme avant.
@@ -71,7 +71,8 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
         <div className="space-y-3">
           {sorted.map((req) => (
             <MyRequestCard key={req.id} req={req} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}
-              onCancel={isAuthMode ? onCancel : undefined} />
+              onCancel={isAuthMode ? onCancel : undefined}
+              onRespondQuote={isAuthMode ? onRespondQuote : undefined} />
           ))}
         </div>
       )}
@@ -79,13 +80,15 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
   );
 }
 
-function MyRequestCard({ req, position, scheduleEntry, onCancel }) {
+function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote }) {
   const status = STATUSES[req.status];
   const tone = STATUS_TONES[status.tone];
   const isActive = req.status === 'accepted' || req.status === 'printing';
   const isPending = req.status === 'pending';
+  const isQuoted = req.status === 'quoted';
   // Annulable tant que l'impression n'a pas commencé (règles Firestore : pending ou accepted).
-  const canCancel = Boolean(onCancel) && (isPending || req.status === 'accepted');
+  const canCancel = Boolean(onCancel) && (isPending || isQuoted || req.status === 'accepted');
+  const showCancelLink = canCancel && !isQuoted; // pour un devis, « Refuser » joue ce rôle
   const isMulti = req.colorType === 'multi' && Array.isArray(req.colors) && req.colors.length > 0;
 
   return (
@@ -118,6 +121,12 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel }) {
           <StatusBadge status={req.status} />
         </div>
 
+        {isQuoted && (
+          <InfoBlock tone="amber" label="À TOI DE JOUER">
+            Le propriétaire a étudié ta demande et te propose un prix. Accepte-le pour entrer en file, ou refuse pour annuler.
+          </InfoBlock>
+        )}
+
         {isPending && (
           <InfoBlock tone="amber" label="STATUT">
             Ta demande attend la validation du propriétaire. Tu recevras une position dans la file dès qu'elle sera acceptée.
@@ -146,7 +155,7 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel }) {
 
         {req.estimate?.total !== undefined && req.estimate?.total !== null && (
           req.estimate.source === 'quote' ? (
-            <InfoBlock tone="violet" label="PRIX CONFIRMÉ PAR LE PROPRIÉTAIRE">
+            <InfoBlock tone="violet" label={isQuoted ? 'PRIX PROPOSÉ PAR LE PROPRIÉTAIRE' : 'PRIX CONVENU'}>
               <div className="text-3xl font-bold font-mono text-zinc-900">{formatEuros(req.estimate.total)}</div>
               {(req.estimate.grams > 0 || req.estimate.hours > 0) && (
                 <div className="font-mono text-xs text-zinc-500 mt-1">
@@ -155,9 +164,24 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel }) {
                   {req.estimate.hours > 0 && <>{req.estimate.hours.toFixed(1)} h d'impression</>}
                 </div>
               )}
-              {canCancel && (
+              {isQuoted && onRespondQuote && (
+                <div className="mt-3">
+                  <div className="text-xs text-zinc-600 mb-2">
+                    Ta demande entrera en file dès que tu auras accepté ce prix.
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => onRespondQuote(req.id, true)} className="btn btn-primary">
+                      <ThumbsUp className="w-4 h-4" /> ACCEPTER LE PRIX
+                    </button>
+                    <button type="button" onClick={() => onRespondQuote(req.id, false)} className="btn btn-secondary">
+                      <ThumbsDown className="w-4 h-4" /> REFUSER
+                    </button>
+                  </div>
+                </div>
+              )}
+              {canCancel && !isQuoted && (
                 <div className="text-xs text-zinc-500 mt-2">
-                  Ce prix ne te convient pas ? Tu peux annuler ta demande tant que l'impression n'a pas commencé.
+                  Tu peux encore annuler ta demande tant que l'impression n'a pas commencé.
                 </div>
               )}
             </InfoBlock>
@@ -172,7 +196,7 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel }) {
           )
         )}
 
-        {canCancel && (
+        {showCancelLink && (
           <div className="mt-3">
             <button
               type="button"

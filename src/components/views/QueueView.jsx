@@ -28,6 +28,7 @@ export default function QueueView({
           <option value="active">Actives uniquement</option>
           <option value="all">Tout afficher</option>
           <option value="pending">À valider</option>
+          <option value="quoted">Devis envoyés</option>
           <option value="accepted">En file</option>
           <option value="printing">En impression</option>
           <option value="completed">Terminées</option>

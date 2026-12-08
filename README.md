@@ -101,6 +101,10 @@ npm run test:rules
 ```
 
 Les 37 tests de [`tests/rules`](tests/rules/firestore.rules.test.js) vérifient `firestore.rules` contre l'émulateur Firestore (port 8189) : un visiteur ou un autre utilisateur ne peut ni valider, ni modifier, ni supprimer une demande, lire le webhook ou les bobines, écraser un fichier joint ou lister les membres ; l'email propriétaire doit être vérifié et exact. **Java 21 requis** (`winget install Microsoft.OpenJDK.21` sous Windows) ; l'émulateur est téléchargé au premier lancement. Si tu changes ton email dans `isAdmin()`, mets à jour `ADMIN_EMAIL` en tête du fichier de test. Ces tests ne tournent pas avec `npm test`.
+### Intégration continue
+
+Le workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaque push sur `main` et chaque pull request : lint, tests unitaires et build (job « Lint, tests, build »), et tests des règles Firestore dans l'émulateur (job « Règles Firestore »). Résultats dans l'onglet **Actions** du dépôt. Pour bloquer les merges en cas d'échec : Settings → Branches → règle sur `main` → « Require status checks to pass ».
+
 ## Configurer Firebase (synchronisation cloud)
 
 1. **Créer un projet Firebase**

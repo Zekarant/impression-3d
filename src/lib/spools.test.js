@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   isLow, suggestSpool, buildUsageRows, computeDeductions, computeRefunds,
+  formatFilamentUsed, totalFilamentGrams,
 } from './spools';
 
 const spool = (over = {}) => ({
@@ -143,5 +144,24 @@ describe('computeRefunds', () => {
     const { patches, used } = computeDeductions([{ spoolId: 'plaBlack', grams: 33.3 }], SPOOLS);
     const after = SPOOLS.map((s) => (s.id === 'plaBlack' ? { ...s, remainingGrams: patches[0].remainingGrams } : s));
     expect(computeRefunds(used, after)[0].remainingGrams).toBe(500);
+  });
+});
+
+describe('formatFilamentUsed / totalFilamentGrams', () => {
+  const used = [
+    { spoolId: 'a', spoolName: 'PLA noir', grams: 20 },
+    { spoolId: 'c', spoolName: 'PLA rouge', grams: 5.5 },
+  ];
+  it('formate une ou plusieurs bobines', () => {
+    expect(formatFilamentUsed([used[0]])).toBe('20 g · PLA noir');
+    expect(formatFilamentUsed(used)).toBe('20 g · PLA noir + 5,5 g · PLA rouge');
+  });
+  it('renvoie une chaîne vide sans historique', () => {
+    expect(formatFilamentUsed(undefined)).toBe('');
+    expect(formatFilamentUsed([])).toBe('');
+  });
+  it('additionne les grammes', () => {
+    expect(totalFilamentGrams(used)).toBe(25.5);
+    expect(totalFilamentGrams(undefined)).toBe(0);
   });
 });

@@ -107,3 +107,15 @@ export function computeRefunds(used, spools) {
     })
     .filter(Boolean);
 }
+
+// Texte court de la consommation enregistrée sur une demande terminée :
+// "20 g · PLA noir" ou "20 g · PLA noir + 5,5 g · PLA rouge". '' si rien.
+export function formatFilamentUsed(used) {
+  if (!used?.length) return '';
+  return used
+    .map((u) => `${String(round1(u.grams)).replace('.', ',')} g · ${u.spoolName || 'bobine'}`)
+    .join(' + ');
+}
+
+export const totalFilamentGrams = (used) =>
+  round1((used || []).reduce((sum, u) => sum + (Number(u.grams) || 0), 0));

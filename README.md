@@ -85,6 +85,7 @@ Quand le propriétaire passe une demande à **Terminé** (et qu'au moins une bob
 - Les demandeurs n'ont rien à renseigner : la plupart envoient juste un lien. Le poids est donc **saisi par le propriétaire** (slicer ou écran de l'imprimante). Il est prérempli seulement si une estimation existe (G-code ou STL).
 - La bobine est pré-sélectionnée d'après la couleur demandée (même matériau en priorité) ; multi-couleurs : une ligne par couleur.
 - Tout est optionnel : « Terminer sans décompter » est toujours possible.
+- La consommation enregistrée s'affiche (propriétaire uniquement) sur la carte de la demande, par ex. « 20 g · PLA noir ».
 - Si on remet ensuite la demande en file, le filament est **restitué** à la bobine (`filamentUsed` mémorise ce qui a été retiré).
 ## Tests
 

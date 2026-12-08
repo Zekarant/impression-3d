@@ -1,6 +1,7 @@
-import { User, Layers, Link2, ExternalLink, Euro, CalendarClock } from 'lucide-react';
+import { User, Layers, Link2, ExternalLink, Euro, CalendarClock, Weight } from 'lucide-react';
 import { formatDateTime, formatEuros } from '../../lib/utils';
 import { materialName } from '../../constants/materials';
+import { formatFilamentUsed } from '../../lib/spools';
 import ColorSwatches from '../request/ColorSwatches';
 import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
@@ -43,6 +44,11 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
               </span>
             )}
           </div>
+          {req.filamentUsed?.length > 0 && (
+            <div className="mt-1 text-xs inline-flex items-center gap-1 font-mono text-emerald-700" title="Filament décompté du stock">
+              <Weight className="w-3 h-3" /> {formatFilamentUsed(req.filamentUsed)}
+            </div>
+          )}
           {!compact && req.description && (
             <div className="text-xs mt-2 text-zinc-600 italic line-clamp-2">{req.description}</div>
           )}

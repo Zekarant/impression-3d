@@ -6,6 +6,7 @@ import {
 import { STATUSES, STATUS_TONES, isActive, isPending } from '../../constants/statuses';
 import { materialName } from '../../constants/materials';
 import { formatDate, formatDateTime, formatEuros, cls } from '../../lib/utils';
+import { formatFilamentUsed } from '../../lib/spools';
 import StatusBadge from '../ui/StatusBadge';
 import ColorSwatches from './ColorSwatches';
 import PrintProgress from './PrintProgress';
@@ -142,6 +143,11 @@ export default function RequestCard({ req, position, scheduleEntry, isAdmin, isF
                   {req.estimate.hours && <> · {req.estimate.hours.toFixed(1)} h</>}
                 </div>
                 <div className="text-[10px] text-zinc-400 mt-0.5">Estimation indicative basée sur le volume STL.</div>
+              </Detail>
+            )}
+            {isAdmin && req.filamentUsed?.length > 0 && (
+              <Detail label="FILAMENT UTILISÉ">
+                <div className="text-xs text-emerald-700 font-mono">{formatFilamentUsed(req.filamentUsed)}</div>
               </Detail>
             )}
             {req.ownerNotes && !isAdmin && (

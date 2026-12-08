@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { storage } from '../lib/storage';
-import { isFirebaseEnabled } from '../firebase/config';
+import { auth, isFirebaseEnabled } from '../firebase/config';
 import { uploadRequestFile, deleteRequestFile, migrateInlineFile } from '../lib/uploads';
 import { computeSchedule } from '../lib/schedule';
 import { uid } from '../lib/utils';
-import { notifyWebhook } from '../lib/webhook';
+import { notifyWebhook, notifyNewRequest } from '../lib/webhook';
 
 const EMPTY = { requests: [], spools: [], adminPin: null, webhookUrl: '', lastAdminSeen: 0, pricing: null };
 
@@ -60,9 +60,14 @@ export function useRequests({ admin = false } = {}) {
     // `order` fixe la position dans la file (tri côté Firestore).
     const newReq = { ...req, file, id, createdAt: now, order: now, status: 'pending', ownerNotes: '' };
     await storage.addRequest(newReq);
-    // Pour un non-propriétaire, `data.webhookUrl` est vide (config privée) :
-    // notifyWebhook retombe alors sur VITE_DEFAULT_WEBHOOK_URL si défini.
-    notifyWebhook(data.webhookUrl, newReq);
+    if (isFirebaseEnabled) {
+      // Cloud : l'URL du webhook est secrète, la route serveur api/notify s'en charge.
+      auth?.currentUser?.getIdToken()
+        .then((token) => notifyNewRequest(token, id))
+        .catch((e) => console.warn('Webhook notification failed:', e));
+    } else {
+      notifyWebhook(data.webhookUrl, newReq);
+    }
     return newReq;
   }, [data.webhookUrl]);
 

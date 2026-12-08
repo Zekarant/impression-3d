@@ -14,79 +14,9 @@
 
 const DEFAULT_WEBHOOK_URL = import.meta.env.VITE_DEFAULT_WEBHOOK_URL || '';
 
-// Couleur de marque (violet-600 #7c3aed) en décimal pour Discord.
-const BRAND_COLOR = 0x7c3aed;
+import { BRAND_COLOR, detectWebhookType, buildPayload } from './webhook-payload.js';
 
-export function detectWebhookType(url) {
-  if (!url) return null;
-  if (url.includes('discord.com/api/webhooks') || url.includes('discordapp.com/api/webhooks')) return 'Discord';
-  if (url.includes('hooks.slack.com')) return 'Slack';
-  return 'Inconnu';
-}
-
-// ----- Construction des payloads -----
-
-function buildColorLine(req) {
-  const isMulti = req.colorType === 'multi' && Array.isArray(req.colors) && req.colors.length > 0;
-  if (isMulti) return req.colors.map(c => c.name).join(' → ');
-  return req.color?.name || 'Au choix';
-}
-
-function buildDiscordPayload(req) {
-  const isMulti = req.colorType === 'multi' && Array.isArray(req.colors) && req.colors.length > 0;
-
-  const fields = [
-    { name: '👤 Demandeur', value: `${req.firstName} ${req.lastName}`, inline: true },
-    { name: '📦 Quantité', value: String(req.quantity || 1), inline: true },
-    { name: isMulti ? '🎨 Couleurs' : '🎨 Couleur', value: buildColorLine(req), inline: true },
-  ];
-
-  if (req.description) {
-    fields.push({ name: '📝 Description', value: req.description.slice(0, 1024), inline: false });
-  }
-  if (req.estimate?.total !== undefined && req.estimate?.total !== null) {
-    const parts = [`≈ ${req.estimate.total.toFixed(2)} €`];
-    if (req.estimate.grams) parts.push(`${req.estimate.grams.toFixed(0)} g`);
-    if (req.estimate.hours) parts.push(`${req.estimate.hours.toFixed(1)} h`);
-    fields.push({ name: '💶 Estimation', value: parts.join(' · '), inline: false });
-  }
-  if (req.link) {
-    fields.push({ name: '🔗 Lien', value: req.link, inline: false });
-  }
-  if (req.file?.name) {
-    fields.push({ name: '📎 Fichier', value: req.file.name, inline: false });
-  }
-
-  return {
-    username: 'Imprimante Creality K2',
-    embeds: [{
-      title: `🖨️ ${req.partName}${isMulti ? ' · multi-couleurs' : ''}`,
-      description: 'Nouvelle demande à valider.',
-      color: BRAND_COLOR,
-      fields,
-      footer: { text: "Ouvre l'app pour valider ou refuser cette demande." },
-      timestamp: new Date(req.createdAt || Date.now()).toISOString(),
-    }],
-  };
-}
-
-function buildTextPayload(req) {
-  const isMulti = req.colorType === 'multi' && Array.isArray(req.colors) && req.colors.length > 0;
-  const lines = [
-    `🖨️ *Nouvelle demande d'impression à valider*`,
-    `*${req.partName}*${req.quantity > 1 ? ` (×${req.quantity})` : ''}${isMulti ? ' — MULTI-COULEURS' : ''}`,
-    `👤 ${req.firstName} ${req.lastName}`,
-    `🎨 ${isMulti ? 'Couleurs : ' : 'Couleur : '}${buildColorLine(req)}`,
-  ];
-  if (req.description) lines.push(`📝 ${req.description}`);
-  if (req.link) lines.push(`🔗 ${req.link}`);
-  if (req.file?.name) lines.push(`📎 ${req.file.name}`);
-  if (req.estimate?.total !== undefined && req.estimate?.total !== null) {
-    lines.push(`💶 ≈ ${req.estimate.total.toFixed(2)} € (${req.estimate.grams?.toFixed(0) || '?'} g)`);
-  }
-  const message = lines.join('\n');
-  return { content: message, text: message };
-}
+export { detectWebhookType };
 
 // ----- API publique -----
 
@@ -94,14 +24,27 @@ export async function notifyWebhook(webhookUrl, req) {
   const url = webhookUrl || DEFAULT_WEBHOOK_URL;
   if (!url) return;
 
-  const type = detectWebhookType(url);
-  const payload = type === 'Discord' ? buildDiscordPayload(req) : buildTextPayload(req);
-
   try {
     await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(buildPayload(url, req)),
+    });
+  } catch (e) {
+    console.warn('Webhook notification failed:', e);
+  }
+}
+
+// Mode cloud : l'URL du webhook reste secrète côté serveur (variable d'env
+// WEBHOOK_URL sur Vercel). Le client indique seulement quelle demande vient
+// d'être créée ; la route api/notify vérifie le jeton Firebase et que la
+// demande appartient bien à l'appelant avant d'envoyer quoi que ce soit.
+export async function notifyNewRequest(idToken, requestId) {
+  try {
+    await fetch('/api/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({ requestId }),
     });
   } catch (e) {
     console.warn('Webhook notification failed:', e);

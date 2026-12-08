@@ -130,9 +130,6 @@ navigateur (mono-utilisateur).
    # Si défini, le PIN est désactivé : seul un email de la liste passe admin.
    VITE_ADMIN_EMAILS=colin42660@gmail.com
 
-   # Webhook Discord par défaut (optionnel — sinon configurable dans l'UI)
-   # ⚠️ Visible publiquement dans le bundle JS si tu la mets ici.
-   VITE_DEFAULT_WEBHOOK_URL=https://discord.com/api/webhooks/…
    ```
 
 6. **Redémarre** `npm run dev`. Le footer doit afficher « SYNC CLOUD » au lieu de « STOCKAGE LOCAL ».
@@ -174,6 +171,16 @@ Tous les paramètres sont configurables par le propriétaire dans **Paramètres 
 | `margin` | 0 | Marge appliquée (0 à 1) |
 
 > ⚠️ L'estimation est **indicative**. Une pièce avec beaucoup de supports, un infill élevé ou des paramètres slicer particuliers peut coûter sensiblement plus.
+
+## Notifications Discord/Slack en mode cloud (Vercel)
+
+En mode cloud, l'URL du webhook reste **secrète côté serveur** : la route [`api/notify.js`](api/notify.js) l'envoie quand une demande est créée. Elle vérifie le jeton Firebase de l'appelant et que la demande lui appartient, et construit le message depuis Firestore (le client ne peut pas envoyer de texte libre).
+
+1. Vercel → ton projet → Settings → Environment Variables
+2. Ajoute `WEBHOOK_URL` = l'URL Discord/Slack (**sans** préfixe `VITE_`, jamais exposée dans le bundle). Cocher Production.
+3. Redéploie (Deployments → ⋯ → Redeploy).
+
+Sans `WEBHOOK_URL`, aucune notification n'est envoyée (la route répond 503). En développement (`npm run dev`), `/api/notify` n'existe pas : utilise `vercel dev` pour la tester. Le champ « URL du webhook » des Paramètres ne sert qu'au mode local et au bouton « Tester ».
 
 ## Configurer les notifications Discord/Slack
 

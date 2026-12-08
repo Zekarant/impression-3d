@@ -5,13 +5,7 @@ import { useState } from 'react';
 import { Boxes, Plus, Trash2, AlertTriangle } from 'lucide-react';
 import { MATERIALS, DEFAULT_MATERIAL, materialName } from '../../constants/materials';
 import { PRESET_COLORS } from '../../constants/colors';
-
-const LOW_STOCK_RATIO = 0.12; // alerte si remaining/total < 12 %
-const LOW_STOCK_ABS = 80;     // ou si remaining < 80 g
-
-const isLow = (s) =>
-  s.remainingGrams <= LOW_STOCK_ABS ||
-  (s.totalGrams > 0 && s.remainingGrams / s.totalGrams < LOW_STOCK_RATIO);
+import { isLow } from '../../lib/spools';
 
 const swatchColors = PRESET_COLORS.filter(c => c.hex);
 

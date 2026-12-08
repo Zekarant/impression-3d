@@ -25,6 +25,8 @@ import { isAdminEmail, ADMIN_WHITELIST_ENABLED } from './constants/admin';
 import ConfirmModal from './components/modals/ConfirmModal';
 import RejectModal from './components/modals/RejectModal';
 import SettingsModal from './components/modals/SettingsModal';
+import CompleteModal from './components/modals/CompleteModal';
+import { computeDeductions, computeRefunds, isLow } from './lib/spools';
 
 export default function PrintQueueApp() {
   const auth = useAuth();
@@ -53,6 +55,7 @@ export default function PrintQueueApp() {
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [rejectingId, setRejectingId] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [completingId, setCompletingId] = useState(null);
 
   // Si l'utilisateur passe en admin, on note qu'il a vu les demandes pending
   useEffect(() => {
@@ -136,6 +139,48 @@ export default function PrintQueueApp() {
     }
   };
 
+  // Point d'entrée unique des changements de demande côté propriétaire, pour
+  // brancher le stock de filament sur le cycle de vie :
+  //   - passer à « Terminé » ouvre la saisie de consommation (si des bobines existent)
+  //   - revenir en arrière sur une demande déjà décomptée restitue le filament
+  const handleUpdate = async (id, patch) => {
+    const req = data.requests.find(r => r.id === id);
+    if (req && patch.status === 'completed' && spools.length > 0 && !req.filamentUsed?.length) {
+      setCompletingId(id);
+      return;
+    }
+    if (req?.filamentUsed?.length && patch.status && !['completed', 'picked_up'].includes(patch.status)) {
+      for (const p of computeRefunds(req.filamentUsed, spools)) {
+        await updateSpool(p.id, { remainingGrams: p.remainingGrams });
+      }
+      await updateRequest(id, { ...patch, filamentUsed: [] });
+      showToast('Filament restitué au stock');
+      return;
+    }
+    return updateRequest(id, patch);
+  };
+
+  const finishRequest = async (rows) => {
+    const id = completingId;
+    // `rows` = null : on termine sans toucher au stock.
+    const { patches, used } = rows ? computeDeductions(rows, spools) : { patches: [], used: [] };
+    setCompletingId(null);
+    try {
+      for (const p of patches) await updateSpool(p.id, { remainingGrams: p.remainingGrams });
+      await updateRequest(id, { status: 'completed', filamentUsed: used });
+      const low = patches.map(p => spools.find(s => s.id === p.id))
+        .filter(s => s && isLow({ ...s, remainingGrams: patches.find(p => p.id === s.id).remainingGrams }));
+      showToast(
+        low.length
+          ? `Terminé · stock bas : ${low.map(s => s.name).join(', ')}`
+          : used.length ? 'Terminé · stock mis à jour' : 'Impression terminée',
+      );
+    } catch (e) {
+      console.error('Échec de la clôture:', e);
+      showToast("Échec de l'enregistrement, réessaie.", 'error');
+    }
+  };
+
   const handleDelete = async (id) => {
     await deleteRequest(id);
     setConfirmDeleteId(null);
@@ -187,7 +232,7 @@ export default function PrintQueueApp() {
             isAdmin={isAdmin}
             search={search} setSearch={setSearch}
             statusFilter={statusFilter} setStatusFilter={setStatusFilter}
-            onUpdate={updateRequest}
+            onUpdate={handleUpdate}
             onDelete={(id) => setConfirmDeleteId(id)}
             onMove={moveRequest}
             onReject={(id) => setRejectingId(id)}
@@ -230,7 +275,7 @@ export default function PrintQueueApp() {
             onAddSpool={addSpool}
             onUpdateSpool={updateSpool}
             onDeleteSpool={deleteSpool}
-            onUpdate={updateRequest}
+            onUpdate={handleUpdate}
             onDelete={(id) => setConfirmDeleteId(id)}
             onMove={moveRequest}
             onReject={(id) => setRejectingId(id)}
@@ -257,6 +302,16 @@ export default function PrintQueueApp() {
           danger
           onConfirm={() => handleDelete(confirmDeleteId)}
           onClose={() => setConfirmDeleteId(null)}
+        />
+      )}
+
+      {completingId && (
+        <CompleteModal
+          request={data.requests.find(r => r.id === completingId)}
+          spools={spools}
+          onConfirm={finishRequest}
+          onSkip={() => finishRequest(null)}
+          onClose={() => setCompletingId(null)}
         />
       )}
 

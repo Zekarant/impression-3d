@@ -75,6 +75,14 @@ L'app démarre sur `http://localhost:5173`. **Sans Firebase configuré**, elle
 fonctionne en mode local : les données sont stockées dans le `localStorage` du
 navigateur (mono-utilisateur).
 
+## Décompte automatique du filament
+
+Quand le propriétaire passe une demande à **Terminé** (et qu'au moins une bobine existe), une fenêtre lui demande quelle bobine a servi et combien de grammes. Le stock est mis à jour et l'alerte de stock bas s'applique.
+
+- Les demandeurs n'ont rien à renseigner : la plupart envoient juste un lien. Le poids est donc **saisi par le propriétaire** (slicer ou écran de l'imprimante). Il est prérempli seulement si une estimation existe (G-code ou STL).
+- La bobine est pré-sélectionnée d'après la couleur demandée (même matériau en priorité) ; multi-couleurs : une ligne par couleur.
+- Tout est optionnel : « Terminer sans décompter » est toujours possible.
+- Si on remet ensuite la demande en file, le filament est **restitué** à la bobine (`filamentUsed` mémorise ce qui a été retiré).
 ## Configurer Firebase (synchronisation cloud)
 
 1. **Créer un projet Firebase**

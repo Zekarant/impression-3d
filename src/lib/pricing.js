@@ -53,3 +53,27 @@ export function estimatePrice({ volumeCm3, quantity = 1, density }, pricing = DE
     pricing: p,
   };
 }
+
+// Estimation à partir de données RÉELLES du slicer (G-code) : poids de filament
+// et durée d'impression connus, donc pas d'approximation par le volume.
+// `grams` et `hours` valent pour UN exemplaire ; `quantity` les multiplie.
+export function estimatePriceFromPrint({ grams, hours, quantity = 1 }, pricing = DEFAULT_PRICING) {
+  if (!(grams > 0) && !(hours > 0)) return null;
+  const p = { ...DEFAULT_PRICING, ...pricing };
+
+  const filamentCost = ((grams || 0) / 1000) * p.filamentPricePerKg;
+  const machineCost = (hours || 0) * p.machineHourlyRate;
+  const subtotal = filamentCost + machineCost;
+  const total = subtotal * (1 + (p.margin || 0));
+
+  return {
+    grams: (grams || 0) * quantity,
+    hours: (hours || 0) * quantity,
+    filamentCost: filamentCost * quantity,
+    machineCost: machineCost * quantity,
+    subtotal: subtotal * quantity,
+    total: total * quantity,
+    pricing: p,
+    source: 'gcode',
+  };
+}

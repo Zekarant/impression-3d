@@ -3,7 +3,11 @@ import { Plus, Upload, X, AlertCircle, Link2, Sparkles } from 'lucide-react';
 import { DEFAULT_COLOR } from '../../constants/colors';
 import { MATERIALS, DEFAULT_MATERIAL, materialDensity } from '../../constants/materials';
 import { parseModel } from '../../lib/model-parser';
-import { estimatePrice, DEFAULT_PRICING } from '../../lib/pricing';
+import { parseGcode } from '../../lib/gcode-parser';
+import { estimatePrice, estimatePriceFromPrint, DEFAULT_PRICING } from '../../lib/pricing';
+
+const MAX_ATTACH_BYTES = 10 * 1024 * 1024;
+const isGcode = (file) => /\.(gcode|gco|g)$/i.test(file?.name || '');
 import Field from '../ui/Field';
 import SectionHeader from '../ui/SectionHeader';
 import ColorPicker from './ColorPicker';
@@ -43,6 +47,9 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
   const [parsing, setParsing] = useState(false);
   const [volumeCm3, setVolumeCm3] = useState(null);
   const [stlFormat, setStlFormat] = useState(null);
+  // Stats lues dans un G-code : { grams, hours, perFilament, fileName, attached }.
+  // Plus fiables que le volume STL (temps et poids réels du slicer).
+  const [printStats, setPrintStats] = useState(null);
   const fileInputRef = useRef(null);
 
   const update = (k, v) => setForm(prev => ({ ...prev, [k]: v }));
@@ -50,12 +57,14 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
   // Recalcule l'estimation à chaque fois que le volume, la quantité ou les
   // tarifs admin changent. L'estimation est mémorisée dans le state local.
   const effectivePricing = pricing || DEFAULT_PRICING;
-  const estimate = volumeCm3
-    ? estimatePrice(
-        { volumeCm3, quantity: form.quantity, density: materialDensity(form.material) },
-        effectivePricing,
-      )
-    : null;
+  const estimate = printStats
+    ? estimatePriceFromPrint({ ...printStats, quantity: form.quantity }, effectivePricing)
+    : volumeCm3
+      ? estimatePrice(
+          { volumeCm3, quantity: form.quantity, density: materialDensity(form.material) },
+          effectivePricing,
+        )
+      : null;
 
   const handleFile = async (e) => {
     const file = e.target.files?.[0];
@@ -63,8 +72,39 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
     setFileError('');
     setVolumeCm3(null);
     setStlFormat(null);
+    setPrintStats(null);
 
-    if (file.size > 10 * 1024 * 1024) {
+    // G-code : on lit temps et poids réels du slicer. Seuls les commentaires du
+    // début et de la fin sont lus, donc même un fichier de 100 Mo est analysé
+    // instantanément. Au-delà de 10 Mo il ne peut pas être joint : on garde
+    // l'estimation et on le signale.
+    if (isGcode(file)) {
+      setParsing(true);
+      const stats = await parseGcode(file, { defaultDensity: materialDensity(form.material) || undefined });
+      setParsing(false);
+      const tooBig = file.size > MAX_ATTACH_BYTES;
+      if (stats) {
+        setPrintStats({
+          grams: stats.grams, hours: stats.hours, perFilament: stats.perFilament,
+          fileName: file.name, attached: !tooBig,
+        });
+      } else {
+        setFileError("Aucune donnée de temps ou de poids trouvée dans ce G-code (estimation indisponible).");
+      }
+      if (tooBig) {
+        setFileError(
+          stats
+            ? `Ce G-code dépasse 10 Mo : il ne sera pas joint, mais son estimation (${stats.grams.toFixed(0)} g, ${stats.hours.toFixed(1)} h) est conservée. Ajoute le STL ou un lien pour que le propriétaire ait le modèle.`
+            : "Le fichier dépasse 10 Mo. Utilise plutôt un lien (MakerWorld, Drive…).",
+        );
+        e.target.value = '';
+      } else {
+        update('file', file);
+      }
+      return;
+    }
+
+    if (file.size > MAX_ATTACH_BYTES) {
       setFileError("Le fichier dépasse 10 Mo. Utilise plutôt un lien (MakerWorld, Drive…).");
       e.target.value = '';
       return;
@@ -98,6 +138,7 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
     update('file', null);
     setVolumeCm3(null);
     setStlFormat(null);
+    setPrintStats(null);
     setFileError('');
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
@@ -125,6 +166,9 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
         total: estimate.total,
         grams: estimate.grams,
         hours: estimate.hours,
+        source: estimate.source || 'volume',
+        // Poids par filament (multi-couleurs), pour un futur décompte des bobines.
+        perFilament: printStats?.perFilament || null,
       } : null,
       volumeCm3,
       ownerUid: user?.uid || null,
@@ -133,6 +177,7 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
     setForm(initialForm(user));
     setVolumeCm3(null);
     setStlFormat(null);
+    setPrintStats(null);
     setFileError('');
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
@@ -214,7 +259,7 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
           />
         </Field>
 
-        <Field label="Fichier ou lien" hint="STL/3MF (max 10 Mo) OU lien MakerWorld / Printables / Thingiverse">
+        <Field label="Fichier ou lien" hint="STL/3MF/G-code (max 10 Mo joints) OU lien MakerWorld / Printables / Thingiverse">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="relative">
               <Link2 className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
@@ -259,14 +304,27 @@ export default function SubmissionForm({ onSubmit, pricing, user }) {
 
         {/* Estimation prix (apparait si STL parsé) */}
         {(parsing || estimate || form.file) && (
-          <Field label="Estimation du prix" hint="Calcul automatique à partir du volume du STL">
+          <Field
+            label="Estimation du prix"
+            hint={printStats
+              ? 'Temps et poids réels lus dans le G-code (1 exemplaire × quantité)'
+              : 'Calcul automatique à partir du volume du STL'}
+          >
             {parsing ? (
               <div className="rounded-xl border border-dashed border-violet-200 bg-violet-50/50 p-4 text-sm text-violet-700 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 animate-pulse" />
                 Analyse du fichier en cours…
               </div>
             ) : (
-              <PriceEstimator estimate={estimate} format={stlFormat} />
+              <PriceEstimator estimate={estimate} format={printStats ? 'gcode' : stlFormat} />
+            )}
+            {printStats && !printStats.attached && (
+              <div className="mt-2 flex items-center gap-2 text-xs text-zinc-600">
+                <span className="truncate">Estimation issue de {printStats.fileName} (non joint)</span>
+                <button type="button" onClick={removeFile} className="p-1 rounded hover:bg-rose-100" title="Retirer l'estimation">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             )}
           </Field>
         )}

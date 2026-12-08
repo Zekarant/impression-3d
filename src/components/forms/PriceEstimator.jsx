@@ -11,7 +11,7 @@ export default function PriceEstimator({ estimate, format }) {
         <Info className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
         <div>
           <div className="font-medium text-zinc-700">Aucune estimation disponible</div>
-          <div className="text-xs mt-0.5">Joins un fichier STL ou 3MF pour obtenir une estimation automatique du prix.</div>
+          <div className="text-xs mt-0.5">Joins un fichier STL, 3MF ou G-code pour obtenir une estimation automatique du prix.</div>
         </div>
       </div>
     );
@@ -25,7 +25,7 @@ export default function PriceEstimator({ estimate, format }) {
         </div>
         {format && (
           <div className="text-[10px] font-mono text-zinc-500">
-            {format === '3mf' ? '3MF' : `STL ${format}`}
+            {format === '3mf' ? '3MF' : format === 'gcode' ? 'G-CODE' : `STL ${format}`}
           </div>
         )}
       </div>
@@ -41,7 +41,9 @@ export default function PriceEstimator({ estimate, format }) {
       </div>
 
       <div className="mt-3 pt-3 border-t border-violet-200/60 text-[10px] text-zinc-500 leading-snug">
-        Calcul basé sur le volume du modèle, un remplissage moyen et les tarifs configurés par le propriétaire. Le prix final peut varier.
+        {estimate.source === 'gcode'
+          ? 'Calcul basé sur le temps et le poids réels du G-code, et les tarifs configurés par le propriétaire. Le prix final peut varier (supports, échecs).'
+          : 'Calcul basé sur le volume du modèle, un remplissage moyen et les tarifs configurés par le propriétaire. Le prix final peut varier.'}
       </div>
     </div>
   );

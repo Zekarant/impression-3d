@@ -149,7 +149,7 @@ Chaque `git push` redéploie automatiquement.
 
 ## Estimation du prix
 
-L'estimation est calculée **uniquement si l'utilisateur joint un fichier STL**.
+L'estimation est calculée **uniquement si l'utilisateur joint un fichier STL, 3MF ou G-code**.
 Le parser lit le volume du mesh côté client, puis :
 
 ```
@@ -170,6 +170,16 @@ Tous les paramètres sont configurables par le propriétaire dans **Paramètres 
 | `speedCm3PerHour` | 12 | Débit estimé (cm³/h) |
 | `margin` | 0 | Marge appliquée (0 à 1) |
 
+### Avec un G-code (estimation précise)
+
+Si l'utilisateur joint un fichier **G-code déjà slicé** (Creality Print, OrcaSlicer, PrusaSlicer, Bambu Studio, Cura), l'app lit le **temps et le poids réels** écrits par le slicer dans les commentaires du fichier, au lieu de les déduire du volume. Seuls le début et la fin du fichier sont lus : un G-code de 100 Mo est analysé instantanément. Le prix devient :
+
+```
+prix  = (poids/1000 × €filament) + (durée × €machine)
+total = prix × (1 + marge) × quantité
+```
+
+Les valeurs du G-code valent pour **un exemplaire** (la quantité les multiplie). En multi-couleurs, le poids par filament est conservé dans la demande (`estimate.perFilament`). Au-delà de 10 Mo, le G-code n'est pas joint mais son estimation est gardée ; l'utilisateur peut ajouter le STL ou un lien.
 > ⚠️ L'estimation est **indicative**. Une pièce avec beaucoup de supports, un infill élevé ou des paramètres slicer particuliers peut coûter sensiblement plus.
 
 ## Notifications Discord/Slack en mode cloud (Vercel)

@@ -27,6 +27,8 @@ import ConfirmModal from './components/modals/ConfirmModal';
 import RejectModal from './components/modals/RejectModal';
 import SettingsModal from './components/modals/SettingsModal';
 import CompleteModal from './components/modals/CompleteModal';
+import QuoteModal from './components/modals/QuoteModal';
+import { formatEuros } from './lib/utils';
 import { computeDeductions, computeRefunds, isLow } from './lib/spools';
 
 export default function PrintQueueApp() {
@@ -57,6 +59,7 @@ export default function PrintQueueApp() {
   const [rejectingId, setRejectingId] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [completingId, setCompletingId] = useState(null);
+  const [quotingId, setQuotingId] = useState(null);
   const [cancellingId, setCancellingId] = useState(null);
 
   // Si l'utilisateur passe en admin, on note qu'il a vu les demandes pending
@@ -153,6 +156,11 @@ export default function PrintQueueApp() {
       : req?.completedAt && rawPatch.status && rawPatch.status !== 'picked_up'
         ? { ...rawPatch, completedAt: null }
         : rawPatch;
+    // Valider une demande en attente = établir son prix (poids/durée lus dans le slicer).
+    if (req?.status === 'pending' && patch.status === 'accepted') {
+      setQuotingId(id);
+      return;
+    }
     if (req && patch.status === 'completed' && spools.length > 0 && !req.filamentUsed?.length) {
       setCompletingId(id);
       return;
@@ -166,6 +174,19 @@ export default function PrintQueueApp() {
       return;
     }
     return updateRequest(id, patch);
+  };
+
+  // `quote` : devis { total, grams, hours, source: 'quote', … } ou null (validation sans prix).
+  const acceptRequest = async (quote) => {
+    const id = quotingId;
+    setQuotingId(null);
+    try {
+      await updateRequest(id, quote ? { status: 'accepted', estimate: quote } : { status: 'accepted' });
+      showToast(quote ? `Demande validée · prix ${formatEuros(quote.total)}` : 'Demande validée');
+    } catch (e) {
+      console.error('Échec de la validation:', e);
+      showToast("Échec de l'enregistrement, réessaie.", 'error');
+    }
   };
 
   const finishRequest = async (rows) => {
@@ -196,9 +217,9 @@ export default function PrintQueueApp() {
       await cancelRequest(id);
       showToast('Demande annulée');
     } catch (e) {
-      // Typiquement : le propriétaire l'a validée entre-temps (règles Firestore).
+      // Typiquement : l'impression vient de démarrer (règles Firestore).
       console.warn('Annulation refusée:', e);
-      showToast("Impossible d'annuler : la demande vient sans doute d'être validée.", 'error');
+      showToast("Impossible d'annuler : l'impression vient sans doute de démarrer.", 'error');
     }
   };
 
@@ -338,6 +359,16 @@ export default function PrintQueueApp() {
           danger
           onConfirm={handleCancel}
           onClose={() => setCancellingId(null)}
+        />
+      )}
+
+      {quotingId && (
+        <QuoteModal
+          request={data.requests.find(r => r.id === quotingId)}
+          pricing={data.pricing}
+          onConfirm={acceptRequest}
+          onSkip={() => acceptRequest(null)}
+          onClose={() => setQuotingId(null)}
         />
       )}
 

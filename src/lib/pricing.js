@@ -102,3 +102,37 @@ export function priceGrid(pricing = DEFAULT_PRICING) {
     })),
   };
 }
+
+const round2 = (n) => Math.round(n * 100) / 100;
+
+// Devis établi par le propriétaire à la validation d'une demande.
+// `grams` / `hours` : totaux pour TOUTES les pièces de la demande (quantité incluse),
+// lus dans son slicer. `total` (optionnel) : prix final imposé, qui remplace le
+// calcul (geste commercial, forfait…). `previous` : l'estimation déjà présente
+// (saisie par le demandeur ou lue du G-code), dont on conserve le détail par
+// filament seulement si le poids n'a pas changé.
+// Renvoie null s'il n'y a ni poids/durée ni prix imposé.
+export function buildQuote({ grams, hours, total }, pricing = DEFAULT_PRICING, previous = null) {
+  const g = Number(grams) > 0 ? Number(grams) : 0;
+  const h = Number(hours) > 0 ? Number(hours) : 0;
+  const forced = total !== '' && total !== null && total !== undefined && Number.isFinite(Number(total)) && Number(total) >= 0
+    ? round2(Number(total))
+    : null;
+
+  const base = estimatePriceFromPrint({ grams: g, hours: h, source: 'quote' }, pricing);
+  if (!base && forced === null) return null;
+
+  const computed = base ? round2(base.total) : 0;
+  const finalTotal = forced ?? computed;
+  const keepPerFilament = previous?.perFilament && Math.abs((previous.grams || 0) - g) < 0.05;
+
+  return {
+    total: finalTotal,
+    grams: g,
+    hours: h,
+    source: 'quote',
+    perFilament: keepPerFilament ? previous.perFilament : null,
+    // Vrai si le propriétaire a modifié le prix calculé.
+    adjusted: forced !== null && forced !== computed,
+  };
+}

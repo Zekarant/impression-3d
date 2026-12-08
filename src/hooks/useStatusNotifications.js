@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { notify } from '../lib/notifications';
 import { STATUSES } from '../constants/statuses';
+import { formatEuros } from '../lib/utils';
 
 // Observe les demandes de l'utilisateur connecté et déclenche une
 // notification navigateur à chaque CHANGEMENT de statut (pas à la création).
@@ -51,8 +52,14 @@ export function useStatusNotifications(requests, user) {
       if (prev !== undefined && prev !== curr && curr !== 'cancelled') {
         const req = mine.find(r => r.id === id);
         const statusLabel = STATUSES[curr]?.label || curr;
+        // À la validation, le prix confirmé par le propriétaire est joint à la notification.
+        const price = curr === 'accepted' && req?.estimate?.source === 'quote'
+          ? formatEuros(req.estimate.total)
+          : '';
         notify(`🖨️ ${req?.partName || 'Ta demande'}`, {
-          body: `Nouveau statut : ${statusLabel}`,
+          body: price
+            ? `Nouveau statut : ${statusLabel} · prix ${price}`
+            : `Nouveau statut : ${statusLabel}`,
           tag: `req-${id}`, // Discord-like : remplace la précédente notif pour cette même demande
         });
         changes += 1;

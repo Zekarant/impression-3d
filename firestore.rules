@@ -41,13 +41,14 @@ service cloud.firestore {
         && d.quantity is number && d.quantity >= 1 && d.quantity <= 1000;
     }
 
-    // Annulation par l'auteur : uniquement tant que la demande est « pending »,
+    // Annulation par l'auteur : uniquement tant que l'impression n'a pas commencé
+    // (« pending » ou « accepted » : le prix annoncé à la validation peut être refusé),
     // et seul le champ `status` change, vers « cancelled ». Vérifié côté serveur :
-    // si le propriétaire l'a validée entre-temps, l'annulation est refusée.
+    // si l'impression a été lancée entre-temps, l'annulation est refusée.
     function isOwnerCancel() {
       return signedIn()
         && resource.data.ownerUid == request.auth.uid
-        && resource.data.status == 'pending'
+        && resource.data.status in ['pending', 'accepted']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && request.resource.data.status == 'cancelled';
     }
@@ -57,7 +58,7 @@ service cloud.firestore {
     // Lecture publique (la file est visible sans connexion).
     // Création : tout utilisateur connecté, pour lui-même uniquement.
     // Modification / suppression : propriétaire ; l'auteur peut seulement annuler
-    // sa demande tant qu'elle est en attente.
+    // sa demande tant que l'impression n'a pas commencé.
     match /requests/{requestId} {
       allow read: if true;
       allow create: if isAdmin() || (signedIn() && isValidNewRequest(requestId));

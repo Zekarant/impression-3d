@@ -120,13 +120,18 @@ describe('requests', () => {
   describe('annulation par l\'auteur', () => {
     const cancel = (db, id = 'r1') => updateDoc(doc(db, 'requests', id), { status: 'cancelled' });
 
-    it('l\'auteur annule sa demande tant qu\'elle est en attente', async () => {
+    it('l\'auteur annule sa demande en attente', async () => {
       await seedRequest();
       await assertSucceeds(cancel(ada()));
     });
 
-    it('refusé si la demande a déjà été validée, lancée ou terminée', async () => {
-      for (const status of ['accepted', 'printing', 'completed', 'picked_up', 'rejected']) {
+    it('… ou validée (il peut refuser le prix annoncé) tant que l\'impression n\'a pas commencé', async () => {
+      await seedRequest({ status: 'accepted' });
+      await assertSucceeds(cancel(ada()));
+    });
+
+    it('refusé une fois l\'impression lancée, terminée ou la demande refusée', async () => {
+      for (const status of ['printing', 'completed', 'picked_up', 'rejected', 'cancelled']) {
         await seedRequest({ id: `r_${status}`, status });
         await assertFails(cancel(ada(), `r_${status}`));
       }
@@ -143,6 +148,7 @@ describe('requests', () => {
       const ref = (db) => doc(db, 'requests', 'r1');
       await assertFails(updateDoc(ref(ada()), { status: 'accepted' }));
       await assertFails(updateDoc(ref(ada()), { status: 'printing' }));
+      await assertFails(updateDoc(ref(ada()), { status: 'completed' }));
       await assertFails(updateDoc(ref(ada()), { status: 'rejected' }));
       await assertFails(updateDoc(ref(ada()), { status: 'cancelled', ownerNotes: 'hop' }));
       await assertFails(updateDoc(ref(ada()), { status: 'cancelled', ownerUid: 'uid_bob' }));

@@ -84,6 +84,8 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel }) {
   const tone = STATUS_TONES[status.tone];
   const isActive = req.status === 'accepted' || req.status === 'printing';
   const isPending = req.status === 'pending';
+  // Annulable tant que l'impression n'a pas commencé (règles Firestore : pending ou accepted).
+  const canCancel = Boolean(onCancel) && (isPending || req.status === 'accepted');
   const isMulti = req.colorType === 'multi' && Array.isArray(req.colors) && req.colors.length > 0;
 
   return (
@@ -119,17 +121,6 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel }) {
         {isPending && (
           <InfoBlock tone="amber" label="STATUT">
             Ta demande attend la validation du propriétaire. Tu recevras une position dans la file dès qu'elle sera acceptée.
-            {onCancel && (
-              <div className="mt-2">
-                <button
-                  type="button"
-                  onClick={() => onCancel(req.id)}
-                  className="inline-flex items-center gap-1.5 text-xs text-rose-700 hover:underline"
-                >
-                  <XCircle className="w-3.5 h-3.5" /> Annuler ma demande
-                </button>
-              </div>
-            )}
           </InfoBlock>
         )}
 
@@ -154,13 +145,43 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel }) {
         )}
 
         {req.estimate?.total !== undefined && req.estimate?.total !== null && (
-          <InfoBlock tone="violet" label="ESTIMATION INDICATIVE">
-            <div className="font-mono text-sm">
-              ≈ <span className="font-bold text-violet-700">{formatEuros(req.estimate.total)}</span>
-              {' · '}{req.estimate.grams?.toFixed(0)} g
-              {req.estimate.hours && <> · {req.estimate.hours.toFixed(1)} h</>}
-            </div>
-          </InfoBlock>
+          req.estimate.source === 'quote' ? (
+            <InfoBlock tone="violet" label="PRIX CONFIRMÉ PAR LE PROPRIÉTAIRE">
+              <div className="text-3xl font-bold font-mono text-zinc-900">{formatEuros(req.estimate.total)}</div>
+              {(req.estimate.grams > 0 || req.estimate.hours > 0) && (
+                <div className="font-mono text-xs text-zinc-500 mt-1">
+                  {req.estimate.grams > 0 && <>{req.estimate.grams.toFixed(0)} g</>}
+                  {req.estimate.grams > 0 && req.estimate.hours > 0 && ' · '}
+                  {req.estimate.hours > 0 && <>{req.estimate.hours.toFixed(1)} h d'impression</>}
+                </div>
+              )}
+              {canCancel && (
+                <div className="text-xs text-zinc-500 mt-2">
+                  Ce prix ne te convient pas ? Tu peux annuler ta demande tant que l'impression n'a pas commencé.
+                </div>
+              )}
+            </InfoBlock>
+          ) : (
+            <InfoBlock tone="violet" label="ESTIMATION INDICATIVE">
+              <div className="font-mono text-sm">
+                ≈ <span className="font-bold text-violet-700">{formatEuros(req.estimate.total)}</span>
+                {' · '}{req.estimate.grams?.toFixed(0)} g
+                {req.estimate.hours && <> · {req.estimate.hours.toFixed(1)} h</>}
+              </div>
+            </InfoBlock>
+          )
+        )}
+
+        {canCancel && (
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={() => onCancel(req.id)}
+              className="inline-flex items-center gap-1.5 text-xs text-rose-700 hover:underline"
+            >
+              <XCircle className="w-3.5 h-3.5" /> Annuler ma demande
+            </button>
+          </div>
         )}
 
         {req.ownerNotes && (

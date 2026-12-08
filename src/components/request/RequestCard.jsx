@@ -135,14 +135,14 @@ export default function RequestCard({ req, position, scheduleEntry, isAdmin, isF
               </Detail>
             )}
             {req.estimate?.total !== undefined && req.estimate?.total !== null && (
-              <Detail label="ESTIMATION">
+              <Detail label={req.estimate.source === 'quote' ? 'PRIX ANNONCÉ' : 'ESTIMATION'}>
                 <div className="text-xs text-zinc-600 font-mono">
                   ≈ <span className="text-violet-700 font-semibold">{formatEuros(req.estimate.total)}</span>
                   {' · '}
                   {req.estimate.grams?.toFixed(0)} g
                   {req.estimate.hours && <> · {req.estimate.hours.toFixed(1)} h</>}
                 </div>
-                <div className="text-[10px] text-zinc-400 mt-0.5">Estimation indicative basée sur le volume STL.</div>
+                <div className="text-[10px] text-zinc-400 mt-0.5">{{ quote: 'Devis établi par le propriétaire à la validation.', gcode: 'Lue dans le G-code joint.', manual: 'Poids et durée saisis par le demandeur.' }[req.estimate.source] || 'Estimation indicative basée sur le volume STL.'}</div>
               </Detail>
             )}
             {isAdmin && req.filamentUsed?.length > 0 && (

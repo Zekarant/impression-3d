@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { estimatePrice, estimatePriceFromPrint, priceGrid, DEFAULT_PRICING } from './pricing';
+import { estimatePrice, estimatePriceFromPrint, priceGrid, buildQuote, DEFAULT_PRICING } from './pricing';
 
 describe('estimatePrice (à partir du volume)', () => {
   it('calcule poids, durée et prix avec les tarifs par défaut', () => {
@@ -116,5 +116,53 @@ describe('priceGrid (grille tarifaire publique)', () => {
   it('tolère des tarifs absents ou partiels (anciennes données Firestore)', () => {
     expect(priceGrid(null).perKg).toBe(25);
     expect(priceGrid({ margin: 0.1 }).perKg).toBeCloseTo(27.5, 8);
+  });
+});
+
+describe('buildQuote (devis du propriétaire)', () => {
+  it('calcule le prix depuis poids et durée avec les tarifs', () => {
+    // 100 g × 25 €/kg = 2,50 € ; 2 h × 1,5 €/h = 3 € → 5,50 €
+    expect(buildQuote({ grams: 100, hours: 2 })).toMatchObject({
+      total: 5.5, grams: 100, hours: 2, source: 'quote', adjusted: false,
+    });
+  });
+
+  it('applique la marge', () => {
+    expect(buildQuote({ grams: 100, hours: 2 }, { margin: 0.1 }).total).toBeCloseTo(6.05, 8);
+  });
+
+  it('un prix imposé remplace le calcul et est signalé comme ajusté', () => {
+    const q = buildQuote({ grams: 100, hours: 2, total: '4' });
+    expect(q.total).toBe(4);
+    expect(q.adjusted).toBe(true);
+  });
+
+  it('un prix imposé égal au calcul n\'est pas « ajusté »', () => {
+    expect(buildQuote({ grams: 100, hours: 2, total: 5.5 }).adjusted).toBe(false);
+  });
+
+  it('accepte un forfait sans poids ni durée', () => {
+    expect(buildQuote({ grams: '', hours: '', total: 12 })).toMatchObject({ total: 12, grams: 0, hours: 0 });
+    expect(buildQuote({ grams: 0, hours: 0, total: 0 }).total).toBe(0); // gratuit
+  });
+
+  it('renvoie null sans aucune donnée', () => {
+    expect(buildQuote({ grams: '', hours: '', total: '' })).toBeNull();
+    expect(buildQuote({})).toBeNull();
+  });
+
+  it('ignore les valeurs négatives ou illisibles', () => {
+    expect(buildQuote({ grams: -5, hours: 'abc', total: -3 })).toBeNull();
+  });
+
+  it('arrondit au centime', () => {
+    expect(buildQuote({ grams: 45, hours: 2.5 }).total).toBe(4.88);
+  });
+
+  it('garde le détail par filament seulement si le poids est inchangé', () => {
+    const previous = { grams: 30, perFilament: [20, 10] };
+    expect(buildQuote({ grams: 30, hours: 2 }, undefined, previous).perFilament).toEqual([20, 10]);
+    expect(buildQuote({ grams: 45, hours: 2 }, undefined, previous).perFilament).toBeNull();
+    expect(buildQuote({ grams: 30, hours: 2 }, undefined, null).perFilament).toBeNull();
   });
 });

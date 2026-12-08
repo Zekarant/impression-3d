@@ -8,113 +8,94 @@ import { notifyWebhook } from '../lib/webhook';
 
 const EMPTY = { requests: [], spools: [], adminPin: null, webhookUrl: '', lastAdminSeen: 0, pricing: null };
 
-export function useRequests() {
+// `admin` : true si l'utilisateur connecté est le propriétaire (email autorisé).
+// Il conditionne les abonnements aux données réservées (bobines, config privée)
+// que les règles Firestore refuseraient aux autres.
+export function useRequests({ admin = false } = {}) {
   const [data, setData] = useState(EMPTY);
   const [loading, setLoading] = useState(true);
 
+  // Les écritures ne mettent pas `data` à jour elles-mêmes : l'abonnement
+  // (onSnapshot / listeners locaux) renvoie l'état, y compris pour nos propres
+  // écritures (compensation de latence de Firestore).
   useEffect(() => {
-    const unsub = storage.subscribe((next) => {
+    const unsub = storage.subscribe({ admin }, (next) => {
       setData(next);
       setLoading(false);
     });
     return unsub;
-  }, []);
-
-  // On sauvegarde D'ABORD, puis on met l'UI à jour seulement si l'écriture a
-  // réussi. Évite d'afficher une donnée qui n'a pas pu être persistée (et qui
-  // « disparaîtrait » au rechargement). En mode cloud, onSnapshot repoussera de
-  // toute façon le même état.
-  const persist = useCallback(async (next) => {
-    try {
-      await storage.save(next);
-      setData(next);
-    } catch (e) {
-      console.error('Persist failed:', e);
-      throw e;
-    }
-  }, []);
+  }, [admin]);
 
   // Migration unique : déplace vers la collection Firestore `files` (découpée en
-  // chunks) les anciens fichiers encore stockés en base64 dans le document de la
-  // file. C'est ce qui pouvait faire dépasser la limite de 1 Mio et donc faire
-  // « disparaître » des demandes. Best-effort.
+  // chunks) les anciens fichiers encore stockés en base64 dans les demandes.
+  // Réservé au propriétaire (seul à pouvoir modifier une demande). Best-effort.
   const migratedRef = useRef(false);
   useEffect(() => {
-    if (!isFirebaseEnabled || migratedRef.current || loading) return;
-    const hasLegacy = data.requests.some(r => r.file?.data && !r.file?.url);
-    if (!hasLegacy) return;
+    if (!isFirebaseEnabled || !admin || migratedRef.current || loading) return;
+    const legacy = data.requests.filter(r => r.file?.data && !r.file?.url);
+    if (legacy.length === 0) return;
     migratedRef.current = true;
     (async () => {
       try {
-        const requests = await Promise.all(
-          data.requests.map(async (r) => {
-            if (r.file?.data && !r.file?.url) {
-              const file = await migrateInlineFile(r.file);
-              return { ...r, file };
-            }
-            return r;
-          }),
-        );
-        await persist({ ...data, requests });
+        for (const r of legacy) {
+          const file = await migrateInlineFile(r.file);
+          await storage.updateRequest(r.id, { file });
+        }
       } catch (e) {
         console.warn('Migration des fichiers base64 échouée (réessai au prochain chargement):', e);
         migratedRef.current = false;
       }
     })();
-  }, [data, loading, persist]);
+  }, [data.requests, admin, loading]);
 
   const addRequest = useCallback(async (req) => {
     const id = uid();
     // Si un vrai fichier est joint, on l'envoie (découpé) vers la collection
-    // Firestore `files` et on ne conserve qu'un descripteur léger dans la file.
+    // Firestore `files` et on ne conserve qu'un descripteur léger dans la demande.
     let file = req.file || null;
     if (file instanceof File) {
       file = await uploadRequestFile(file);
     }
-    const newReq = { ...req, file, id, createdAt: Date.now(), status: 'pending', ownerNotes: '' };
-    const next = { ...data, requests: [...data.requests, newReq] };
-    await persist(next);
+    const now = Date.now();
+    // `order` fixe la position dans la file (tri côté Firestore).
+    const newReq = { ...req, file, id, createdAt: now, order: now, status: 'pending', ownerNotes: '' };
+    await storage.addRequest(newReq);
+    // Pour un non-propriétaire, `data.webhookUrl` est vide (config privée) :
+    // notifyWebhook retombe alors sur VITE_DEFAULT_WEBHOOK_URL si défini.
     notifyWebhook(data.webhookUrl, newReq);
     return newReq;
-  }, [data, persist]);
+  }, [data.webhookUrl]);
 
   const updateRequest = useCallback((id, patch) => {
-    return persist({
-      ...data,
-      requests: data.requests.map(r => {
-        if (r.id !== id) return r;
-        const next = { ...r, ...patch };
-        // Au lancement d'une impression, on horodate le départ (sert à la barre
-        // de progression et au planning). On ne réécrit pas si déjà présent.
-        if (patch.status === 'printing' && !next.printStartedAt) {
-          next.printStartedAt = Date.now();
-        }
-        return next;
-      }),
-    });
-  }, [data, persist]);
+    const next = { ...patch };
+    // Au lancement d'une impression, on horodate le départ (sert à la barre
+    // de progression et au planning). On ne réécrit pas si déjà présent.
+    if (patch.status === 'printing') {
+      const current = data.requests.find(r => r.id === id);
+      if (current && !current.printStartedAt) next.printStartedAt = Date.now();
+    }
+    return storage.updateRequest(id, next);
+  }, [data.requests]);
 
   const deleteRequest = useCallback(async (id) => {
     const target = data.requests.find(r => r.id === id);
-    await persist({ ...data, requests: data.requests.filter(r => r.id !== id) });
-    // Nettoyage des chunks Firestore du fichier associé (best-effort, après la persistance).
+    await storage.deleteRequest(id);
+    // Nettoyage des chunks Firestore du fichier associé (best-effort, après la suppression).
     if (target?.file) deleteRequestFile(target.file);
-  }, [data, persist]);
+  }, [data.requests]);
 
   const moveRequest = useCallback((id, direction) => {
     const idx = data.requests.findIndex(r => r.id === id);
     if (idx === -1) return;
-    const target = idx + direction;
-    if (target < 0 || target >= data.requests.length) return;
-    const next = [...data.requests];
-    [next[idx], next[target]] = [next[target], next[idx]];
-    return persist({ ...data, requests: next });
-  }, [data, persist]);
+    const neighbour = data.requests[idx + direction];
+    if (!neighbour) return;
+    return storage.swapRequests(id, neighbour.id);
+  }, [data.requests]);
 
-  const setAdminPin = useCallback((pin) => persist({ ...data, adminPin: pin, lastAdminSeen: Date.now() }), [data, persist]);
-  const markAdminSeen = useCallback(() => persist({ ...data, lastAdminSeen: Date.now() }), [data, persist]);
-  const setWebhookUrl = useCallback((url) => persist({ ...data, webhookUrl: url }), [data, persist]);
-  const setPricing = useCallback((pricing) => persist({ ...data, pricing }), [data, persist]);
+  const setAdminPin = useCallback((pin) => storage.setConfig({ adminPin: pin, lastAdminSeen: Date.now() }), []);
+  const markAdminSeen = useCallback(() => storage.setConfig({ lastAdminSeen: Date.now() }), []);
+  const setWebhookUrl = useCallback((url) => storage.setConfig({ webhookUrl: url }), []);
+  const setPricing = useCallback((pricing) => storage.setConfig({ pricing }), []);
 
   // ----- Gestion des bobines (stock filament) -----
 
@@ -129,19 +110,11 @@ export function useRequests() {
       totalGrams: Number(spool.totalGrams) || 1000,
       remainingGrams: spool.remainingGrams != null ? Number(spool.remainingGrams) : (Number(spool.totalGrams) || 1000),
     };
-    return persist({ ...data, spools: [...(data.spools || []), newSpool] });
-  }, [data, persist]);
+    return storage.addSpool(newSpool);
+  }, []);
 
-  const updateSpool = useCallback((id, patch) => {
-    return persist({
-      ...data,
-      spools: (data.spools || []).map(s => s.id === id ? { ...s, ...patch } : s),
-    });
-  }, [data, persist]);
-
-  const deleteSpool = useCallback((id) => {
-    return persist({ ...data, spools: (data.spools || []).filter(s => s.id !== id) });
-  }, [data, persist]);
+  const updateSpool = useCallback((id, patch) => storage.updateSpool(id, patch), []);
+  const deleteSpool = useCallback((id) => storage.deleteSpool(id), []);
 
   // Position dans la file : ne compte que les demandes validées (accepted + printing).
   // Les "pending" attendent une décision admin et n'ont pas de slot.

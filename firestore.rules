@@ -1,0 +1,108 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Helpers ----------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Propriétaire de l'imprimante. À garder synchronisé avec VITE_ADMIN_EMAILS.
+    // L'email doit être vérifié (c'est toujours le cas avec la connexion Google).
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['colin42660@gmail.com'];
+    }
+
+    // Une demande créée par un utilisateur : uniquement la sienne, en attente,
+    // avec la liste de champs attendue et des tailles bornées.
+    function isValidNewRequest(id) {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+          'id', 'createdAt', 'order', 'status', 'ownerNotes',
+          'firstName', 'lastName', 'partName', 'description', 'quantity',
+          'material', 'colorType', 'color', 'colors', 'link', 'file',
+          'estimate', 'volumeCm3', 'ownerUid', 'ownerEmail'
+        ])
+        && d.id == id
+        && d.ownerUid == request.auth.uid
+        && (d.ownerEmail == null || d.ownerEmail == request.auth.token.email)
+        && d.status == 'pending'
+        && d.ownerNotes == ''
+        && d.createdAt is number
+        && d.order is number
+        && d.firstName is string && d.firstName.size() <= 100
+        && d.lastName is string && d.lastName.size() <= 100
+        && d.partName is string && d.partName.size() <= 200
+        && d.description is string && d.description.size() <= 5000
+        && d.link is string && d.link.size() <= 2000
+        && d.quantity is number && d.quantity >= 1 && d.quantity <= 1000;
+    }
+
+    // ---------- File d'attente ----------
+
+    // Lecture publique (la file est visible sans connexion).
+    // Création : tout utilisateur connecté, pour lui-même uniquement.
+    // Modification / suppression : propriétaire uniquement.
+    match /requests/{requestId} {
+      allow read: if true;
+      allow create: if isAdmin() || (signedIn() && isValidNewRequest(requestId));
+      allow update, delete: if isAdmin();
+    }
+
+    // Stock de filament : propriétaire uniquement.
+    match /spools/{spoolId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Configuration
+    //   config/public  : tarifs (lus par le formulaire de demande)
+    //   config/private : URL du webhook, dernier passage admin
+    //   config/migration : marqueur de la migration depuis `queue/main`
+    match /config/public {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /config/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Fichiers joints (STL/3MF) découpés en chunks. Création par tout
+    // utilisateur connecté, mais jamais d'écrasement : seul le propriétaire
+    // peut modifier ou supprimer.
+    match /files/{fileId} {
+      allow read: if true;
+      allow create: if signedIn();
+      allow update, delete: if isAdmin();
+
+      match /chunks/{chunkId} {
+        allow read: if true;
+        allow create: if signedIn();
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    // Profils : chacun écrit le sien, seul le propriétaire liste les membres.
+    match /users/{userId} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
+      allow write: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(
+             ['uid', 'displayName', 'email', 'photoURL', 'lastSeenAt'])
+        && request.resource.data.uid == userId;
+    }
+
+    // Ancien document unique (avant la découpe en collections).
+    // Conservé en lecture seule, pour le propriétaire, comme sauvegarde et
+    // pour la migration. Contient l'ancien PIN en clair : à supprimer une fois
+    // la migration vérifiée.
+    match /queue/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Tout le reste est refusé par défaut.
+  }
+}

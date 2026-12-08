@@ -27,21 +27,26 @@ import RejectModal from './components/modals/RejectModal';
 import SettingsModal from './components/modals/SettingsModal';
 
 export default function PrintQueueApp() {
+  const auth = useAuth();
+  // En mode cloud, seul un email autorisé (et présent dans firestore.rules) peut
+  // lire/écrire les données réservées au propriétaire.
+  const canAdmin = auth.enabled && isAdminEmail(auth.user?.email);
   const {
     data, loading, queuePositions, schedule, spools, stats, unseenCount,
     addRequest, updateRequest, deleteRequest, moveRequest,
     addSpool, updateSpool, deleteSpool,
     setAdminPin, markAdminSeen, setWebhookUrl, setPricing,
-  } = useRequests();
-  const auth = useAuth();
-  const members = useMembers(auth.user);
+  } = useRequests({ admin: canAdmin });
+  const members = useMembers(canAdmin ? auth.user : null);
   const { toast, show: showToast } = useToast();
   const statusNotifs = useStatusNotifications(data.requests, auth.user);
 
   const [tab, setTab] = useState('queue');
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminOn, setAdminOn] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('active');
+  // Le mode propriétaire retombe tout seul si l'utilisateur se déconnecte.
+  const isAdmin = adminOn && (!auth.enabled || canAdmin);
 
   // Modals
   const [pinMode, setPinMode] = useState(null);            // null | 'set' | 'enter'
@@ -78,37 +83,43 @@ export default function PrintQueueApp() {
 
   const handleAdminToggle = () => {
     if (isAdmin) {
-      setIsAdmin(false);
+      setAdminOn(false);
       showToast('Mode propriétaire désactivé');
       return;
     }
-    // Si une whitelist d'emails admin est configurée (Firebase actif), elle
-    // remplace le PIN : seuls les emails autorisés passent admin, sans PIN.
-    if (ADMIN_WHITELIST_ENABLED && auth.enabled) {
+    // Mode cloud : le droit propriétaire est porté par l'email Google (vérifié
+    // aussi côté serveur par firestore.rules). Plus de PIN : il ne protégerait
+    // rien puisque les règles ne le connaissent pas.
+    if (auth.enabled) {
       if (!auth.user) {
         showToast('Connecte-toi avec Google pour activer le mode propriétaire', 'error');
         return;
       }
-      if (!isAdminEmail(auth.user.email)) {
-        showToast("Ton compte n'a pas les droits propriétaire", 'error');
+      if (!canAdmin) {
+        showToast(
+          ADMIN_WHITELIST_ENABLED
+            ? "Ton compte n'a pas les droits propriétaire"
+            : "Aucun email propriétaire configuré (VITE_ADMIN_EMAILS)",
+          'error',
+        );
         return;
       }
-      setIsAdmin(true);
+      setAdminOn(true);
       showToast('Mode propriétaire activé');
       return;
     }
-    // Fallback historique : authentification par PIN
+    // Mode local (sans Firebase, mono-utilisateur) : authentification par PIN
     setPinMode(data.adminPin ? 'enter' : 'set');
   };
 
   const handlePinSubmit = async (value) => {
     if (pinMode === 'set') {
       await setAdminPin(value);
-      setIsAdmin(true);
+      setAdminOn(true);
       setPinMode(null);
       showToast('PIN défini et mode propriétaire activé');
     } else {
-      setIsAdmin(true);
+      setAdminOn(true);
       setPinMode(null);
       showToast('Mode propriétaire activé');
     }

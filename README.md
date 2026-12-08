@@ -90,39 +90,21 @@ navigateur (mono-utilisateur).
 3. **Activer Firestore Database**
    - Sidebar → « Firestore Database » → « Create database »
    - Choisis « Start in production mode » + la région la plus proche (`eur3` pour la France)
-   - Une fois créée, va dans l'onglet « Rules » et colle :
-     ```
-     rules_version = '2';
-     service cloud.firestore {
-       match /databases/{database}/documents {
-         // File d'attente : lecture publique (la file est visible sans connexion),
-         // écriture réservée aux utilisateurs connectés.
-         match /queue/{document} {
-           allow read: if true;
-           allow write: if request.auth != null;
-         }
-         // Fichiers joints (STL/3MF) découpés en chunks. Stockés hors du doc de
-         // la file pour ne jamais dépasser la limite de 1 Mio par document.
-         match /files/{fileId} {
-           allow read: if true;
-           allow write: if request.auth != null;
-           match /chunks/{chunkId} {
-             allow read: if true;
-             allow write: if request.auth != null;
-           }
-         }
-         // Profils utilisateurs : réservé aux connectés (liste vue par l'admin),
-         // chacun n'écrit que son propre doc.
-         match /users/{userId} {
-           allow read: if request.auth != null;
-           allow write: if request.auth != null && request.auth.uid == userId;
-         }
-       }
-     }
-     ```
-     → la file est lisible publiquement ; seules les écritures et la liste des
-     membres nécessitent une connexion Google.
+   - Une fois créée, va dans l'onglet « Rules » et colle **tout le contenu de [`firestore.rules`](firestore.rules)**, puis « Publier ».
+     Remplace l'email dans `isAdmin()` par le tien (même valeur que `VITE_ADMIN_EMAILS`).
 
+     Modèle de sécurité :
+
+     | Collection | Lecture | Écriture |
+     |------------|---------|----------|
+     | `requests/{id}` | publique | création : tout connecté, pour lui-même (statut `pending`, champs bornés) ; modification / suppression : propriétaire |
+     | `spools`, `config/private` | propriétaire | propriétaire |
+     | `config/public` (tarifs) | publique | propriétaire |
+     | `files` + `chunks` | publique | création : tout connecté, jamais d'écrasement ; modification / suppression : propriétaire |
+     | `users/{uid}` | soi-même ou propriétaire | soi-même |
+     | `queue/main` (ancien format) | propriétaire | aucune |
+
+   > ⚠️ **Migration depuis l'ancien format** (document unique `queue/main`) : après avoir publié les règles et déployé cette version, **connecte-toi une première fois avec le compte propriétaire**. Les demandes, bobines, tarifs et webhook sont alors copiés automatiquement vers les nouvelles collections (opération unique, marqueur `config/migration`). Tant que ce n'est pas fait, les autres utilisateurs voient une file vide. L'ancien document n'est pas modifié ; supprime-le une fois la migration vérifiée (il contient l'ancien PIN en clair).
    > 💡 **100 % gratuit, sans carte bancaire** : tout passe par Firestore (plan
    > Spark). Pas besoin de Firebase Storage (qui exige le plan payant Blaze). Les
    > fichiers joints sont découpés en morceaux < 1 Mio dans la collection `files`,

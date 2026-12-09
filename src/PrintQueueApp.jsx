@@ -188,7 +188,7 @@ export default function PrintQueueApp() {
       // Sans prix ou gratuit (0 €) : rien à accepter, la demande est validée directement.
       const paid = quote && quote.total > 0;
       await updateRequest(id, paid
-        ? { status: 'quoted', estimate: quote }
+        ? { status: 'quoted', estimate: quote, quotedAt: Date.now() }
         : quote ? { status: 'accepted', estimate: quote } : { status: 'accepted' });
       if (paid) notifyServerEvent(id, 'quote_sent'); // e-mail au demandeur
       showToast(paid
@@ -348,6 +348,10 @@ export default function PrintQueueApp() {
             onDeleteSpool={deleteSpool}
             onUpdate={handleUpdate}
             onQuote={(id) => setQuotingId(id)}
+            onRemind={(id) => {
+              notifyServerEvent(id, 'quote_sent');
+              showToast(auth.enabled ? 'Relance envoyée par e-mail' : "Relance impossible en mode local", auth.enabled ? undefined : 'error');
+            }}
             onDelete={(id) => setConfirmDeleteId(id)}
             onMove={moveRequest}
             onReject={(id) => setRejectingId(id)}

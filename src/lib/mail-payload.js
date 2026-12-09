@@ -1,6 +1,13 @@
 // Contenu de l'e-mail « ton devis est prêt ». Module pur (aucune variable d'env,
 // aucun accès réseau) : utilisé par la route serveur api/notify et testable seul.
 
+// Les noms viennent du demandeur : on les borne pour qu'un texte long ou gênant
+// ne remplisse pas un e-mail envoyé depuis l'adresse du propriétaire.
+export const clip = (s, max) => {
+  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+};
+
 export const escapeHtml = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
@@ -12,8 +19,8 @@ const euros = (n) => `${Number(n).toFixed(2).replace('.', ',')} €`;
 export function buildReadyEmail(request, appUrl) {
   const total = Number(request.estimate?.total);
   const due = total > 0 && !request.paid ? ` Montant à régler : ${euros(total)}.` : '';
-  const name = request.firstName || '';
-  const part = request.partName || 'ta pièce';
+  const name = clip(request.firstName, 40);
+  const part = clip(request.partName, 80) || 'ta pièce';
   const subject = `« ${part} » est prête à être récupérée`;
   const text = [
     `Bonjour ${name},`,
@@ -39,8 +46,8 @@ export function buildQuoteEmail(request, appUrl) {
     est.grams > 0 ? `${Number(est.grams).toFixed(0)} g` : null,
     est.hours > 0 ? `${Number(est.hours).toFixed(1)} h d'impression` : null,
   ].filter(Boolean).join(' · ');
-  const name = request.firstName || '';
-  const part = request.partName || 'ta demande';
+  const name = clip(request.firstName, 40);
+  const part = clip(request.partName, 80) || 'ta demande';
 
   const subject = `Ton devis pour « ${part} » : ${price}`;
   const text = [

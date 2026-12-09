@@ -2,7 +2,7 @@ import { useState } from 'react';
 import {
   Inbox, Loader, FileText, Package, ChevronRight,
   ThumbsUp, ThumbsDown, Play, CheckCircle2, XCircle, Check,
-  ChevronUp, ChevronDown, Trash2, Euro,
+  ChevronUp, ChevronDown, Trash2, Euro, Mail,
 } from 'lucide-react';
 import SectionHeader from '../ui/SectionHeader';
 import AdminSection from '../admin/AdminSection';
@@ -12,12 +12,17 @@ import AdminMembers from '../admin/AdminMembers';
 import AdminSpools from '../admin/AdminSpools';
 import AdminStats from '../admin/AdminStats';
 
+const DAY = 86_400_000;
+const fmtAge = (ms) => (ms < 3_600_000 ? 'moins d\'une heure'
+  : ms < DAY ? `${Math.floor(ms / 3_600_000)} h` : `${Math.floor(ms / DAY)} j`);
+
 export default function AdminView({
   requests, queuePositions, schedule = {}, members = [],
   spools = [], onAddSpool, onUpdateSpool, onDeleteSpool,
-  onUpdate, onQuote, onDelete, onMove, onReject,
+  onUpdate, onQuote, onRemind, onDelete, onMove, onReject,
 }) {
   const [showHistory, setShowHistory] = useState(false);
+  const [now] = useState(() => Date.now()); // âge des devis, figé au montage de la vue
 
   // Paiement : suivi à la main (espèces, virement…), seulement quand un prix existe.
   const canPay = (req) => req.estimate?.total > 0;
@@ -68,9 +73,15 @@ export default function AdminView({
       >
         {quoted.map(req => (
           <AdminCard key={req.id} req={req}>
+            {req.quotedAt && (
+              <div className={`mb-1 text-[11px] font-mono ${now - req.quotedAt > 3 * DAY ? 'text-amber-700' : 'text-zinc-500'}`}>
+                sans réponse depuis {fmtAge(now - req.quotedAt)}
+              </div>
+            )}
             <AdminActions
               primary={[
                 { label: 'MODIFIER LE PRIX', icon: Euro, color: 'green', onClick: () => onQuote(req.id) },
+                { label: 'RELANCER', icon: Mail, color: 'blue', onClick: () => onRemind(req.id) },
               ]}
               secondary={[
                 { label: 'Valider sans attendre', icon: ThumbsUp, onClick: () => onUpdate(req.id, { status: 'accepted' }) },

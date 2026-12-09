@@ -225,6 +225,8 @@ Workflow du devis :
 2. Le demandeur reçoit une notification navigateur avec le montant et voit dans « Mes demandes » **Accepter le prix** / **Refuser**.
 3. **Accepter** → `accepted` (en file). **Refuser** → `cancelled`. Le propriétaire voit les devis en attente dans la section « Devis envoyés » de l'admin, où il peut modifier le prix, valider sans attendre ou refuser.
 
+Dans « Devis envoyés », chaque devis affiche « sans réponse depuis X j » (en orange après 3 jours) et un bouton **Relancer** qui renvoie l'e-mail du devis. Les noms saisis par le demandeur sont bornés et échappés dans les e-mails.
+
 Côté Firestore, le demandeur ne peut que passer `quoted` → `accepted` ou → `cancelled` (aucun autre champ, prix compris). Il faut **republier `firestore.rules`**. La réponse au devis exige d'être connecté (mode cloud) ; en mode local, le propriétaire utilise « Valider sans attendre ». L'envoi du prix par e-mail pourra être ajouté plus tard (nécessite un service d'envoi côté serveur).
 ### Avec un G-code (estimation précise)
 

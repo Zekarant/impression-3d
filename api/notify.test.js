@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import handler from './notify.js';
 
+// Gmail est simulé : on capture le message au lieu de l'envoyer.
+const sendMail = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail }) } }));
+
 const WEBHOOK = 'https://discord.com/api/webhooks/1/secret';
 
 // Valeurs au format REST de Firestore.
@@ -31,7 +35,7 @@ const mockReq = (over = {}) => ({
 });
 
 // Route chaque appel fetch selon l'URL appelée.
-const setupFetch = ({ lookup, doc, hook, mail } = {}) => {
+const setupFetch = ({ lookup, doc, hook } = {}) => {
   const calls = [];
   const fn = vi.fn(async (url, init) => {
     calls.push({ url: String(url), init });
@@ -43,7 +47,6 @@ const setupFetch = ({ lookup, doc, hook, mail } = {}) => {
       return doc ?? { ok: true, status: 200, json: async () => firestoreDoc() };
     }
     if (u === WEBHOOK) return hook ?? { ok: true, status: 204 };
-    if (u === 'https://api.resend.com/emails') return mail ?? { ok: true, status: 200 };
     throw new Error(`fetch inattendu: ${u}`);
   });
   vi.stubGlobal('fetch', fn);
@@ -195,31 +198,34 @@ describe('api/notify · quote_answered (alerte propriétaire)', () => {
 });
 
 describe('api/notify · quote_sent (e-mail au demandeur)', () => {
-  const MAIL_ENV = { RESEND_API_KEY: 're_key', MAIL_FROM: 'k2@exemple.fr', VITE_ADMIN_EMAILS: 'boss@exemple.fr', APP_URL: 'https://app.exemple.fr' };
+  const MAIL_ENV = { GMAIL_USER: 'boss@gmail.com', GMAIL_APP_PASSWORD: 'abcd efgh', VITE_ADMIN_EMAILS: 'boss@exemple.fr', APP_URL: 'https://app.exemple.fr' };
   const adminLookup = { ok: true, json: async () => ({ users: [{ localId: 'uid_boss', email: 'Boss@exemple.fr', emailVerified: true }] }) };
   const quoted = (over = {}) => docWith({ status: str('quoted'), ownerEmail: str('ada@exemple.fr'), ...over });
   const saved2 = {};
-  beforeEach(() => { for (const k of Object.keys(MAIL_ENV)) { saved2[k] = process.env[k]; process.env[k] = MAIL_ENV[k]; } });
+  beforeEach(() => {
+    sendMail.mockReset(); sendMail.mockResolvedValue({});
+    for (const k of Object.keys(MAIL_ENV)) { saved2[k] = process.env[k]; process.env[k] = MAIL_ENV[k]; }
+  });
   afterEach(() => { for (const k of Object.keys(MAIL_ENV)) { if (saved2[k] === undefined) delete process.env[k]; else process.env[k] = saved2[k]; } });
   const go = () => run(mockReq({ body: body('quote_sent', 'qs_1') }));
 
   it('le propriétaire envoie l\'e-mail au demandeur, contenu issu de Firestore', async () => {
-    const calls = setupFetch({ lookup: adminLookup, doc: quoted({ partName: str('<b>Pièce</b>') }) });
+    setupFetch({ lookup: adminLookup, doc: quoted({ partName: str('<b>Pièce</b>') }) });
     expect((await go()).statusCode).toBe(200);
-    const mail = JSON.parse(calls.find((c) => c.url === 'https://api.resend.com/emails').init.body);
-    expect(mail.to).toEqual(['ada@exemple.fr']);
-    expect(mail.from).toBe('k2@exemple.fr');
+    const mail = sendMail.mock.calls[0][0];
+    expect(mail.to).toBe('ada@exemple.fr');
+    expect(mail.from).toContain('boss@gmail.com');
     expect(mail.subject).toContain('5,63 €');
     expect(mail.html).toContain('https://app.exemple.fr');
     expect(mail.html).not.toContain('<b>Pièce</b>'); // échappé
   });
 
   it('403 pour un non-propriétaire ou un e-mail non vérifié', async () => {
-    const calls = setupFetch({ doc: quoted() }); // uid_ada, sans e-mail
+    setupFetch({ doc: quoted() }); // uid_ada, sans e-mail
     expect((await go()).statusCode).toBe(403);
     setupFetch({ lookup: { ok: true, json: async () => ({ users: [{ localId: 'x', email: 'boss@exemple.fr', emailVerified: false }] }) }, doc: quoted() });
     expect((await go()).statusCode).toBe(403);
-    expect(calls.some((c) => c.url.includes('resend'))).toBe(false);
+    expect(sendMail).not.toHaveBeenCalled();
   });
 
   it('409 si la demande n\'est pas « quoted » ou n\'a pas d\'e-mail', async () => {
@@ -229,12 +235,15 @@ describe('api/notify · quote_sent (e-mail au demandeur)', () => {
     expect((await go()).statusCode).toBe(409);
   });
 
-  it('503 si l\'e-mail n\'est pas configuré, 502 si Resend échoue', async () => {
-    delete process.env.RESEND_API_KEY;
+  it('503 si Gmail n\'est pas configuré, 502 si l\'envoi échoue (sans fuite du mot de passe)', async () => {
+    delete process.env.GMAIL_APP_PASSWORD;
     setupFetch({ lookup: adminLookup, doc: quoted() });
     expect((await go()).statusCode).toBe(503);
-    process.env.RESEND_API_KEY = 're_key';
-    setupFetch({ lookup: adminLookup, doc: quoted(), mail: { ok: false, status: 500 } });
-    expect((await go()).statusCode).toBe(502);
+    process.env.GMAIL_APP_PASSWORD = 'abcd efgh';
+    sendMail.mockRejectedValue(new Error('Invalid login abcd efgh'));
+    setupFetch({ lookup: adminLookup, doc: quoted() });
+    const res = await go();
+    expect(res.statusCode).toBe(502);
+    expect(JSON.stringify(res.body)).not.toContain('abcd');
   });
 });

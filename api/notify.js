@@ -11,10 +11,11 @@
 //
 // Variables d'env côté serveur :
 //   WEBHOOK_URL                      (événements new, quote_answered)
-//   RESEND_API_KEY, MAIL_FROM        (événement quote_sent) ; APP_URL optionnel
+//   GMAIL_USER, GMAIL_APP_PASSWORD   (événement quote_sent) ; APP_URL optionnel
 //   VITE_ADMIN_EMAILS                (déjà présente : qui est propriétaire)
 //   VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID
 
+import nodemailer from 'nodemailer';
 import { buildPayload, buildQuoteAnswerPayload } from '../src/lib/webhook-payload.js';
 import { buildQuoteEmail } from '../src/lib/mail-payload.js';
 
@@ -65,7 +66,7 @@ export default async function handler(req, res) {
   const apiKey = process.env.VITE_FIREBASE_API_KEY;
   const projectId = process.env.VITE_FIREBASE_PROJECT_ID;
   if (event === 'quote_sent') {
-    if (!process.env.RESEND_API_KEY || !process.env.MAIL_FROM) {
+    if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
       return res.status(503).json({ error: 'mail_not_configured' });
     }
   } else if (!webhookUrl) {
@@ -137,12 +138,16 @@ export default async function handler(req, res) {
   const appUrl = process.env.APP_URL || `https://${req.headers['x-forwarded-host'] || req.headers.host || ''}`;
   const mail = buildQuoteEmail(request, appUrl);
   try {
-    const sent = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
-      body: JSON.stringify({ from: process.env.MAIL_FROM, to: [request.ownerEmail], ...mail }),
+    // Envoi via le compte Gmail du propriétaire (mot de passe d'application).
+    const transport = nodemailer.createTransport({
+      service: 'gmail',
+      auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD },
     });
-    if (!sent.ok) return res.status(502).json({ error: 'mail_failed' });
+    await transport.sendMail({
+      from: `"Impression 3D" <${process.env.GMAIL_USER}>`,
+      to: request.ownerEmail,
+      ...mail,
+    });
   } catch {
     return res.status(502).json({ error: 'mail_failed' });
   }

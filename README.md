@@ -253,7 +253,13 @@ La même route gère aussi le devis (mode cloud) :
 | `quote_sent` | le propriétaire, en envoyant un prix | **e-mail** au demandeur avec le montant et un lien vers « Mes demandes » |
 | `quote_answered` | le demandeur, en acceptant/refusant | **alerte Discord/Slack** au propriétaire (une seule par réponse, au mieux) |
 
-Pour l'e-mail, crée un compte gratuit sur [Resend](https://resend.com), puis ajoute dans Vercel (côté serveur, jamais dans le code) : `RESEND_API_KEY`, `MAIL_FROM` (ex. `Impression K2 <devis@ton-domaine.fr>`, un domaine vérifié chez Resend ; sans domaine, `onboarding@resend.dev` n'envoie qu'à ton propre e-mail) et, si besoin, `APP_URL` (sinon l'adresse du site est déduite). `VITE_ADMIN_EMAILS` doit aussi être présent : seul un propriétaire (e-mail Google vérifié) peut déclencher l'e-mail. Si ces variables manquent, la route répond 503 et le devis fonctionne quand même (notification navigateur seulement).
+L'e-mail part de **ton compte Gmail** (pas besoin de domaine, environ 500 e-mails/jour). Il faut :
+
+1. Activer la **validation en deux étapes** sur le compte Google (myaccount.google.com → Sécurité).
+2. Créer un **mot de passe d'application** : myaccount.google.com/apppasswords → nom « impression-k2 » → copier les 16 caractères.
+3. Dans Vercel (côté serveur, jamais dans le code), ajouter `GMAIL_USER` (ton adresse Gmail) et `GMAIL_APP_PASSWORD` (le mot de passe d'application, pas ton mot de passe Google), puis redéployer. `APP_URL` est optionnel (sinon l'adresse du site est déduite).
+
+`VITE_ADMIN_EMAILS` doit aussi être présent : seul un propriétaire (e-mail Google vérifié) peut déclencher l'e-mail. Si ces variables manquent, la route répond 503 et le devis fonctionne quand même (notification navigateur seulement).
 
 Sans `WEBHOOK_URL`, aucune notification n'est envoyée (la route répond 503). En développement (`npm run dev`), `/api/notify` n'existe pas : utilise `vercel dev` pour la tester. Le champ « URL du webhook » des Paramètres ne sert qu'au mode local et au bouton « Tester ».
 

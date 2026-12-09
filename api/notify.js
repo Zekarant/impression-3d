@@ -8,6 +8,7 @@
 //   new             le demandeur vient de créer sa demande  → webhook Discord/Slack
 //   quote_sent      le propriétaire a envoyé un prix        → e-mail au demandeur
 //   quote_answered  le demandeur a accepté/refusé le prix   → webhook au propriétaire
+//   ready           le propriétaire a terminé l'impression  → e-mail « à récupérer »
 //
 // Variables d'env côté serveur :
 //   WEBHOOK_URL                      (événements new, quote_answered)
@@ -17,10 +18,10 @@
 
 import nodemailer from 'nodemailer';
 import { buildPayload, buildQuoteAnswerPayload } from '../src/lib/webhook-payload.js';
-import { buildQuoteEmail } from '../src/lib/mail-payload.js';
+import { buildQuoteEmail, buildReadyEmail } from '../src/lib/mail-payload.js';
 
 const MAX_AGE_MS = 10 * 60 * 1000;
-const EVENTS = ['new', 'quote_sent', 'quote_answered'];
+const EVENTS = ['new', 'quote_sent', 'quote_answered', 'ready'];
 
 // Anti-rejeu au mieux (mémoire de l'instance) : une réponse = une alerte.
 const answered = new Set();
@@ -65,7 +66,7 @@ export default async function handler(req, res) {
   const webhookUrl = process.env.WEBHOOK_URL;
   const apiKey = process.env.VITE_FIREBASE_API_KEY;
   const projectId = process.env.VITE_FIREBASE_PROJECT_ID;
-  if (event === 'quote_sent') {
+  if (event === 'quote_sent' || event === 'ready') {
     if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
       return res.status(503).json({ error: 'mail_not_configured' });
     }
@@ -129,14 +130,19 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true });
   }
 
-  // quote_sent : réservé au propriétaire (e-mail Google vérifié, dans la liste).
+  // quote_sent / ready : e-mails réservés au propriétaire (e-mail Google vérifié, dans la liste).
   const isAdmin = caller.emailVerified === true && adminEmails().includes(String(caller.email || '').toLowerCase());
   if (!isAdmin) return res.status(403).json({ error: 'not_admin' });
-  if (request.status !== 'quoted' || !hasQuote) return res.status(409).json({ error: 'not_quoted' });
+  if (event === 'quote_sent' && (request.status !== 'quoted' || !hasQuote)) {
+    return res.status(409).json({ error: 'not_quoted' });
+  }
+  if (event === 'ready' && request.status !== 'completed') {
+    return res.status(409).json({ error: 'not_completed' });
+  }
   if (!request.ownerEmail) return res.status(409).json({ error: 'no_email' });
 
   const appUrl = process.env.APP_URL || `https://${req.headers['x-forwarded-host'] || req.headers.host || ''}`;
-  const mail = buildQuoteEmail(request, appUrl);
+  const mail = event === 'ready' ? buildReadyEmail(request, appUrl) : buildQuoteEmail(request, appUrl);
   try {
     // Envoi via le compte Gmail du propriétaire (mot de passe d'application).
     const transport = nodemailer.createTransport({

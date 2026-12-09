@@ -71,9 +71,9 @@ export function useRequests({ admin = false } = {}) {
     return newReq;
   }, [data.webhookUrl]);
 
-  // Notifications serveur liées au devis (e-mail au demandeur, alerte au propriétaire).
+  // Notifications serveur (e-mail du devis / « à récupérer », alerte de réponse au devis).
   // Cloud uniquement ; sans effet (et sans erreur) si le serveur n'est pas configuré.
-  const notifyQuoteEvent = useCallback((id, event) => {
+  const notifyServerEvent = useCallback((id, event) => {
     if (!isFirebaseEnabled) return;
     auth?.currentUser?.getIdToken()
       .then((token) => notifyRequestEvent(token, id, event))
@@ -181,7 +181,7 @@ export function useRequests({ admin = false } = {}) {
     updateRequest,
     deleteRequest,
     cancelRequest,
-    notifyQuoteEvent,
+    notifyServerEvent,
     moveRequest,
     addSpool,
     updateSpool,

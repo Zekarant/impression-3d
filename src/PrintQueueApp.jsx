@@ -38,7 +38,7 @@ export default function PrintQueueApp() {
   const canAdmin = auth.enabled && isAdminEmail(auth.user?.email);
   const {
     data, loading, queuePositions, schedule, spools, stats, unseenCount,
-    addRequest, updateRequest, deleteRequest, cancelRequest, moveRequest, notifyQuoteEvent,
+    addRequest, updateRequest, deleteRequest, cancelRequest, moveRequest, notifyServerEvent,
     addSpool, updateSpool, deleteSpool,
     setAdminPin, markAdminSeen, setWebhookUrl, setPricing,
   } = useRequests({ admin: canAdmin });
@@ -151,7 +151,9 @@ export default function PrintQueueApp() {
   const handleUpdate = async (id, rawPatch) => {
     const req = data.requests.find(r => r.id === id);
     // Horodatage de fin (statistiques) : posé à « Terminé », effacé si on revient en arrière.
-    const patch = rawPatch.status === 'completed'
+    const patch = 'paid' in rawPatch
+      ? { ...rawPatch, paidAt: rawPatch.paid ? Date.now() : null } // suivi du paiement
+      : rawPatch.status === 'completed'
       ? { ...rawPatch, completedAt: Date.now() }
       : req?.completedAt && rawPatch.status && rawPatch.status !== 'picked_up'
         ? { ...rawPatch, completedAt: null }
@@ -173,7 +175,8 @@ export default function PrintQueueApp() {
       showToast('Filament restitué au stock');
       return;
     }
-    return updateRequest(id, patch);
+    await updateRequest(id, patch);
+    if (patch.status === 'completed') notifyServerEvent(id, 'ready'); // sans bobine à décompter
   };
 
   // `quote` : devis { total, grams, hours, source: 'quote', … } ou null (validation sans prix).
@@ -187,7 +190,7 @@ export default function PrintQueueApp() {
       await updateRequest(id, paid
         ? { status: 'quoted', estimate: quote }
         : quote ? { status: 'accepted', estimate: quote } : { status: 'accepted' });
-      if (paid) notifyQuoteEvent(id, 'quote_sent'); // e-mail au demandeur
+      if (paid) notifyServerEvent(id, 'quote_sent'); // e-mail au demandeur
       showToast(paid
         ? `Devis envoyé · ${formatEuros(quote.total)}, en attente de réponse`
         : quote ? 'Demande validée · gratuit' : 'Demande validée');
@@ -205,6 +208,7 @@ export default function PrintQueueApp() {
     try {
       for (const p of patches) await updateSpool(p.id, { remainingGrams: p.remainingGrams });
       await updateRequest(id, { status: 'completed', filamentUsed: used, completedAt: Date.now() });
+      notifyServerEvent(id, 'ready'); // e-mail « à récupérer »
       const low = patches.map(p => spools.find(s => s.id === p.id))
         .filter(s => s && isLow({ ...s, remainingGrams: patches.find(p => p.id === s.id).remainingGrams }));
       showToast(
@@ -235,7 +239,7 @@ export default function PrintQueueApp() {
   const respondToQuote = async (id, accept) => {
     try {
       await updateRequest(id, { status: accept ? 'accepted' : 'cancelled' });
-      notifyQuoteEvent(id, 'quote_answered'); // alerte Discord/Slack au propriétaire
+      notifyServerEvent(id, 'quote_answered'); // alerte Discord/Slack au propriétaire
       showToast(accept ? 'Prix accepté · ta demande est en file' : 'Prix refusé · demande annulée');
     } catch (e) {
       console.warn('Réponse au devis refusée:', e);

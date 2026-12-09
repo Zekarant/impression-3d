@@ -8,6 +8,29 @@ export const escapeHtml = (s) =>
 
 const euros = (n) => `${Number(n).toFixed(2).replace('.', ',')} €`;
 
+// E-mail « ta pièce est prête » (la demande vient de passer à « Terminé »).
+export function buildReadyEmail(request, appUrl) {
+  const total = Number(request.estimate?.total);
+  const due = total > 0 && !request.paid ? ` Montant à régler : ${euros(total)}.` : '';
+  const name = request.firstName || '';
+  const part = request.partName || 'ta pièce';
+  const subject = `« ${part} » est prête à être récupérée`;
+  const text = [
+    `Bonjour ${name},`,
+    '',
+    `Ta pièce « ${part} » est imprimée : tu peux venir la récupérer.${due}`,
+    '',
+    `Suivi : ${appUrl}`,
+  ].join('\n');
+  const html = `<!doctype html><html><body style="font-family:Arial,sans-serif;color:#18181b;max-width:480px;margin:auto">
+<p>Bonjour ${escapeHtml(name)},</p>
+<p>Ta pièce <strong>${escapeHtml(part)}</strong> est imprimée : tu peux venir la récupérer.</p>
+${due ? `<p style="font-size:18px;font-weight:bold">${escapeHtml(due.trim())}</p>` : ''}
+<p><a href="${escapeHtml(appUrl)}" style="color:#7c3aed">Voir ma demande</a></p>
+</body></html>`;
+  return { subject, text, html };
+}
+
 // request : demande lue dans Firestore (jamais fournie par le client).
 export function buildQuoteEmail(request, appUrl) {
   const est = request.estimate || {};

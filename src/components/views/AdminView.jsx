@@ -19,6 +19,10 @@ export default function AdminView({
 }) {
   const [showHistory, setShowHistory] = useState(false);
 
+  // Paiement : suivi à la main (espèces, virement…), seulement quand un prix existe.
+  const canPay = (req) => req.estimate?.total > 0;
+  const togglePaid = (req) => onUpdate(req.id, { paid: !req.paid });
+
   const pending   = requests.filter(r => r.status === 'pending');
   const quoted    = requests.filter(r => r.status === 'quoted');
   const accepted  = requests.filter(r => r.status === 'accepted');
@@ -141,6 +145,7 @@ export default function AdminView({
             <AdminActions
               primary={[
                 { label: 'MARQUER RÉCUPÉRÉ', icon: Check, color: 'green', onClick: () => onUpdate(req.id, { status: 'picked_up' }) },
+                ...(canPay(req) ? [{ label: req.paid ? 'PAYÉ ✓' : 'MARQUER PAYÉ', icon: Euro, color: req.paid ? 'blue' : 'green', onClick: () => togglePaid(req) }] : []),
               ]}
               secondary={[
                 { label: 'Remettre en file', icon: ChevronUp, onClick: () => onUpdate(req.id, { status: 'accepted' }) },
@@ -178,6 +183,11 @@ export default function AdminView({
                 .sort((a, b) => b.createdAt - a.createdAt)
                 .map(req => (
                   <AdminCard key={req.id} req={req} compact>
+                    {req.status === 'picked_up' && canPay(req) && (
+                      <button onClick={() => togglePaid(req)} className="btn-icon mr-2" title={req.paid ? 'Annuler le paiement' : 'Marquer payé'}>
+                        <Euro className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       onClick={() => onDelete(req.id)}
                       className="btn-icon"

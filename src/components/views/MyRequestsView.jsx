@@ -196,6 +196,12 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote 
           )
         )}
 
+        {(req.status === 'completed' || req.status === 'picked_up') && req.estimate?.total > 0 && (
+          <div className={cls('mt-2 text-sm font-mono', req.paid ? 'text-emerald-700' : 'text-amber-700')}>
+            {req.paid ? `✓ Payé · ${formatEuros(req.estimate.total)}` : `À régler : ${formatEuros(req.estimate.total)}`}
+          </div>
+        )}
+
         {showCancelLink && (
           <div className="mt-3">
             <button

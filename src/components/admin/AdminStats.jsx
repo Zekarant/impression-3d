@@ -48,8 +48,8 @@ export default function AdminStats({ requests }) {
           hint={s.avgLeadTimeHours === null ? 'mesuré dès les prochaines impressions' : `demande → terminée · ${c.leadTime} demande${c.leadTime > 1 ? 's' : ''}`} />
         <Tile label="Heures d'impression" value={fmtHours(s.hours)} hint={hint(c.hours, c.done, c.hoursMeasured)} />
         <Tile label="Filament" value={fmtGrams(s.grams)} hint={hint(c.grams, c.done, c.gramsMeasured)} />
-        <Tile label="Revenus estimés" value={formatEuros(s.revenue)}
-          hint={`${hint(c.revenue, c.done)} · estimations, hors paiements`} />
+        <Tile label="Encaissé" value={formatEuros(s.paidRevenue)}
+          hint={`${formatEuros(s.unpaidRevenue)} à encaisser · ${hint(c.revenue, c.done)}`} />
       </div>
 
       <MonthlyChart months={s.monthly} />

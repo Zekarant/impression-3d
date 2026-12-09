@@ -59,6 +59,17 @@ describe('computeStats', () => {
     expect(s.coverage.revenue).toBe(2);
   });
 
+  it('paiement : encaissé (paid) séparé du reste à encaisser', () => {
+    const s = computeStats([
+      req({ estimate: { total: 4.5 }, paid: true }),
+      req({ estimate: { total: 5.25 } }),
+      req({ estimate: { total: 10 }, paid: true }),
+    ], NOW);
+    expect(s.paidRevenue).toBe(14.5);
+    expect(s.unpaidRevenue).toBe(5.25);
+    expect(s.revenue).toBe(19.75);
+  });
+
   it('délai moyen création → fin', () => {
     const s = computeStats([
       req({ createdAt: NOW - 10 * H, completedAt: NOW - 6 * H }),  // 4 h

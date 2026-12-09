@@ -246,4 +246,26 @@ describe('api/notify · quote_sent (e-mail au demandeur)', () => {
     expect(res.statusCode).toBe(502);
     expect(JSON.stringify(res.body)).not.toContain('abcd');
   });
+
+  it('ready : e-mail « à récupérer » avec le montant restant dû, seulement si « completed »', async () => {
+    setupFetch({ lookup: adminLookup, doc: quoted({ status: str('completed') }) });
+    const res = await run(mockReq({ body: body('ready', 'rd_1') }));
+    expect(res.statusCode).toBe(200);
+    const mail = sendMail.mock.calls[0][0];
+    expect(mail.subject).toContain('prête');
+    expect(mail.text).toContain('5,63 €');
+
+    sendMail.mockClear();
+    setupFetch({ lookup: adminLookup, doc: quoted({ status: str('completed'), paid: { booleanValue: true } }) });
+    await run(mockReq({ body: body('ready', 'rd_2') }));
+    expect(sendMail.mock.calls[0][0].text).not.toContain('à régler');
+  });
+
+  it('ready : refusé hors « completed » et à un non-propriétaire', async () => {
+    setupFetch({ lookup: adminLookup, doc: quoted({ status: str('accepted') }) });
+    expect((await run(mockReq({ body: body('ready', 'rd_3') }))).statusCode).toBe(409);
+    setupFetch({ doc: quoted({ status: str('completed') }) });
+    expect((await run(mockReq({ body: body('ready', 'rd_4') }))).statusCode).toBe(403);
+    expect(sendMail).not.toHaveBeenCalled();
+  });
 });

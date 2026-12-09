@@ -4,7 +4,7 @@
 // Sources de données, de la plus fiable à la moins fiable :
 //   durée   : completedAt − printStartedAt (réelle) → estimate.hours (estimée)
 //   filament: filamentUsed (pesé à la clôture)       → estimate.grams (estimée)
-//   revenus : estimate.total uniquement (pas de suivi de paiement)
+//   revenus : estimate.total ; `paid` (coché par le propriétaire) sépare encaissé / à encaisser
 // Beaucoup de demandes arrivent avec un simple lien, donc sans estimation : les
 // totaux portent sur ce qui est connu, et `coverage` dit sur combien de demandes.
 
@@ -68,6 +68,7 @@ export function computeStats(requests, now = Date.now(), { months = 6, topN = 5 
   let hours = 0; let hoursKnown = 0; let hoursMeasured = 0;
   let grams = 0; let gramsKnown = 0; let gramsMeasured = 0;
   let revenue = 0; let revenueKnown = 0;
+  let paidRevenue = 0; let unpaidRevenue = 0;
   let leadSum = 0; let leadKnown = 0;
 
   const monthly = lastMonths(now, months);
@@ -80,7 +81,10 @@ export function computeStats(requests, now = Date.now(), { months = 6, topN = 5 
     const g = gramsOf(r);
     if (h) { hours += h.value; hoursKnown++; if (h.measured) hoursMeasured++; }
     if (g) { grams += g.value; gramsKnown++; if (g.measured) gramsMeasured++; }
-    if (typeof r.estimate?.total === 'number') { revenue += r.estimate.total; revenueKnown++; }
+    if (typeof r.estimate?.total === 'number') {
+      revenue += r.estimate.total; revenueKnown++;
+      if (r.paid) paidRevenue += r.estimate.total; else unpaidRevenue += r.estimate.total;
+    }
     if (r.completedAt && r.createdAt && r.completedAt > r.createdAt) {
       leadSum += r.completedAt - r.createdAt; leadKnown++;
     }
@@ -120,6 +124,9 @@ export function computeStats(requests, now = Date.now(), { months = 6, topN = 5 
     hours: round1(hours),
     grams: round1(grams),
     revenue: Math.round(revenue * 100) / 100,
+    // Part encaissée (`paid` coché par le propriétaire) et part restant à encaisser.
+    paidRevenue: Math.round(paidRevenue * 100) / 100,
+    unpaidRevenue: Math.round(unpaidRevenue * 100) / 100,
     // Délai moyen création → fin, en heures. null tant qu'aucune demande n'a de completedAt.
     avgLeadTimeHours: leadKnown > 0 ? round1(leadSum / leadKnown / HOUR) : null,
     // Sur combien de demandes terminées chaque total repose (le reste n'a pas de donnée).

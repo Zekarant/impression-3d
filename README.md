@@ -81,7 +81,7 @@ L'onglet Admin affiche un bloc **Statistiques** : demandes terminées, taux d'ac
 
 - Les totaux portent sur **ce qui est connu** : sous chaque chiffre, « connu pour 11 / 14 » indique sur combien de demandes terminées il repose, la plupart arrivant avec un simple lien donc sans estimation.
 - Priorité aux valeurs réelles : durée = fin − début d'impression, filament = poids saisi à la clôture ; sinon l'estimation.
-- Les **revenus** sont des estimations de prix, pas des paiements encaissés (pas encore de suivi de paiement).
+- **Encaissé / à encaisser** : dans « À récupérer » (et l'historique des demandes récupérées), le bouton **Marquer payé** coche `paid` sur les demandes qui ont un prix (paiement géré à la main : espèces, virement…). Le demandeur voit « À régler : X € » puis « ✓ Payé ». Les statistiques séparent le montant encaissé de celui restant à encaisser.
 - Le délai moyen et les durées mesurées utilisent `completedAt`, posé à partir de cette version : les anciennes demandes n'en ont pas.
 ## Annuler sa demande
 
@@ -252,6 +252,7 @@ La même route gère aussi le devis (mode cloud) :
 |---|---|---|
 | `quote_sent` | le propriétaire, en envoyant un prix | **e-mail** au demandeur avec le montant et un lien vers « Mes demandes » |
 | `quote_answered` | le demandeur, en acceptant/refusant | **alerte Discord/Slack** au propriétaire (une seule par réponse, au mieux) |
+| `ready` | le propriétaire, en passant une demande à « Terminé » | **e-mail « ta pièce est prête »**, avec le montant restant à régler s'il y en a un |
 
 L'e-mail part de **ton compte Gmail** (pas besoin de domaine, environ 500 e-mails/jour). Il faut :
 

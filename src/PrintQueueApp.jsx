@@ -38,7 +38,7 @@ export default function PrintQueueApp() {
   const canAdmin = auth.enabled && isAdminEmail(auth.user?.email);
   const {
     data, loading, queuePositions, schedule, spools, stats, unseenCount,
-    addRequest, updateRequest, deleteRequest, cancelRequest, moveRequest,
+    addRequest, updateRequest, deleteRequest, cancelRequest, moveRequest, notifyQuoteEvent,
     addSpool, updateSpool, deleteSpool,
     setAdminPin, markAdminSeen, setWebhookUrl, setPricing,
   } = useRequests({ admin: canAdmin });
@@ -187,6 +187,7 @@ export default function PrintQueueApp() {
       await updateRequest(id, paid
         ? { status: 'quoted', estimate: quote }
         : quote ? { status: 'accepted', estimate: quote } : { status: 'accepted' });
+      if (paid) notifyQuoteEvent(id, 'quote_sent'); // e-mail au demandeur
       showToast(paid
         ? `Devis envoyé · ${formatEuros(quote.total)}, en attente de réponse`
         : quote ? 'Demande validée · gratuit' : 'Demande validée');
@@ -234,6 +235,7 @@ export default function PrintQueueApp() {
   const respondToQuote = async (id, accept) => {
     try {
       await updateRequest(id, { status: accept ? 'accepted' : 'cancelled' });
+      notifyQuoteEvent(id, 'quote_answered'); // alerte Discord/Slack au propriétaire
       showToast(accept ? 'Prix accepté · ta demande est en file' : 'Prix refusé · demande annulée');
     } catch (e) {
       console.warn('Réponse au devis refusée:', e);

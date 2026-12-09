@@ -246,6 +246,15 @@ En mode cloud, l'URL du webhook reste **secrète côté serveur** : la route [`a
 2. Ajoute `WEBHOOK_URL` = l'URL Discord/Slack (**sans** préfixe `VITE_`, jamais exposée dans le bundle). Cocher Production.
 3. Redéploie (Deployments → ⋯ → Redeploy).
 
+La même route gère aussi le devis (mode cloud) :
+
+| Événement | Qui l'envoie | Effet |
+|---|---|---|
+| `quote_sent` | le propriétaire, en envoyant un prix | **e-mail** au demandeur avec le montant et un lien vers « Mes demandes » |
+| `quote_answered` | le demandeur, en acceptant/refusant | **alerte Discord/Slack** au propriétaire (une seule par réponse, au mieux) |
+
+Pour l'e-mail, crée un compte gratuit sur [Resend](https://resend.com), puis ajoute dans Vercel (côté serveur, jamais dans le code) : `RESEND_API_KEY`, `MAIL_FROM` (ex. `Impression K2 <devis@ton-domaine.fr>`, un domaine vérifié chez Resend ; sans domaine, `onboarding@resend.dev` n'envoie qu'à ton propre e-mail) et, si besoin, `APP_URL` (sinon l'adresse du site est déduite). `VITE_ADMIN_EMAILS` doit aussi être présent : seul un propriétaire (e-mail Google vérifié) peut déclencher l'e-mail. Si ces variables manquent, la route répond 503 et le devis fonctionne quand même (notification navigateur seulement).
+
 Sans `WEBHOOK_URL`, aucune notification n'est envoyée (la route répond 503). En développement (`npm run dev`), `/api/notify` n'existe pas : utilise `vercel dev` pour la tester. Le champ « URL du webhook » des Paramètres ne sert qu'au mode local et au bouton « Tester ».
 
 ## Configurer les notifications Discord/Slack

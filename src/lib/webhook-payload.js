@@ -76,6 +76,30 @@ export function buildTextPayload(req) {
 }
 
 
+// Réponse du demandeur au prix proposé (status : « accepted » ou « cancelled »).
+export function buildQuoteAnswerPayload(url, req) {
+  const accepted = req.status === 'accepted';
+  const price = `${Number(req.estimate?.total ?? 0).toFixed(2).replace('.', ',')} €`;
+  const who = `${req.firstName} ${req.lastName}`;
+  const title = accepted ? '✅ Prix accepté' : '❌ Prix refusé';
+  const line = accepted
+    ? `${who} a accepté ${price} pour « ${req.partName} » : la demande est en file.`
+    : `${who} a refusé ${price} pour « ${req.partName} » : la demande est annulée.`;
+  if (detectWebhookType(url) === 'Discord') {
+    return {
+      username: 'Imprimante Creality K2',
+      embeds: [{
+        title,
+        description: line,
+        color: accepted ? 0x10b981 : 0xf43f5e,
+        timestamp: new Date().toISOString(),
+      }],
+    };
+  }
+  const message = `${title}\n${line}`;
+  return { content: message, text: message };
+}
+
 export function buildPayload(url, req) {
   return detectWebhookType(url) === 'Discord' ? buildDiscordPayload(req) : buildTextPayload(req);
 }

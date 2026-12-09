@@ -1,20 +1,28 @@
-// Route serveur Vercel : envoie la notification Discord/Slack d'une nouvelle demande.
+// Route serveur Vercel : notifications qui exigent un secret (webhook, clé e-mail).
 //
-// Pourquoi ici : l'URL du webhook doit rester secrète (variable d'env serveur
-// WEBHOOK_URL, jamais dans le bundle). Le client envoie seulement l'id de la
-// demande qu'il vient de créer + son jeton Firebase ; on vérifie :
-//   1. le jeton (Identity Toolkit) → uid de l'appelant
-//   2. que la demande existe, appartient à cet uid, est « pending » et récente
-// Le contenu du message vient donc de Firestore, jamais du client : impossible
-// d'envoyer un texte arbitraire sur le canal.
+// Le client envoie seulement un événement + l'id de la demande + son jeton
+// Firebase. Le contenu des messages vient TOUJOURS de Firestore, jamais du
+// client : impossible d'envoyer un texte arbitraire.
 //
-// Variables d'env utilisées (déjà présentes sur Vercel pour le build) :
-//   WEBHOOK_URL                 (à ajouter, côté serveur uniquement)
+// Événements (champ `event`, « new » par défaut) :
+//   new             le demandeur vient de créer sa demande  → webhook Discord/Slack
+//   quote_sent      le propriétaire a envoyé un prix        → e-mail au demandeur
+//   quote_answered  le demandeur a accepté/refusé le prix   → webhook au propriétaire
+//
+// Variables d'env côté serveur :
+//   WEBHOOK_URL                      (événements new, quote_answered)
+//   RESEND_API_KEY, MAIL_FROM        (événement quote_sent) ; APP_URL optionnel
+//   VITE_ADMIN_EMAILS                (déjà présente : qui est propriétaire)
 //   VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID
 
-import { buildPayload } from '../src/lib/webhook-payload.js';
+import { buildPayload, buildQuoteAnswerPayload } from '../src/lib/webhook-payload.js';
+import { buildQuoteEmail } from '../src/lib/mail-payload.js';
 
 const MAX_AGE_MS = 10 * 60 * 1000;
+const EVENTS = ['new', 'quote_sent', 'quote_answered'];
+
+// Anti-rejeu au mieux (mémoire de l'instance) : une réponse = une alerte.
+const answered = new Set();
 
 // Décode une valeur Firestore REST ({ stringValue: ... }) en valeur JS.
 function decode(v) {
@@ -31,13 +39,38 @@ function decode(v) {
 const decodeFields = (fields) =>
   Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, decode(v)]));
 
+const adminEmails = () =>
+  (process.env.VITE_ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+
+async function sendWebhook(webhookUrl, payload) {
+  try {
+    const hook = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return hook.ok;
+  } catch {
+    return false;
+  }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
+
+  const event = req.body?.event ?? 'new';
+  if (!EVENTS.includes(event)) return res.status(400).json({ error: 'bad_request' });
 
   const webhookUrl = process.env.WEBHOOK_URL;
   const apiKey = process.env.VITE_FIREBASE_API_KEY;
   const projectId = process.env.VITE_FIREBASE_PROJECT_ID;
-  if (!webhookUrl) return res.status(503).json({ error: 'webhook_not_configured' });
+  if (event === 'quote_sent') {
+    if (!process.env.RESEND_API_KEY || !process.env.MAIL_FROM) {
+      return res.status(503).json({ error: 'mail_not_configured' });
+    }
+  } else if (!webhookUrl) {
+    return res.status(503).json({ error: 'webhook_not_configured' });
+  }
   if (!apiKey || !projectId) return res.status(500).json({ error: 'firebase_not_configured' });
 
   const idToken = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
@@ -56,7 +89,8 @@ export default async function handler(req, res) {
     },
   );
   if (!lookup.ok) return res.status(401).json({ error: 'invalid_token' });
-  const uid = (await lookup.json()).users?.[0]?.localId;
+  const caller = (await lookup.json()).users?.[0];
+  const uid = caller?.localId;
   if (!uid) return res.status(401).json({ error: 'invalid_token' });
 
   // 2. La demande (lecture publique dans les règles Firestore)
@@ -68,22 +102,49 @@ export default async function handler(req, res) {
   if (!docRes.ok) return res.status(502).json({ error: 'firestore_error' });
   const request = decodeFields((await docRes.json()).fields || {});
 
-  if (request.ownerUid !== uid) return res.status(403).json({ error: 'not_owner' });
-  if (request.status !== 'pending') return res.status(409).json({ error: 'not_pending' });
-  if (Date.now() - (request.createdAt || 0) > MAX_AGE_MS) {
-    return res.status(409).json({ error: 'too_old' });
+  // 3. Règles propres à chaque événement, puis envoi.
+  if (event === 'new') {
+    if (request.ownerUid !== uid) return res.status(403).json({ error: 'not_owner' });
+    if (request.status !== 'pending') return res.status(409).json({ error: 'not_pending' });
+    if (Date.now() - (request.createdAt || 0) > MAX_AGE_MS) {
+      return res.status(409).json({ error: 'too_old' });
+    }
+    const ok = await sendWebhook(webhookUrl, buildPayload(webhookUrl, request));
+    return ok ? res.status(200).json({ ok: true }) : res.status(502).json({ error: 'webhook_failed' });
   }
 
-  // 3. Envoi
+  const hasQuote = request.estimate?.source === 'quote' && request.estimate?.total > 0;
+
+  if (event === 'quote_answered') {
+    if (request.ownerUid !== uid) return res.status(403).json({ error: 'not_owner' });
+    if (!hasQuote || !['accepted', 'cancelled'].includes(request.status)) {
+      return res.status(409).json({ error: 'no_answer' });
+    }
+    const key = `${requestId}:${request.status}`;
+    if (answered.has(key)) return res.status(409).json({ error: 'already_sent' });
+    answered.add(key);
+    const ok = await sendWebhook(webhookUrl, buildQuoteAnswerPayload(webhookUrl, request));
+    if (!ok) { answered.delete(key); return res.status(502).json({ error: 'webhook_failed' }); }
+    return res.status(200).json({ ok: true });
+  }
+
+  // quote_sent : réservé au propriétaire (e-mail Google vérifié, dans la liste).
+  const isAdmin = caller.emailVerified === true && adminEmails().includes(String(caller.email || '').toLowerCase());
+  if (!isAdmin) return res.status(403).json({ error: 'not_admin' });
+  if (request.status !== 'quoted' || !hasQuote) return res.status(409).json({ error: 'not_quoted' });
+  if (!request.ownerEmail) return res.status(409).json({ error: 'no_email' });
+
+  const appUrl = process.env.APP_URL || `https://${req.headers['x-forwarded-host'] || req.headers.host || ''}`;
+  const mail = buildQuoteEmail(request, appUrl);
   try {
-    const hook = await fetch(webhookUrl, {
+    const sent = await fetch('https://api.resend.com/emails', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildPayload(webhookUrl, request)),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
+      body: JSON.stringify({ from: process.env.MAIL_FROM, to: [request.ownerEmail], ...mail }),
     });
-    if (!hook.ok) return res.status(502).json({ error: 'webhook_failed' });
+    if (!sent.ok) return res.status(502).json({ error: 'mail_failed' });
   } catch {
-    return res.status(502).json({ error: 'webhook_failed' });
+    return res.status(502).json({ error: 'mail_failed' });
   }
   return res.status(200).json({ ok: true });
 }

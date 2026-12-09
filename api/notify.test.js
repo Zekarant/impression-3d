@@ -31,7 +31,7 @@ const mockReq = (over = {}) => ({
 });
 
 // Route chaque appel fetch selon l'URL appelée.
-const setupFetch = ({ lookup, doc, hook } = {}) => {
+const setupFetch = ({ lookup, doc, hook, mail } = {}) => {
   const calls = [];
   const fn = vi.fn(async (url, init) => {
     calls.push({ url: String(url), init });
@@ -43,6 +43,7 @@ const setupFetch = ({ lookup, doc, hook } = {}) => {
       return doc ?? { ok: true, status: 200, json: async () => firestoreDoc() };
     }
     if (u === WEBHOOK) return hook ?? { ok: true, status: 204 };
+    if (u === 'https://api.resend.com/emails') return mail ?? { ok: true, status: 200 };
     throw new Error(`fetch inattendu: ${u}`);
   });
   vi.stubGlobal('fetch', fn);
@@ -149,5 +150,91 @@ describe('api/notify', () => {
     setupFetch({ hook: { ok: false, status: 500 } });
     const res = await run();
     expect(JSON.stringify(res.body)).not.toContain('secret');
+  });
+
+  it('refuse un événement inconnu', async () => {
+    setupFetch();
+    expect((await run(mockReq({ body: { requestId: 'req_1', event: 'hack' } }))).statusCode).toBe(400);
+  });
+});
+
+const quoteEstimate = { mapValue: { fields: { total: { doubleValue: 5.63 }, grams: int(45), hours: int(3), source: str('quote') } } };
+const docWith = (over) => ({ ok: true, status: 200, json: async () => firestoreDoc({ estimate: quoteEstimate, ...over }) });
+const body = (event, id) => ({ requestId: id, event });
+
+describe('api/notify · quote_answered (alerte propriétaire)', () => {
+  it('envoie une alerte quand le demandeur accepte', async () => {
+    const calls = setupFetch({ doc: docWith({ status: str('accepted') }) });
+    const res = await run(mockReq({ body: body('quote_answered', 'qa_1') }));
+    expect(res.statusCode).toBe(200);
+    const sent = JSON.parse(calls.find((c) => c.url === WEBHOOK).init.body);
+    expect(sent.embeds[0].title).toContain('accepté');
+    expect(sent.embeds[0].description).toContain('5,63 €');
+  });
+
+  it('envoie une alerte quand il refuse', async () => {
+    const calls = setupFetch({ doc: docWith({ status: str('cancelled') }) });
+    await run(mockReq({ body: body('quote_answered', 'qa_2') }));
+    expect(JSON.parse(calls.find((c) => c.url === WEBHOOK).init.body).embeds[0].title).toContain('refusé');
+  });
+
+  it('une seule alerte par réponse (anti-rejeu)', async () => {
+    setupFetch({ doc: docWith({ status: str('accepted') }) });
+    expect((await run(mockReq({ body: body('quote_answered', 'qa_3') }))).statusCode).toBe(200);
+    expect((await run(mockReq({ body: body('quote_answered', 'qa_3') }))).statusCode).toBe(409);
+  });
+
+  it('409 sans devis ou sans réponse ; 403 pour la demande d\'un autre', async () => {
+    setupFetch({ doc: docWith({ status: str('quoted') }) });
+    expect((await run(mockReq({ body: body('quote_answered', 'qa_4') }))).statusCode).toBe(409);
+    setupFetch({ doc: { ok: true, status: 200, json: async () => firestoreDoc({ status: str('accepted') }) } });
+    expect((await run(mockReq({ body: body('quote_answered', 'qa_5') }))).statusCode).toBe(409);
+    setupFetch({ doc: docWith({ status: str('accepted'), ownerUid: str('uid_autre') }) });
+    expect((await run(mockReq({ body: body('quote_answered', 'qa_6') }))).statusCode).toBe(403);
+  });
+});
+
+describe('api/notify · quote_sent (e-mail au demandeur)', () => {
+  const MAIL_ENV = { RESEND_API_KEY: 're_key', MAIL_FROM: 'k2@exemple.fr', VITE_ADMIN_EMAILS: 'boss@exemple.fr', APP_URL: 'https://app.exemple.fr' };
+  const adminLookup = { ok: true, json: async () => ({ users: [{ localId: 'uid_boss', email: 'Boss@exemple.fr', emailVerified: true }] }) };
+  const quoted = (over = {}) => docWith({ status: str('quoted'), ownerEmail: str('ada@exemple.fr'), ...over });
+  const saved2 = {};
+  beforeEach(() => { for (const k of Object.keys(MAIL_ENV)) { saved2[k] = process.env[k]; process.env[k] = MAIL_ENV[k]; } });
+  afterEach(() => { for (const k of Object.keys(MAIL_ENV)) { if (saved2[k] === undefined) delete process.env[k]; else process.env[k] = saved2[k]; } });
+  const go = () => run(mockReq({ body: body('quote_sent', 'qs_1') }));
+
+  it('le propriétaire envoie l\'e-mail au demandeur, contenu issu de Firestore', async () => {
+    const calls = setupFetch({ lookup: adminLookup, doc: quoted({ partName: str('<b>Pièce</b>') }) });
+    expect((await go()).statusCode).toBe(200);
+    const mail = JSON.parse(calls.find((c) => c.url === 'https://api.resend.com/emails').init.body);
+    expect(mail.to).toEqual(['ada@exemple.fr']);
+    expect(mail.from).toBe('k2@exemple.fr');
+    expect(mail.subject).toContain('5,63 €');
+    expect(mail.html).toContain('https://app.exemple.fr');
+    expect(mail.html).not.toContain('<b>Pièce</b>'); // échappé
+  });
+
+  it('403 pour un non-propriétaire ou un e-mail non vérifié', async () => {
+    const calls = setupFetch({ doc: quoted() }); // uid_ada, sans e-mail
+    expect((await go()).statusCode).toBe(403);
+    setupFetch({ lookup: { ok: true, json: async () => ({ users: [{ localId: 'x', email: 'boss@exemple.fr', emailVerified: false }] }) }, doc: quoted() });
+    expect((await go()).statusCode).toBe(403);
+    expect(calls.some((c) => c.url.includes('resend'))).toBe(false);
+  });
+
+  it('409 si la demande n\'est pas « quoted » ou n\'a pas d\'e-mail', async () => {
+    setupFetch({ lookup: adminLookup, doc: quoted({ status: str('accepted') }) });
+    expect((await go()).statusCode).toBe(409);
+    setupFetch({ lookup: adminLookup, doc: quoted({ ownerEmail: { nullValue: null } }) });
+    expect((await go()).statusCode).toBe(409);
+  });
+
+  it('503 si l\'e-mail n\'est pas configuré, 502 si Resend échoue', async () => {
+    delete process.env.RESEND_API_KEY;
+    setupFetch({ lookup: adminLookup, doc: quoted() });
+    expect((await go()).statusCode).toBe(503);
+    process.env.RESEND_API_KEY = 're_key';
+    setupFetch({ lookup: adminLookup, doc: quoted(), mail: { ok: false, status: 500 } });
+    expect((await go()).statusCode).toBe(502);
   });
 });

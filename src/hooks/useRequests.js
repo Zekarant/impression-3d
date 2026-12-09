@@ -4,7 +4,7 @@ import { auth, isFirebaseEnabled } from '../firebase/config';
 import { uploadRequestFile, deleteRequestFile, migrateInlineFile } from '../lib/uploads';
 import { computeSchedule } from '../lib/schedule';
 import { uid } from '../lib/utils';
-import { notifyWebhook, notifyNewRequest } from '../lib/webhook';
+import { notifyWebhook, notifyNewRequest, notifyRequestEvent } from '../lib/webhook';
 
 const EMPTY = { requests: [], spools: [], adminPin: null, webhookUrl: '', lastAdminSeen: 0, pricing: null };
 
@@ -70,6 +70,15 @@ export function useRequests({ admin = false } = {}) {
     }
     return newReq;
   }, [data.webhookUrl]);
+
+  // Notifications serveur liées au devis (e-mail au demandeur, alerte au propriétaire).
+  // Cloud uniquement ; sans effet (et sans erreur) si le serveur n'est pas configuré.
+  const notifyQuoteEvent = useCallback((id, event) => {
+    if (!isFirebaseEnabled) return;
+    auth?.currentUser?.getIdToken()
+      .then((token) => notifyRequestEvent(token, id, event))
+      .catch((e) => console.warn('Notification failed:', e));
+  }, []);
 
   const updateRequest = useCallback((id, patch) => {
     const next = { ...patch };
@@ -172,6 +181,7 @@ export function useRequests({ admin = false } = {}) {
     updateRequest,
     deleteRequest,
     cancelRequest,
+    notifyQuoteEvent,
     moveRequest,
     addSpool,
     updateSpool,

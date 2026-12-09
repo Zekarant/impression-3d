@@ -39,17 +39,20 @@ export async function notifyWebhook(webhookUrl, req) {
 // WEBHOOK_URL sur Vercel). Le client indique seulement quelle demande vient
 // d'être créée ; la route api/notify vérifie le jeton Firebase et que la
 // demande appartient bien à l'appelant avant d'envoyer quoi que ce soit.
-export async function notifyNewRequest(idToken, requestId) {
+// `event` : 'new' (défaut), 'quote_sent' (e-mail du devis) ou 'quote_answered'.
+export async function notifyRequestEvent(idToken, requestId, event = 'new') {
   try {
     await fetch('/api/notify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-      body: JSON.stringify({ requestId }),
+      body: JSON.stringify({ requestId, event }),
     });
   } catch (e) {
     console.warn('Webhook notification failed:', e);
   }
 }
+
+export const notifyNewRequest = (idToken, requestId) => notifyRequestEvent(idToken, requestId, 'new');
 
 export async function testWebhook(url) {
   const type = detectWebhookType(url);

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Inbox, Loader, Package, ChevronRight,
+  Inbox, Loader, Package,
   ThumbsUp, ThumbsDown, CheckCircle2, XCircle, Check,
   ChevronUp, Trash2, Euro, Mail, AlertTriangle,
 } from 'lucide-react';
@@ -13,6 +13,7 @@ import AdminSpools from '../admin/AdminSpools';
 import AdminStats from '../admin/AdminStats';
 import QueuePauseSettings from '../admin/QueuePauseSettings';
 import AdminQueue from '../admin/AdminQueue';
+import AdminHistory from '../admin/AdminHistory';
 import { compareQueueOrder } from '../../lib/queue-order';
 
 const DAY = 86_400_000;
@@ -25,7 +26,6 @@ export default function AdminView({
   onUpdate, onQuote, onRemind, onDelete, onReorder, onReject, onDiscussion, onPrintFailure,
   pausedUntil, onQueuePause,
 }) {
-  const [showHistory, setShowHistory] = useState(false);
   const [now] = useState(() => Date.now()); // âge des devis, figé au montage de la vue
 
   // Paiement : suivi à la main (espèces, virement…), seulement quand un prix existe.
@@ -37,7 +37,6 @@ export default function AdminView({
   const accepted  = requests.filter(r => r.status === 'accepted').sort(compareQueueOrder);
   const printing  = requests.filter(r => r.status === 'printing');
   const completed = requests.filter(r => r.status === 'completed');
-  const history   = requests.filter(r => r.status === 'picked_up' || r.status === 'rejected' || r.status === 'cancelled');
   const replies = onDiscussion ? requests.filter(r => r.lastMessage?.role === 'requester').sort(
     (a, b) => (b.lastMessage.sentAt?.toMillis() ?? 0) - (a.lastMessage.sentAt?.toMillis() ?? 0),
   ) : [];
@@ -174,42 +173,7 @@ export default function AdminView({
 
       <AdminMembers members={members} />
 
-      <div className="mt-8 border-t border-zinc-200 pt-6">
-        <button
-          onClick={() => setShowHistory(!showHistory)}
-          className="inline-flex items-center gap-2 text-sm font-mono tracking-wider text-zinc-500 hover:text-zinc-900 transition"
-        >
-          <ChevronRight className={`w-4 h-4 transition-transform ${showHistory ? 'rotate-90' : ''}`} />
-          HISTORIQUE ({history.length})
-        </button>
-        {showHistory && (
-          <div className="mt-4 space-y-2">
-            {history.length === 0 ? (
-              <div className="text-sm text-zinc-400 italic">Aucun historique pour le moment.</div>
-            ) : (
-              history
-                .sort((a, b) => b.createdAt - a.createdAt)
-                .map(req => (
-                  <AdminCard key={req.id} req={req} onDiscussion={onDiscussion} compact>
-                    {req.status === 'picked_up' && canPay(req) && (
-                      <button onClick={() => togglePaid(req)} className="btn-icon mr-2" title={req.paid ? 'Annuler le paiement' : 'Marquer payé'}>
-                        <Euro className="w-4 h-4" />
-                      </button>
-                    )}
-                    <button
-                      onClick={() => onDelete(req.id)}
-                      className="btn-icon"
-                      style={{ color: '#dc2626', borderColor: '#fecaca' }}
-                      title="Supprimer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </AdminCard>
-                ))
-            )}
-          </div>
-        )}
-      </div>
+      <AdminHistory requests={requests} onUpdate={onUpdate} onDelete={onDelete} onDiscussion={onDiscussion} />
     </div>
   );
 }

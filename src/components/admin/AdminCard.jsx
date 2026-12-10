@@ -8,7 +8,7 @@ import PrintProgress from '../request/PrintProgress';
 import FileAttachment from '../request/FileAttachment';
 import UrgentBadge from '../request/UrgentBadge';
 
-export default function AdminCard({ req, position, scheduleEntry, compact, children, onDiscussion }) {
+export default function AdminCard({ req, position, scheduleEntry, compact, children, onDiscussion, showCompletionDate }) {
   return (
     <div className="card p-3">
       <div className="flex flex-wrap items-start gap-3">
@@ -39,7 +39,7 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
                 {materialName(req.material)}
               </span>
             )}
-            <span className="font-mono">{formatDateTime(req.createdAt)}</span>
+            <span className="font-mono">{showCompletionDate ? `Fin · ${formatDateTime(req.completedAt)}` : formatDateTime(req.createdAt)}</span>
             {req.estimate?.total !== undefined && req.estimate?.total !== null && (
               <span className="inline-flex items-center gap-1 font-mono text-violet-700">
                 <Euro className="w-3 h-3" /> {formatEuros(req.estimate.total)}

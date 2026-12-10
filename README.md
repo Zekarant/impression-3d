@@ -95,6 +95,8 @@ L'onglet Admin affiche un bloc **Statistiques** : demandes terminées, taux d'ac
 - Les totaux portent sur **ce qui est connu** : sous chaque chiffre, « connu pour 11 / 14 » indique sur combien de demandes terminées il repose, la plupart arrivant avec un simple lien donc sans estimation.
 - Priorité aux valeurs réelles : durée = fin − début d'impression, filament = poids saisi à la clôture ; sinon l'estimation.
 - **Encaissé / à encaisser** : dans « À récupérer » (et l'historique des demandes récupérées), le bouton **Marquer payé** coche `paid` sur les demandes qui ont un prix (paiement géré à la main : espèces, virement…). Le demandeur voit « À régler : X € » puis « ✓ Payé ». Les statistiques séparent le montant encaissé de celui restant à encaisser.
+
+Dans **Admin → Historique**, choisis les dates de début et de fin, puis **Exporter le CSV**. Le filtre regarde la fin d’impression et utilise la date de demande en l’absence de fin enregistrée. Les totaux reflètent l’état actuel des paiements pour les pièces terminées de la période. Le CSV reprend les lignes filtrées, avec les montants encaissés et à régler.
 - Le délai moyen et les durées mesurées utilisent `completedAt`, posé à partir de cette version : les anciennes demandes n'en ont pas.
 ## Annuler sa demande
 

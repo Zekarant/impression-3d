@@ -487,6 +487,18 @@ describe('publicQueue', () => {
 });
 
 describe('spools', () => {
+  it('cumule les réassorts identiques même simultanés et distingue le PETG du PLA', async () => {
+    stockContext.db = admin();
+    const spool = { name: 'PLA noir', material: 'pla', colorHex: '#1A1A1A', totalGrams: 1000, remainingGrams: 400 };
+    await storage.addSpool({ ...spool, id: 'existing' });
+    await Promise.all(['new-a', 'new-b'].map(id =>
+      storage.addSpool({ ...spool, id, name: 'Recharge', colorHex: '#1a1a1a', remainingGrams: 1000 })));
+    await storage.addSpool({ ...spool, id: 'petg', material: 'petg' });
+    const stored = await getDocs(collection(admin(), 'spools'));
+    expect(stored.docs.map(entry => entry.id)).toEqual(['existing', 'petg']);
+    expect(stored.docs[0].data()).toMatchObject({ name: 'PLA noir', totalGrams: 3000, remainingGrams: 2400 });
+  });
+
   it('publie les couleurs par matériau, sans exposer les bobines, et retire les couleurs épuisées', async () => {
     stockContext.db = admin();
     const publicDoc = doc(anon(), 'config', 'public');
@@ -502,9 +514,11 @@ describe('spools', () => {
     await assertFails(getDoc(doc(anon(), 'config', 'stock')));
     await assertFails(updateDoc(doc(ada(), 'config', 'public'), { stockColors: {} }));
 
-    await storage.updateSpool('s1', { remainingGrams: 0 });
+    expect((await getDoc(doc(admin(), 'spools', 's1'))).data().remainingGrams).toBe(81);
+    expect((await getDoc(doc(admin(), 'spools', 's2'))).exists()).toBe(false);
+    await storage.updateSpool('s1', { remainingGrams: 1 });
     expect((await getDoc(publicDoc)).data().stockColors.pla).toEqual(['#ea580c']);
-    await storage.deleteSpool('s2');
+    await storage.updateSpool('s1', { remainingGrams: 0 });
     expect((await getDoc(publicDoc)).data().stockColors).toEqual({ petg: ['#1a1a1a'] });
     await storage.setConfig({ pricing: { filamentPricePerKg: 25, filamentPricesByMaterial: {} } });
     expect((await getDoc(publicDoc)).data()).toEqual({
@@ -520,6 +534,41 @@ describe('spools', () => {
     await assertFails(setDoc(doc(ada(), 'spools', 's2'), { id: 's2' }));
     await assertSucceeds(getDoc(doc(admin(), 'spools', 's1')));
     await assertSucceeds(setDoc(doc(admin(), 'spools', 's2'), { id: 's2' }));
+  });
+});
+
+describe('abonnements push privés', () => {
+  it('permet l’inscription par le demandeur et la lecture par le propriétaire du site', async () => {
+    const device = (db, uid = 'uid_ada') => doc(db, 'pushSubscriptions', uid, 'devices', 'a'.repeat(64));
+    const subscription = {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
+      p256dh: 'b'.repeat(87),
+      auth: 'c'.repeat(22),
+    };
+    await assertFails(setDoc(device(ada(), 'uid_bob'), subscription));
+    await assertFails(setDoc(device(ada()), { ...subscription, extra: true }));
+    await assertSucceeds(setDoc(device(ada()), subscription));
+    await assertFails(getDoc(device(anon())));
+    await assertFails(getDoc(device(bob())));
+    await assertFails(getDoc(device(fakeAdmin())));
+    await assertFails(updateDoc(device(bob()), { endpoint: 'https://example.org/device' }));
+    await assertSucceeds(getDoc(device(ada())));
+    await assertSucceeds(getDocs(collection(admin(), 'pushSubscriptions', 'uid_ada', 'devices')));
+    await assertSucceeds(deleteDoc(device(admin())));
+  });
+});
+
+describe('clôture d’une demande', () => {
+  it('permet de terminer sans stock puis de clore à la remise', async () => {
+    const request = newRequest({ status: 'printing', printStartedAt: Date.now() });
+    await seedRequest(request);
+    stockContext.db = admin();
+    const completedAt = Date.now();
+    await storage.updateRequest(request.id, { status: 'completed', completedAt }, request);
+    await assertFails(changeRequest(ada(), request.id, { status: 'picked_up' }));
+    await storage.updateRequest(request.id, { status: 'picked_up' }, { ...request, status: 'completed' });
+    expect((await getDoc(doc(admin(), 'requests', request.id))).data()).toMatchObject({ status: 'picked_up', completedAt });
+    expect((await getDoc(doc(anon(), 'publicQueue', request.id))).data().status).toBe('picked_up');
   });
 });
 

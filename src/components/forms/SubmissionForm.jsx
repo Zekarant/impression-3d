@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Send } from 'lucide-react';
 import { DEFAULT_COLOR } from '../../constants/colors';
-import { DEFAULT_MATERIAL, materialDensity } from '../../constants/materials';
+import { DEFAULT_MATERIAL, MATERIALS, materialDensity } from '../../constants/materials';
 import { parseModel } from '../../lib/model-parser';
 import { parseGcode } from '../../lib/gcode-parser';
 import { estimatePrice, estimatePriceFromPrint, DEFAULT_PRICING } from '../../lib/pricing';
@@ -48,7 +48,7 @@ const initialForm = (user, repeatSource) => {
     partName: repeatSource.partName ?? '',
     description: repeatSource.description ?? '',
     quantity: repeatSource.quantity || 1,
-    material: materialDensity(repeatSource.material) ? repeatSource.material : DEFAULT_MATERIAL,
+    material: Object.hasOwn(MATERIALS, repeatSource.material) ? repeatSource.material : DEFAULT_MATERIAL,
     colorType: repeatSource.colorType === 'multi' ? 'multi' : 'mono',
     color: repeatSource.color ?? DEFAULT_COLOR,
     colors: Array.isArray(repeatSource.colors) ? repeatSource.colors : [],
@@ -59,7 +59,11 @@ const initialForm = (user, repeatSource) => {
 
 export default function SubmissionForm({ onSubmit, pricing, stockColors, user, repeatSource }) {
   const [form, setForm] = useState(() => initialForm(user, repeatSource));
-  const [step, setStep] = useState(() => repeatSource?.partName?.trim() ? REVIEW_STEP : 0);
+  const unavailableMaterial = repeatSource && !Object.hasOwn(MATERIALS, repeatSource.material);
+  const [step, setStep] = useState(() => {
+    if (!repeatSource?.partName?.trim()) return 0;
+    return unavailableMaterial ? 1 : REVIEW_STEP;
+  });
   const [editingFromReview, setEditingFromReview] = useState(false);
   const [details, setDetails] = useState(() => ({
     link: Boolean(repeatSource?.link),
@@ -227,7 +231,9 @@ export default function SubmissionForm({ onSubmit, pricing, stockColors, user, r
     <div className="mx-auto max-w-3xl">
       <header className="mb-5">
         <h1 className="atelier-display text-4xl font-bold">Nouvelle demande</h1>
-        {repeatSource && <p className="mt-2 text-sm text-stone-700">Les réglages de la pièce d’origine sont repris. Tu recevras un nouveau devis.</p>}
+        {repeatSource && <p className="mt-2 text-sm text-stone-700">{unavailableMaterial
+          ? 'Le matériau d’origine est indisponible. Choisis du PLA ou du PETG pour cette nouvelle demande.'
+          : 'Les réglages de la pièce d’origine sont repris. Tu recevras un nouveau devis.'}</p>}
       </header>
 
       <ol aria-label="Progression de la demande" className="mb-5 grid grid-cols-3 gap-1.5 sm:gap-3">

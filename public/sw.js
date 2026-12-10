@@ -3,7 +3,9 @@ const CACHE_NAME = CACHE_PREFIX + 'v1';
 const OFFLINE_PAGE = '/pwa/offline.html';
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.add(OFFLINE_PAGE)));
+  event.waitUntil(caches.open(CACHE_NAME)
+    .then(cache => cache.add(OFFLINE_PAGE))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
@@ -26,4 +28,34 @@ self.addEventListener('fetch', event => {
   // Les réponses de l’application et ses données restent sur le réseau.
   event.respondWith(fetch(request).catch(async () =>
     (await caches.match(OFFLINE_PAGE, { cacheName: CACHE_NAME })) ?? Response.error()));
+});
+
+const REQUESTS_URL = '/#mes-demandes';
+
+self.addEventListener('push', event => {
+  let message;
+  try {
+    message = event.data?.json();
+  } catch {
+    return;
+  }
+  if (!message || !['quote_sent', 'ready'].includes(message.event) || !/^[\w-]{1,64}$/.test(message.requestId ?? '')) return;
+
+  const quote = message.event === 'quote_sent';
+  event.waitUntil(self.registration.showNotification(quote ? 'Nouveau devis' : 'Ta pièce est prête', {
+    body: quote ? 'Consulte ton devis dans « Mes demandes ».' : 'Ouvre « Mes demandes » pour retrouver ta pièce.',
+    icon: '/pwa/icon-192.png',
+    tag: `${message.event}-${message.requestId}`,
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const url = new URL(REQUESTS_URL, self.location.origin).href;
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const current = windows.find(client => client.url === url);
+    if (current) await current.focus();
+    else await self.clients.openWindow(url);
+  })());
 });

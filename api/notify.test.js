@@ -4,6 +4,8 @@ import handler from './notify.js';
 // Gmail est simulé : on capture le message au lieu de l'envoyer.
 const sendMail = vi.hoisted(() => vi.fn(async () => ({})));
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail }) } }));
+const sendNotification = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock('web-push', () => ({ sendNotification }));
 
 const WEBHOOK = 'https://discord.com/api/webhooks/1/secret';
 
@@ -35,13 +37,17 @@ const mockReq = (over = {}) => ({
 });
 
 // Route chaque appel fetch selon l'URL appelée.
-const setupFetch = ({ lookup, doc, hook } = {}) => {
+const setupFetch = ({ lookup, doc, hook, devices } = {}) => {
   const calls = [];
   const fn = vi.fn(async (url, init) => {
     calls.push({ url: String(url), init });
     const u = String(url);
     if (u.includes('identitytoolkit')) {
       return lookup ?? { ok: true, json: async () => ({ users: [{ localId: 'uid_ada' }] }) };
+    }
+    if (u.includes('/pushSubscriptions/')) {
+      if (init?.method === 'DELETE') return { ok: true };
+      return { ok: true, json: async () => ({ documents: devices ?? [] }) };
     }
     if (u.includes('firestore.googleapis.com')) {
       return doc ?? { ok: true, status: 200, json: async () => firestoreDoc() };
@@ -58,6 +64,60 @@ const saved = {};
 
 beforeEach(() => {
   for (const k of Object.keys(ENV)) { saved[k] = process.env[k]; process.env[k] = ENV[k]; }
+});
+
+describe('api/notify · push au demandeur', () => {
+  const ownerLookup = { ok: true, json: async () => ({
+    users: [{ localId: 'owner', email: 'owner@example.org', emailVerified: true }],
+  }) };
+  const deviceId = 'a'.repeat(64);
+  const device = (endpoint) => ({
+    name: `projects/proj/databases/(default)/documents/pushSubscriptions/uid_ada/devices/${deviceId}`,
+    fields: { endpoint: str(endpoint), p256dh: str('public-device-key'), auth: str('device-auth') },
+  });
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/subscription';
+
+  beforeEach(() => {
+    vi.stubEnv('VITE_ADMIN_EMAILS', 'owner@example.org');
+    vi.stubEnv('GMAIL_USER', '');
+    vi.stubEnv('GMAIL_APP_PASSWORD', '');
+    vi.stubEnv('WEB_PUSH_SUBJECT', 'mailto:owner@example.org');
+    vi.stubEnv('VITE_WEB_PUSH_PUBLIC_KEY', 'vapid-pub');
+    vi.stubEnv('WEB_PUSH_PRIVATE_KEY', 'vapid-private');
+    sendNotification.mockReset();
+    sendNotification.mockResolvedValue({});
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([['quote_sent', 'quoted'], ['ready', 'completed']])('envoie %s à l’appareil du demandeur même sans Gmail', async (event, status) => {
+    const calls = setupFetch({ lookup: ownerLookup, doc: docWith({ status: str(status) }), devices: [device(endpoint)] });
+    const res = await run(mockReq({ body: { ...body(event, 'req_1'), ownerUid: 'bob', text: 'texte fourni par le client' } }));
+    expect(res.statusCode).toBe(200);
+    expect(calls.find(call => call.url.includes('/pushSubscriptions/')).url).toContain('/uid_ada/devices');
+    expect(sendNotification).toHaveBeenCalledExactlyOnceWith(
+      { endpoint, keys: { p256dh: 'public-device-key', auth: 'device-auth' } },
+      JSON.stringify({ event, requestId: 'req_1' }),
+      expect.objectContaining({ vapidDetails: expect.objectContaining({ publicKey: 'vapid-pub' }) }),
+    );
+  });
+
+  it('refuse les déclenchements non autorisés et ignore les adresses hors des fournisseurs push', async () => {
+    setupFetch({ doc: docWith({ status: str('quoted') }), devices: [device(endpoint)] });
+    expect((await run(mockReq({ body: body('quote_sent', 'req_1') }))).statusCode).toBe(403);
+    setupFetch({ lookup: ownerLookup, doc: docWith({ status: str('accepted') }), devices: [device(endpoint)] });
+    expect((await run(mockReq({ body: body('ready', 'req_1') }))).statusCode).toBe(409);
+    setupFetch({ lookup: ownerLookup, doc: docWith({ status: str('completed') }), devices: [device('https://example.org/push')] });
+    expect((await run(mockReq({ body: body('ready', 'req_1') }))).statusCode).toBe(200);
+    expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  it('retire un appareil désabonné chez le fournisseur', async () => {
+    const calls = setupFetch({ lookup: ownerLookup, doc: docWith({ status: str('completed') }), devices: [device(endpoint)] });
+    sendNotification.mockRejectedValue({ statusCode: 410 });
+    const res = await run(mockReq({ body: body('ready', 'req_1') }));
+    expect(res.statusCode).toBe(200);
+    expect(calls.find(call => call.init?.method === 'DELETE')?.url).toContain(`/uid_ada/devices/${deviceId}`);
+  });
 });
 afterEach(() => {
   for (const k of Object.keys(ENV)) {

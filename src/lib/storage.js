@@ -27,7 +27,7 @@ import {
   writeBatch, serverTimestamp, getDocFromServer, getDocsFromServer, runTransaction,
 } from 'firebase/firestore';
 import { db, isFirebaseEnabled } from '../firebase/config';
-import { availableSpoolColors, computeRefunds } from './spools';
+import { availableSpoolColors, combineSpoolStock, computeRefunds } from './spools';
 import { uid } from './utils';
 import { assertQueueCanStart, publicQueueFields } from './schedule';
 import { assertQueueMoveRequest, compareQueueOrder } from './queue-order';
@@ -125,7 +125,12 @@ const localBackend = (() => {
       for (const { id, order } of updates) byId.set(id, { ...byId.get(id), order });
       return { ...s, requests: [...byId.values()].sort(compareQueueOrder) };
     }),
-    addSpool: (spool) => mutate((s) => ({ ...s, spools: [...s.spools, spool] })),
+    addSpool: (spool) => mutate((s) => {
+      const byId = new Map(s.spools.map(entry => [entry.id, entry]));
+      const combined = combineSpoolStock(s.spools, spool);
+      byId.set(combined.id, combined);
+      return { ...s, spools: [...byId.values()] };
+    }),
     updateSpool: (id, patch) => mutate((s) => ({
       ...s,
       spools: s.spools.map((sp) => (sp.id === id ? { ...sp, ...patch } : sp)),
@@ -301,9 +306,9 @@ function writeStock(change) {
     if (!change) return { changed: false };
     const ref = doc(db, 'spools', change.id);
     if (change.patch) {
-      if (!change.create && !spools.has(change.id)) return { changed: false };
+      if (!spools.has(change.id)) return { changed: false };
       spools.set(change.id, { ...spools.get(change.id), ...change.patch });
-      transaction.set(ref, change.patch, { merge: !change.create });
+      transaction.set(ref, change.patch, { merge: true });
     } else {
       spools.delete(change.id);
       transaction.delete(ref);
@@ -496,7 +501,14 @@ const firestoreBackend = {
     });
   },
 
-  addSpool: (spool) => writeStock({ id: spool.id, patch: spool, create: true }),
+  addSpool(spool) {
+    return transactStock((transaction, spools) => {
+      const combined = combineSpoolStock([...spools.values()], spool);
+      spools.set(combined.id, combined);
+      transaction.set(doc(db, 'spools', combined.id), combined);
+      return { changed: true };
+    });
+  },
   updateSpool: (id, patch) => writeStock({ id, patch }),
   deleteSpool: (id) => writeStock({ id }),
 

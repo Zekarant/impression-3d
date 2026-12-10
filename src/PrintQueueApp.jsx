@@ -228,10 +228,16 @@ export default function PrintQueueApp() {
   const savePrintOutcome = async (rows) => {
     const { request, failed } = printOutcome;
     try {
-      const { lowSpools, used } = await recordPrintOutcome(request, rows, failed);
+      let outcome = { lowSpools: [], used: [] };
+      if (!failed && rows === null) {
+        await updateRequest(request.id, { status: 'completed', completedAt: Date.now() }, request);
+      } else {
+        outcome = await recordPrintOutcome(request, rows, failed);
+      }
       setPrintOutcome(null);
       if (!failed) notifyServerEvent(request.id, 'ready');
       const status = failed ? 'Échec enregistré · pièce remise en file' : 'Impression terminée';
+      const { lowSpools, used } = outcome;
       showToast(status + (lowSpools.length ? ` · stock bas : ${lowSpools.join(', ')}` : used.length ? ' · stock mis à jour' : ''));
     } catch (e) {
       console.error('Échec de l’enregistrement de la tentative :', e);

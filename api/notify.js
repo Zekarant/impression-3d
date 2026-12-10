@@ -6,9 +6,9 @@
 //
 // Événements (champ `event`, « new » par défaut) :
 //   new             le demandeur vient de créer sa demande  → webhook Discord/Slack
-//   quote_sent      le propriétaire a envoyé un prix        → e-mail au demandeur
+//   quote_sent      le propriétaire a envoyé un prix        → e-mail et push au demandeur
 //   quote_answered  le demandeur a accepté/refusé le prix   → webhook au propriétaire
-//   ready           le propriétaire a terminé l'impression  → e-mail « à récupérer »
+//   ready           le propriétaire a terminé l'impression → e-mail et push au demandeur
 //
 // Variables d'env côté serveur :
 //   WEBHOOK_URL                      (événements new, quote_answered)
@@ -19,6 +19,7 @@
 import nodemailer from 'nodemailer';
 import { buildPayload, buildQuoteAnswerPayload } from '../src/lib/webhook-payload.js';
 import { buildQuoteEmail, buildReadyEmail } from '../src/lib/mail-payload.js';
+import { sendRequestPush } from '../src/lib/send-push.js';
 
 const MAX_AGE_MS = 10 * 60 * 1000;
 const EVENTS = ['new', 'quote_sent', 'quote_answered', 'ready'];
@@ -57,6 +58,21 @@ async function sendWebhook(webhookUrl, payload) {
   }
 }
 
+async function sendEmail(request, event, req) {
+  const appUrl = process.env.APP_URL || `https://${req.headers['x-forwarded-host'] || req.headers.host || ''}`;
+  const mail = event === 'ready' ? buildReadyEmail(request, appUrl) : buildQuoteEmail(request, appUrl);
+  try {
+    const transport = nodemailer.createTransport({
+      service: 'gmail',
+      auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD },
+    });
+    await transport.sendMail({ from: '"Impression 3D" <' + process.env.GMAIL_USER + '>', to: request.ownerEmail, ...mail });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
 
@@ -66,8 +82,15 @@ export default async function handler(req, res) {
   const webhookUrl = process.env.WEBHOOK_URL;
   const apiKey = process.env.VITE_FIREBASE_API_KEY;
   const projectId = process.env.VITE_FIREBASE_PROJECT_ID;
+  const mailConfigured = Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+  const vapidDetails = {
+    subject: process.env.WEB_PUSH_SUBJECT,
+    publicKey: process.env.VITE_WEB_PUSH_PUBLIC_KEY,
+    privateKey: process.env.WEB_PUSH_PRIVATE_KEY,
+  };
+  const pushConfigured = Boolean(vapidDetails.subject && vapidDetails.publicKey && vapidDetails.privateKey);
   if (event === 'quote_sent' || event === 'ready') {
-    if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
+    if (!mailConfigured && !pushConfigured) {
       return res.status(503).json({ error: 'mail_not_configured' });
     }
   } else if (!webhookUrl) {
@@ -96,9 +119,9 @@ export default async function handler(req, res) {
   if (!uid) return res.status(401).json({ error: 'invalid_token' });
 
   // 2. Lire la demande avec les droits Firestore de l'appelant.
+  const documentsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents`;
   const docRes = await fetch(
-    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}` +
-    `/databases/(default)/documents/requests/${encodeURIComponent(requestId)}`,
+    `${documentsUrl}/requests/${encodeURIComponent(requestId)}`,
     { headers: { Authorization: `Bearer ${idToken}` } },
   );
   if (docRes.status === 403) return res.status(403).json({ error: 'request_forbidden' });
@@ -132,7 +155,7 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true });
   }
 
-  // quote_sent / ready : e-mails réservés au propriétaire (e-mail Google vérifié, dans la liste).
+  // quote_sent / ready : seul le propriétaire peut déclencher une notification.
   const isAdmin = caller.emailVerified === true && adminEmails().includes(String(caller.email || '').toLowerCase());
   if (!isAdmin) return res.status(403).json({ error: 'not_admin' });
   if (event === 'quote_sent' && (request.status !== 'quoted' || !hasQuote)) {
@@ -141,23 +164,16 @@ export default async function handler(req, res) {
   if (event === 'ready' && request.status !== 'completed') {
     return res.status(409).json({ error: 'not_completed' });
   }
-  if (!request.ownerEmail) return res.status(409).json({ error: 'no_email' });
+  const canMail = mailConfigured && request.ownerEmail;
+  const canPush = pushConfigured && request.ownerUid;
+  if (!canMail && !canPush) return res.status(409).json({ error: 'no_email' });
 
-  const appUrl = process.env.APP_URL || `https://${req.headers['x-forwarded-host'] || req.headers.host || ''}`;
-  const mail = event === 'ready' ? buildReadyEmail(request, appUrl) : buildQuoteEmail(request, appUrl);
-  try {
-    // Envoi via le compte Gmail du propriétaire (mot de passe d'application).
-    const transport = nodemailer.createTransport({
-      service: 'gmail',
-      auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD },
-    });
-    await transport.sendMail({
-      from: `"Impression 3D" <${process.env.GMAIL_USER}>`,
-      to: request.ownerEmail,
-      ...mail,
-    });
-  } catch {
-    return res.status(502).json({ error: 'mail_failed' });
+  const [mailed, pushed] = await Promise.all([
+    canMail ? sendEmail(request, event, req) : null,
+    canPush ? sendRequestPush({ documentsUrl, idToken, ownerUid: request.ownerUid, requestId, event, vapidDetails }) : 'none',
+  ]);
+  if (mailed || pushed === 'sent' || (mailed === null && pushed === 'none')) {
+    return res.status(200).json({ ok: true });
   }
-  return res.status(200).json({ ok: true });
+  return res.status(502).json({ error: mailed === false ? 'mail_failed' : 'push_failed' });
 }

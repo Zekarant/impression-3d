@@ -11,7 +11,7 @@ de l'imprimante de les valider, suivre et facturer.
 - 🔐 **Connexion Google requise** pour soumettre une demande et accéder à « Mes demandes » (filtrage automatique par compte). La file d'attente reste visible publiquement. *Si Firebase n'est pas configuré, l'app reste totalement ouverte (mode local).*
 - 🔒 **Mode propriétaire** : protégé par PIN, valide / refuse / lance / termine les impressions
 - 💶 **Estimation automatique du prix** : si un fichier STL ou 3MF est joint, le volume est calculé côté client et le prix estimé selon les tarifs admin
-- 🧪 **Choix du matériau** (PLA, PETG, ABS, ASA, TPU, Nylon, PC) : la densité réelle affine l'estimation du poids/prix
+- 🧪 **Choix du matériau** (PLA ou PETG) : la densité réelle affine l'estimation du poids/prix
 - 📦 **Aperçu 3D** du STL/3MF directement dans la carte (Three.js, chargé à la demande)
 - ⏳ **Progression d'impression** en temps réel (barre + temps restant estimé) pendant l'impression
 - 🗓️ **Planning estimé** : date de passage prévisionnelle de chaque demande validée
@@ -80,7 +80,13 @@ navigateur (mono-utilisateur).
 - **Android** — Ouvre le site dans Chrome, puis choisis **Installer l’application** ou **Ajouter à l’écran d’accueil** dans le menu.
 - **iPhone** — Ouvre **Mes demandes** dans Safari. Dans **Partager**, choisis **Sur l’écran d’accueil** et confirme.
 
-L’application installée ouvre **Mes demandes**. Sur les appareils compatibles, le même raccourci est disponible en appuyant longuement sur l’icône. En l’absence de réseau, l’application affiche une page de reconnexion. Le service worker met en cache cette page publique et les demandes restent accessibles en ligne.
+L'application installée ouvre **Mes demandes**. Sur les appareils compatibles, le même raccourci est disponible en appuyant longuement sur l’icône. En l’absence de réseau, l’application affiche une page de reconnexion. Le service worker met en cache cette page publique et les demandes restent accessibles en ligne.
+
+### Notifications push
+
+Une fois connecté, ouvre **Mes demandes** et active les notifications sur chaque appareil souhaité. Les devis et les pièces prêtes déclenchent un push, même si le site est fermé. Sur iPhone et iPad, utilise l’application ajoutée à l’écran d’accueil et iOS ou iPadOS 16.4 ou ultérieur.
+
+Pour activer l’envoi en production, génère une paire de clés avec `npx web-push generate-vapid-keys`. Dans Vercel, renseigne `VITE_WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY` et `WEB_PUSH_SUBJECT` (par exemple `mailto:ton.adresse@example.org`). Publie les règles Firestore puis redéploie. Conserve la même paire entre les déploiements pour que les abonnements existants restent valides.
 
 ## Statistiques propriétaire
 
@@ -107,6 +113,8 @@ Dans « Mes demandes », les devis à valider et les pièces prêtes à récupé
 En mode cloud, **Demander une précision** ouvre la discussion depuis une demande dans l'admin. L'auteur retrouve le message et peut répondre dans **Mes demandes**. Les réponses des demandeurs remontent dans l'admin. Le fil reste accessible à l'auteur et au propriétaire de l'imprimante. Publie les [règles Firestore](firestore.rules) avec cette version pour activer le fil.
 
 ## Décompte automatique du filament
+
+Les nouveaux choix de matériau sont le PLA et le PETG. Lors d’un réassort, un ajout du même matériau et de la même couleur augmente le poids total et le poids restant de l’entrée de stock. Pour clôturer, termine l’impression avec ou sans décompte, puis choisis **Clore la demande** à la remise de la pièce.
 
 Quand le propriétaire passe une demande à **Terminé** (et qu'au moins une bobine existe), une fenêtre lui demande quelle bobine a servi et combien de grammes. Le stock est mis à jour et l'alerte de stock bas s'applique.
 
@@ -294,9 +302,9 @@ La même route gère aussi le devis (mode cloud) :
 
 | Événement | Qui l'envoie | Effet |
 |---|---|---|
-| `quote_sent` | le propriétaire, en envoyant un prix | **e-mail** au demandeur avec le montant et un lien vers « Mes demandes » |
+| `quote_sent` | le propriétaire, en envoyant un prix | **e-mail** avec le montant et **push** vers « Mes demandes » |
 | `quote_answered` | le demandeur, en acceptant/refusant | **alerte Discord/Slack** au propriétaire (une seule par réponse, au mieux) |
-| `ready` | le propriétaire, en passant une demande à « Terminé » | **e-mail « ta pièce est prête »**, avec le montant restant à régler s'il y en a un |
+| `ready` | le propriétaire, en passant une demande à « Terminé » | **e-mail et push « ta pièce est prête »**. L’e-mail indique le montant restant à régler. |
 
 L'e-mail part de **ton compte Gmail** (pas besoin de domaine, environ 500 e-mails/jour). Il faut :
 

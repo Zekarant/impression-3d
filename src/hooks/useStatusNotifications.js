@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { notify } from '../lib/notifications';
+import { hasWebPush } from '../lib/web-push';
 import { STATUSES } from '../constants/statuses';
 import { formatEuros } from '../lib/utils';
 
@@ -58,10 +59,9 @@ export function useStatusNotifications(requests, user) {
         const body = curr === 'quoted' && req?.estimate?.total != null
           ? `Prix proposé : ${formatEuros(req.estimate.total)} · ouvre « Mes demandes » pour accepter ou refuser`
           : `Nouveau statut : ${statusLabel}`;
-        notify(`🖨️ ${req?.partName || 'Ta demande'}`, {
-          body,
-          tag: `req-${id}`, // Discord-like : remplace la précédente notif pour cette même demande
-        });
+        if (!(hasWebPush(user.uid) && ['quoted', 'completed'].includes(curr))) {
+          notify(`🖨️ ${req?.partName || 'Ta demande'}`, { body, tag: `req-${id}` });
+        }
         changes += 1;
       }
     }

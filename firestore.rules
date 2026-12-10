@@ -220,6 +220,24 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /pushSubscriptions/{uid}/devices/{deviceId} {
+      function ownsDevice() {
+        return signedIn() && request.auth.uid == uid;
+      }
+
+      function validDevice() {
+        let d = request.resource.data;
+        return deviceId.matches('^[a-f0-9]{64}$')
+          && d.keys().hasOnly(['endpoint', 'p256dh', 'auth'])
+          && d.endpoint is string && d.endpoint.size() <= 2048 && d.endpoint.matches('^https://.+$')
+          && d.p256dh is string && d.p256dh.matches('^[A-Za-z0-9_-]{87}=?$')
+          && d.auth is string && d.auth.matches('^[A-Za-z0-9_-]{22}={0,2}$');
+      }
+
+      allow read, delete: if ownsDevice() || isAdmin();
+      allow create, update: if ownsDevice() && validDevice();
+    }
+
     // Stock de filament : propriétaire uniquement.
     match /spools/{spoolId} {
       allow read, write: if isAdmin();

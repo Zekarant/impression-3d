@@ -18,15 +18,21 @@ function worker() {
   };
   const fetch = vi.fn();
   const claim = vi.fn();
+  const showNotification = vi.fn();
+  const skipWaiting = vi.fn();
+  const matchAll = vi.fn().mockResolvedValue([]);
+  const openWindow = vi.fn();
   runInNewContext(workerSource, {
     self: {
       location: { origin },
-      clients: { claim },
+      skipWaiting,
+      clients: { claim, matchAll, openWindow },
+      registration: { showNotification },
       addEventListener: (type, listener) => listeners.set(type, listener),
     },
     caches, fetch, URL, Response,
   });
-  return { listeners, add, caches, fetch, claim };
+  return { listeners, add, caches, fetch, claim, showNotification, skipWaiting, matchAll, openWindow };
 }
 
 describe('application installable', () => {
@@ -44,12 +50,13 @@ describe('application installable', () => {
   });
 
   it('met en cache la page hors connexion et conserve les caches des autres applications', async () => {
-    const { listeners, add, caches, claim } = worker();
+    const { listeners, add, caches, claim, skipWaiting } = worker();
     const waitUntil = vi.fn();
     listeners.get('install')({ waitUntil });
     await waitUntil.mock.calls[0][0];
     expect(caches.open).toHaveBeenCalledWith('impression-3d-offline-v1');
     expect(add).toHaveBeenCalledExactlyOnceWith('/pwa/offline.html');
+    expect(skipWaiting).toHaveBeenCalledOnce();
 
     listeners.get('activate')({ waitUntil });
     await waitUntil.mock.calls[1][0];
@@ -89,5 +96,33 @@ describe('application installable', () => {
     expect(respondWith).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
     expect(caches.match).not.toHaveBeenCalled();
+  });
+});
+
+describe('notifications push', () => {
+  it.each([['quote_sent', 'Nouveau devis'], ['ready', 'Ta pièce est prête']])('affiche %s depuis le service worker', async (event, title) => {
+    const { listeners, showNotification } = worker();
+    const waitUntil = vi.fn();
+    listeners.get('push')({ data: { json: () => ({ event, requestId: 'req_1', title: 'texte ignoré' }) }, waitUntil });
+    await waitUntil.mock.calls[0][0];
+    expect(showNotification).toHaveBeenCalledExactlyOnceWith(title, expect.objectContaining({ tag: `${event}-req_1` }));
+  });
+
+  it('ouvre uniquement Mes demandes au clic ou remet sa fenêtre au premier plan', async () => {
+    const { listeners, matchAll, openWindow } = worker();
+    const close = vi.fn();
+    const waitUntil = vi.fn();
+    const click = () => listeners.get('notificationclick')({ notification: { close, data: 'https://example.net' }, waitUntil });
+    const url = `${origin}/${VIEW_LINKS.mine}`;
+    click();
+    await waitUntil.mock.calls[0][0];
+    expect(openWindow).toHaveBeenCalledExactlyOnceWith(url);
+    const focus = vi.fn();
+    matchAll.mockResolvedValue([{ url, focus }]);
+    click();
+    await waitUntil.mock.calls[1][0];
+    expect(focus).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(openWindow).toHaveBeenCalledOnce();
   });
 });

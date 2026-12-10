@@ -13,6 +13,19 @@ export const isLow = (s) =>
 
 const round1 = (n) => Math.round(n * 10) / 10;
 
+export function combineSpoolStock(spools, incoming) {
+  const color = incoming.colorHex?.toLowerCase();
+  const current = color && spools.find(spool =>
+    spool.material === incoming.material && spool.colorHex?.toLowerCase() === color);
+  if (!current) return incoming;
+
+  return {
+    ...current,
+    totalGrams: round1((current.totalGrams ?? current.remainingGrams) + (incoming.totalGrams ?? incoming.remainingGrams)),
+    remainingGrams: round1(current.remainingGrams + incoming.remainingGrams),
+  };
+}
+
 // Projection publique sans noms de bobines, quantités, ni identifiants.
 // null signifie qu'aucune bobine n'a été renseignée.
 export function availableSpoolColors(spools) {

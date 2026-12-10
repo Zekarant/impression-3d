@@ -152,7 +152,7 @@ export default function AdminView({
           <AdminCard key={req.id} req={req} onDiscussion={onDiscussion}>
             <AdminActions
               primary={[
-                { label: 'MARQUER RÉCUPÉRÉ', icon: Check, color: 'green', onClick: () => onUpdate(req.id, { status: 'picked_up' }) },
+                { label: 'CLORE LA DEMANDE', icon: Check, color: 'green', onClick: () => onUpdate(req.id, { status: 'picked_up' }) },
                 ...(canPay(req) ? [{ label: req.paid ? 'PAYÉ ✓' : 'MARQUER PAYÉ', icon: Euro, color: req.paid ? 'blue' : 'green', onClick: () => togglePaid(req) }] : []),
               ]}
               secondary={[

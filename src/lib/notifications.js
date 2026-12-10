@@ -1,8 +1,6 @@
 // Notifications navigateur natives (API Web Notification).
 //
-// Pas de service worker → les notifs n'apparaissent que si l'onglet est
-// ouvert (au premier plan ou en arrière-plan). Une vraie notif push
-// "fermée" nécessiterait FCM + service worker, hors scope de cette V2.
+// Notifications des changements détectés quand le site est ouvert.
 
 export const isSupported = () =>
   typeof window !== 'undefined' && 'Notification' in window;

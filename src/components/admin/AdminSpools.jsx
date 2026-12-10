@@ -123,6 +123,7 @@ export default function AdminSpools({ spools = [], onAdd, onUpdate, onDelete }) 
       {/* Ajout d'une bobine */}
       <div className="card p-3">
         <div className="text-[10px] font-mono tracking-widest text-zinc-500 mb-2">AJOUTER UNE BOBINE</div>
+        <p className="mb-3 text-xs text-stone-600">Même matériau et même couleur&nbsp;: le poids s’ajoute au stock existant.</p>
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1">
             <span className="text-[10px] font-mono text-zinc-400">NOM</span>
@@ -177,7 +178,7 @@ export default function AdminSpools({ spools = [], onAdd, onUpdate, onDelete }) 
             <span className="text-[10px] font-mono text-zinc-400">POIDS (g)</span>
             <input
               type="number"
-              min="0"
+              min="1"
               step="100"
               value={draft.totalGrams}
               onChange={(e) => setDraft({ ...draft, totalGrams: Math.max(0, parseInt(e.target.value, 10) || 0) })}
@@ -185,7 +186,7 @@ export default function AdminSpools({ spools = [], onAdd, onUpdate, onDelete }) 
               style={{ width: '90px' }}
             />
           </label>
-          <button onClick={handleAdd} disabled={adding} className="btn btn-primary">
+          <button onClick={handleAdd} disabled={adding || draft.totalGrams <= 0} className="btn btn-primary">
             <Plus className="w-4 h-4" /> AJOUTER
           </button>
         </div>

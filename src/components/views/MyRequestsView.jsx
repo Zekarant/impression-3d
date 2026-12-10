@@ -49,7 +49,7 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
       />
 
       {pausedUntil && <div className="mb-4"><QueuePauseNotice pausedUntil={pausedUntil} /></div>}
-      {isAuthMode && <NotificationPrompt />}
+      {isAuthMode && <NotificationPrompt uid={user.uid} />}
 
       {!isAuthMode && (
         <div className="card p-5 mb-6">

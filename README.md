@@ -273,7 +273,9 @@ Comme la plupart des demandes sont un simple lien, le formulaire ne demande ni p
 
 Quand le propriétaire clique sur **ACCEPTER**, une fenêtre lui demande le **poids total (g)** et la **durée totale (h)** lus dans son slicer (préremplis si une estimation existe). Elle affiche le coût du filament, celui du temps machine, le total et l'ajustement éventuel (« Ajuster le total »). Le demandeur retrouve le même détail dans « Mes demandes » pour les nouveaux devis.
 
-**Importer un G-code** permet de remplir le poids et la durée depuis un fichier préparé pour toute la demande. Les valeurs restent modifiables. Le détail par filament et la purge s'affichent lorsque les données sont disponibles. La purge lue ou estimée depuis les blocs balisés est informative et ne s'ajoute pas au poids total. Le fichier du devis est lu sur l'appareil.
+**Importer un G-code ou un 3MF** permet de remplir le poids et la durée depuis un fichier préparé pour toute la demande. Les valeurs restent modifiables. Pour un 3MF exporté après découpage, l’application lit les mesures par plateau ou les retrouve dans le G-code intégré. Une mesure préremplit le total si elle est disponible pour tous les plateaux. Si le 3MF dépasse 256 Mo, importe le G-code directement.
+
+Pour le G-code, le détail par filament et la purge s'affichent lorsque les données sont disponibles. La purge lue ou estimée depuis les blocs balisés est informative et ne s'ajoute pas au poids total. Les fichiers importés dans le devis sont lus sur l’appareil.
 
 Workflow du devis :
 

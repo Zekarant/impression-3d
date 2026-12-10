@@ -63,7 +63,7 @@ const lengthToGrams = (mm, diameter, density) => {
 };
 
 // Extrait les stats depuis le texte des commentaires. Exporté pour les tests.
-export function parseGcodeText(text, { defaultDensity = PLA_DENSITY } = {}) {
+export function parseGcodeText(text, { defaultDensity = PLA_DENSITY, estimateWeightFromLength = true } = {}) {
   const line = (re) => text.match(re)?.[1]?.trim() ?? null;
 
   // ---- Durée ----
@@ -92,7 +92,7 @@ export function parseGcodeText(text, { defaultDensity = PLA_DENSITY } = {}) {
   const purge = reportedWeight(line(/^;[ \t]*(?:total )?(?:(?:purged|flushed) filament|filament (?:purged|flushed)|(?:purge|flush)(?: filament| weight)?) \[g\][ \t]*[=:][ \t]*([^\r\n]+)/im));
 
   // Pas de poids ? On le déduit de la longueur de filament.
-  if (!grams) {
+  if (!grams && estimateWeightFromLength) {
     const densities = reportedWeight(line(/^;[ \t]*filament_density[ \t]*[=:][ \t]*([^\r\n]+)/im));
     const diameters = reportedWeight(line(/^;[ \t]*filament_diameter[ \t]*[=:][ \t]*([^\r\n]+)/im));
     const weightFromLength = (length, index) => lengthToGrams(

@@ -3,6 +3,7 @@ import { ThumbsUp, Link2, ExternalLink, Upload } from 'lucide-react';
 import Modal from '../ui/Modal';
 import { buildQuote } from '../../lib/pricing';
 import { parseGcode } from '../../lib/gcode-parser';
+import { MAX_SLICED_3MF_BYTES, parseSliced3mf } from '../../lib/sliced-3mf';
 import { materialDensity } from '../../constants/materials';
 import QuoteDetails from '../request/QuoteDetails';
 
@@ -28,24 +29,31 @@ export default function QuoteModal({ request, pricing, onConfirm, onSkip, onClos
 
   const quote = buildQuote({ grams, hours, total: custom, material: request.material, imported }, pricing, prev);
 
-  const importGcode = async (event) => {
+  const importPrintFile = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
     setImportError('');
-    if (!/\.(gcode|gco|g)$/i.test(file.name)) {
-      setImportError('Choisis un fichier G-code exporté par ton slicer.');
+    const is3mf = /\.3mf$/i.test(file.name);
+    if (!is3mf && !/\.(gcode|gco|g)$/i.test(file.name)) {
+      setImportError('Choisis un fichier G-code ou un 3MF slicé.');
+      return;
+    }
+    if (is3mf && file.size > MAX_SLICED_3MF_BYTES) {
+      setImportError('Ce 3MF dépasse 256 Mo. Importe directement le G-code ou saisis les valeurs.');
       return;
     }
 
     setImporting(true);
     try {
-      const stats = await parseGcode(file, {
-        defaultDensity: materialDensity(request.material) || undefined,
-        scanPurge: true,
-      });
+      const defaultDensity = materialDensity(request.material) || undefined;
+      const stats = is3mf
+        ? await parseSliced3mf(file)
+        : await parseGcode(file, { defaultDensity, scanPurge: true });
       if (!stats?.grams && !stats?.hours) {
-        setImportError('Aucun poids ni durée trouvé dans ce G-code. Tu peux toujours saisir les valeurs.');
+        setImportError(is3mf
+          ? 'Aucun poids ni durée exploitable dans ce 3MF. Utilise un 3MF exporté après le découpage ou saisis les valeurs.'
+          : 'Aucun poids ni durée trouvé dans ce G-code. Tu peux toujours saisir les valeurs.');
         return;
       }
       if (stats.grams > 0) setGrams(toInput(Math.round(stats.grams * 100) / 100));
@@ -75,17 +83,18 @@ export default function QuoteModal({ request, pricing, onConfirm, onSkip, onClos
       )}
 
       <div className="mb-4 space-y-2">
-        <p className="text-sm text-zinc-600">Importe le G-code préparé pour <strong>toutes les pièces de la demande</strong> ou saisis le poids et la durée.</p>
+        <p className="text-sm text-zinc-600">Importe un G-code ou un 3MF slicé pour <strong>toutes les pièces de la demande</strong>, ou saisis le poids et la durée.</p>
         <label className="btn btn-secondary cursor-pointer has-[:focus-visible]:outline-2">
           <Upload className="w-4 h-4" aria-hidden="true" />
-          {importing ? 'Lecture du fichier…' : 'Importer un G-code'}
-          <input type="file" accept=".gcode,.gco,.g" aria-label="Importer un G-code"
-            className="sr-only" onChange={importGcode} disabled={importing} />
+          {importing ? 'Lecture du fichier…' : 'Importer un G-code ou un 3MF'}
+          <input type="file" accept=".gcode,.gco,.g,.3mf" aria-label="Importer un G-code ou un 3MF"
+            className="sr-only" onChange={importPrintFile} disabled={importing} />
         </label>
         {importError && <p role="alert" className="text-sm text-rose-700">{importError}</p>}
         {imported && (
           <p role="status" className="text-sm text-zinc-600 break-words">
-            {imported.fileName} · {imported.grams && imported.hours ? 'Poids et durée importés' : 'Import partiel. Vérifie le poids et la durée.'}
+            {imported.fileName} · {imported.plateCount > 1 && `${imported.plateCount} plateaux · `}
+            {imported.grams && imported.hours ? 'Poids et durée importés' : 'Import partiel. Vérifie le poids et la durée.'}
           </p>
         )}
       </div>
@@ -105,8 +114,8 @@ export default function QuoteModal({ request, pricing, onConfirm, onSkip, onClos
         </label>
       </div>
 
-      <QuoteDetails quote={quote} gcode={imported ?? quote?.gcode} title="Total du devis" live>
-        {imported?.grams > 0 && Math.round(imported.grams * 100) / 100 !== (quote?.grams ?? 0) && (
+      <QuoteDetails quote={quote} gcode={imported?.format === 'gcode' ? imported : quote?.gcode} title="Total du devis" live>
+        {imported?.format === 'gcode' && imported.grams > 0 && Math.round(imported.grams * 100) / 100 !== (quote?.grams ?? 0) && (
           <p className="text-sm text-stone-600 mt-2">Le devis utilise le poids modifié. Le détail ci-dessus correspond au fichier importé.</p>
         )}
         {quote && quote.total === 0 && (

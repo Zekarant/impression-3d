@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { storage } from '../lib/storage';
 import { auth, isFirebaseEnabled } from '../firebase/config';
-import { uploadRequestFile, deleteRequestFile, migrateInlineFile } from '../lib/uploads';
-import { computeSchedule } from '../lib/schedule';
+import { uploadRequestFile, deleteRequestFile, migrateInlineFile, copyRequestFile } from '../lib/uploads';
+import { computeSchedule, publicQueueFields } from '../lib/schedule';
+import { availableSpoolColors } from '../lib/spools';
 import { uid } from '../lib/utils';
 import { notifyWebhook, notifyNewRequest, notifyRequestEvent } from '../lib/webhook';
 
-const EMPTY = { requests: [], spools: [], adminPin: null, webhookUrl: '', lastAdminSeen: 0, pricing: null };
+const EMPTY = { requests: [], publicQueue: [], spools: [], adminPin: null, webhookUrl: '', lastAdminSeen: 0, pricing: null };
 
 // `admin` : true si l'utilisateur connecté est le propriétaire (email autorisé).
 // Il conditionne les abonnements aux données réservées (bobines, config privée)
 // que les règles Firestore refuseraient aux autres.
-export function useRequests({ admin = false } = {}) {
+export function useRequests({ admin = false, ownerUid } = {}) {
   const [data, setData] = useState(EMPTY);
   const [loading, setLoading] = useState(true);
 
@@ -19,12 +20,12 @@ export function useRequests({ admin = false } = {}) {
   // (onSnapshot / listeners locaux) renvoie l'état, y compris pour nos propres
   // écritures (compensation de latence de Firestore).
   useEffect(() => {
-    const unsub = storage.subscribe({ admin }, (next) => {
+    const unsub = storage.subscribe({ admin, ownerUid }, (next) => {
       setData(next);
       setLoading(false);
     });
     return unsub;
-  }, [admin]);
+  }, [admin, ownerUid]);
 
   // Migration unique : déplace vers la collection Firestore `files` (découpée en
   // chunks) les anciens fichiers encore stockés en base64 dans les demandes.
@@ -38,7 +39,7 @@ export function useRequests({ admin = false } = {}) {
     (async () => {
       try {
         for (const r of legacy) {
-          const file = await migrateInlineFile(r.file);
+          const file = await migrateInlineFile(r.file, r.ownerUid);
           await storage.updateRequest(r.id, { file });
         }
       } catch (e) {
@@ -52,10 +53,9 @@ export function useRequests({ admin = false } = {}) {
     const id = uid();
     // Si un vrai fichier est joint, on l'envoie (découpé) vers la collection
     // Firestore `files` et on ne conserve qu'un descripteur léger dans la demande.
-    let file = req.file || null;
-    if (file instanceof File) {
-      file = await uploadRequestFile(file);
-    }
+    const file = req.file instanceof File
+      ? await uploadRequestFile(req.file, req.ownerUid)
+      : await copyRequestFile(req.file ?? null, req.ownerUid);
     const now = Date.now();
     // `order` fixe la position dans la file (tri côté Firestore).
     const newReq = { ...req, file, id, createdAt: now, order: now, status: 'pending', ownerNotes: '' };
@@ -117,6 +117,10 @@ export function useRequests({ admin = false } = {}) {
   // ----- Gestion des bobines (stock filament) -----
 
   const spools = useMemo(() => data.spools || [], [data.spools]);
+  const stockColors = useMemo(
+    () => isFirebaseEnabled ? (data.stockColors ?? null) : availableSpoolColors(spools),
+    [data.stockColors, spools],
+  );
 
   const addSpool = useCallback((spool) => {
     const newSpool = {
@@ -133,27 +137,32 @@ export function useRequests({ admin = false } = {}) {
   const updateSpool = useCallback((id, patch) => storage.updateSpool(id, patch), []);
   const deleteSpool = useCallback((id) => storage.deleteSpool(id), []);
 
+  const publicQueue = useMemo(() => isFirebaseEnabled
+    ? data.publicQueue
+    : data.requests.map(req => ({ id: req.id, ...publicQueueFields(req) })),
+  [data.publicQueue, data.requests]);
+
   // Position dans la file : ne compte que les demandes validées (accepted + printing).
   // Les "pending" attendent une décision admin et n'ont pas de slot.
   const queuePositions = useMemo(() => {
     const positions = {};
     let pos = 0;
-    data.requests.forEach(r => {
+    publicQueue.forEach(r => {
       if (r.status === 'accepted' || r.status === 'printing') {
         pos += 1;
         positions[r.id] = pos;
       }
     });
     return positions;
-  }, [data.requests]);
+  }, [publicQueue]);
 
   const stats = useMemo(() => ({
-    total:     data.requests.length,
-    pending:   data.requests.filter(r => r.status === 'pending').length,
-    active:    data.requests.filter(r => r.status === 'accepted' || r.status === 'printing').length,
-    printing:  data.requests.filter(r => r.status === 'printing').length,
-    completed: data.requests.filter(r => r.status === 'completed' || r.status === 'picked_up').length,
-  }), [data.requests]);
+    total:     publicQueue.length,
+    pending:   publicQueue.filter(r => r.status === 'pending').length,
+    active:    publicQueue.filter(r => r.status === 'accepted' || r.status === 'printing').length,
+    printing:  publicQueue.filter(r => r.status === 'printing').length,
+    completed: publicQueue.filter(r => r.status === 'completed' || r.status === 'picked_up').length,
+  }), [publicQueue]);
 
   const unseenCount = useMemo(
     () => data.requests.filter(r => r.createdAt > (data.lastAdminSeen || 0)).length,
@@ -167,14 +176,16 @@ export function useRequests({ admin = false } = {}) {
     const t = setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(t);
   }, []);
-  const schedule = useMemo(() => computeSchedule(data.requests, now), [data.requests, now]);
+  const schedule = useMemo(() => computeSchedule(publicQueue, now), [publicQueue, now]);
 
   return {
     data,
+    publicQueue,
     loading,
     queuePositions,
     schedule,
     spools,
+    stockColors,
     stats,
     unseenCount,
     addRequest,

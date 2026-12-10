@@ -8,21 +8,21 @@
 //
 // SOLUTION (gratuite) : chaque fichier vit dans sa PROPRE collection Firestore,
 // découpé en morceaux (« chunks ») de < 1 Mio chacun :
-//   files/{fileId}              → métadonnées { name, size, mime, chunkCount }
-//   files/{fileId}/chunks/{i}   → un morceau de la data URL base64
-// Le document `queue/main` ne stocke alors qu'un descripteur léger
-// { name, size, fileId } : il reste minuscule, donc plus jamais de dépassement.
+//   privateFiles/{fileId}            → métadonnées et auteur
+//   privateFiles/{fileId}/chunks/{i} → un morceau de la data URL base64
+// Les anciens descripteurs sans `private` pointent toujours sur `files`.
 //
 // En mode local (sans Firebase), on garde le base64 inline dans localStorage.
 
 import {
-  doc, setDoc, deleteDoc, getDocs, collection, query, orderBy,
+  doc, setDoc, deleteDoc, getDoc, getDocs, collection, query, orderBy,
 } from 'firebase/firestore';
 import { db, isFirebaseEnabled } from '../firebase/config';
 import { uid } from './utils';
 
 // Taille d'un morceau, en caractères base64 (1 char ≈ 1 octet). Marge sous 1 Mio.
 const CHUNK_SIZE = 900_000;
+const fileCollection = (descriptor) => descriptor.private === true ? 'privateFiles' : 'files';
 
 // Lit un File en data URL base64.
 const readAsDataURL = (file) =>
@@ -33,23 +33,22 @@ const readAsDataURL = (file) =>
     reader.readAsDataURL(file);
   });
 
-// Écrit les chunks PUIS le doc de métadonnées (en dernier : tant que les méta
-// n'existent pas, un fichier partiellement écrit est simplement ignoré).
+// Les métadonnées privées établissent l'auteur avant l'écriture des chunks.
 const storeChunks = async (fileId, meta, dataUrl) => {
   const chunks = [];
   for (let i = 0; i < dataUrl.length; i += CHUNK_SIZE) {
     chunks.push(dataUrl.slice(i, i + CHUNK_SIZE));
   }
+  await setDoc(doc(db, 'privateFiles', fileId), { ...meta, chunkCount: chunks.length });
   await Promise.all(
-    chunks.map((data, i) => setDoc(doc(db, 'files', fileId, 'chunks', String(i)), { i, data })),
+    chunks.map((data, i) => setDoc(doc(db, 'privateFiles', fileId, 'chunks', String(i)), { i, data })),
   );
-  await setDoc(doc(db, 'files', fileId), { ...meta, chunkCount: chunks.length });
 };
 
 // Envoie un fichier et renvoie un descripteur léger à stocker dans la file :
 //   - mode cloud  : { name, size, fileId }   (fichier découpé dans `files`)
 //   - mode local  : { name, size, data }     (base64 dans localStorage)
-export async function uploadRequestFile(file) {
+export async function uploadRequestFile(file, ownerUid) {
   if (!file) return null;
   const dataUrl = await readAsDataURL(file);
 
@@ -58,8 +57,8 @@ export async function uploadRequestFile(file) {
   }
 
   const fileId = uid();
-  await storeChunks(fileId, { name: file.name, size: file.size, mime: file.type || '' }, dataUrl);
-  return { name: file.name, size: file.size, fileId };
+  await storeChunks(fileId, { name: file.name, size: file.size, mime: file.type || '', ownerUid }, dataUrl);
+  return { name: file.name, size: file.size, fileId, private: true };
 }
 
 // Recompose et renvoie la data URL d'un fichier à partir de son descripteur.
@@ -71,25 +70,45 @@ export async function loadRequestFile(descriptor) {
   if (descriptor.url) return descriptor.url;    // ancien lien Storage éventuel
   if (!descriptor.fileId || !isFirebaseEnabled || !db) return null;
 
-  const snap = await getDocs(
-    query(collection(db, 'files', descriptor.fileId, 'chunks'), orderBy('i')),
-  );
-  if (snap.empty) return null;
+  const path = fileCollection(descriptor);
+  const meta = await getDoc(doc(db, path, descriptor.fileId));
+  if (!meta.exists()) return null;
+  const snap = await getDocs(query(collection(db, path, descriptor.fileId, 'chunks'), orderBy('i')));
+  if (snap.empty || snap.docs.length !== meta.data().chunkCount) return null;
   return snap.docs.map((d) => d.data().data).join('');
 }
 
 // Migre un ancien fichier base64 inline (descripteur { name, size, data }) vers
 // la collection `files` découpée, et renvoie le nouveau descripteur léger. Sert
 // à « dégonfler » le document `queue/main` des fichiers historiques.
-export async function migrateInlineFile(descriptor) {
+export async function migrateInlineFile(descriptor, ownerUid) {
   if (!isFirebaseEnabled || !db || !descriptor?.data) return descriptor;
   const fileId = uid();
   await storeChunks(
     fileId,
-    { name: descriptor.name || 'fichier', size: descriptor.size || 0, mime: '' },
+    { name: descriptor.name || 'fichier', size: descriptor.size || 0, mime: '', ownerUid: ownerUid ?? null },
     descriptor.data,
   );
-  return { name: descriptor.name, size: descriptor.size, fileId };
+  return { name: descriptor.name || 'fichier', size: descriptor.size ?? 0, fileId, private: true };
+}
+
+// Chaque demande a ses propres chunks : supprimer l'original ne doit pas
+// supprimer la pièce jointe d'une nouvelle impression.
+export async function copyRequestFile(descriptor, ownerUid) {
+  if (!descriptor) return null;
+  const { name = 'fichier', size = 0, url } = descriptor;
+  if (url && !descriptor.data) return { name, size, url };
+  const data = await loadRequestFile(descriptor);
+  if (!data) {
+    const error = new Error('Fichier de la demande d’origine introuvable');
+    error.code = 'repeat-file-missing';
+    throw error;
+  }
+  return migrateInlineFile({
+    name,
+    size,
+    data,
+  }, ownerUid);
 }
 
 // Supprime le fichier (chunks + métadonnées) associé à une demande.
@@ -97,9 +116,10 @@ export async function migrateInlineFile(descriptor) {
 export async function deleteRequestFile(descriptor) {
   if (!isFirebaseEnabled || !db || !descriptor?.fileId) return;
   try {
-    const snap = await getDocs(collection(db, 'files', descriptor.fileId, 'chunks'));
+    const path = fileCollection(descriptor);
+    const snap = await getDocs(collection(db, path, descriptor.fileId, 'chunks'));
     await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
-    await deleteDoc(doc(db, 'files', descriptor.fileId));
+    await deleteDoc(doc(db, path, descriptor.fileId));
   } catch (e) {
     console.warn('deleteRequestFile failed (ignoré):', e);
   }

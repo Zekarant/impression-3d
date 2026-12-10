@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { ThumbsUp, Euro, Link2, ExternalLink } from 'lucide-react';
+import { ThumbsUp, Link2, ExternalLink } from 'lucide-react';
 import Modal from '../ui/Modal';
-import { buildQuote, DEFAULT_PRICING } from '../../lib/pricing';
-import { formatEuros } from '../../lib/utils';
+import { buildQuote } from '../../lib/pricing';
+import QuoteDetails from '../request/QuoteDetails';
 
-const toInput = (n) => (typeof n === 'number' && n > 0 ? String(Math.round(n * 10) / 10) : '');
+const toInput = (n) => (typeof n === 'number' && n > 0 ? String(n) : '');
 
 // Ouverte quand le propriétaire valide une demande en attente : il lit poids et
 // durée dans son slicer, et le prix s'affiche chez le demandeur dès la validation.
@@ -15,16 +15,18 @@ export default function QuoteModal({ request, pricing, onConfirm, onSkip, onClos
   const prev = request.estimate || null;
   const [grams, setGrams] = useState(toInput(prev?.grams));
   const [hours, setHours] = useState(toInput(prev?.hours));
-  const [custom, setCustom] = useState('');
+  const [custom, setCustom] = useState(() => (
+    prev?.source === 'quote' && (prev.adjusted || !(prev.grams > 0 || prev.hours > 0))
+      ? String(prev.total)
+      : ''
+  ));
 
-  const effective = pricing || DEFAULT_PRICING;
-  const computed = buildQuote({ grams, hours }, effective, prev);
-  const quote = buildQuote({ grams, hours, total: custom }, effective, prev);
+  const quote = buildQuote({ grams, hours, total: custom, material: request.material }, pricing, prev);
 
   return (
     <Modal onClose={onClose} size="lg">
-      <div className="flex items-center gap-2 text-[11px] font-mono tracking-[0.2em] text-zinc-500 mb-2">
-        <ThumbsUp className="w-3.5 h-3.5" /> VALIDER LA DEMANDE
+      <div className="atelier-kicker mb-2">
+        <ThumbsUp className="w-3.5 h-3.5" /> {prev?.source === 'quote' ? 'Modifier le devis' : 'Préparer le devis'}
       </div>
       <h3 className="text-2xl font-bold text-zinc-900 mb-1">{request.partName}</h3>
       <p className="text-sm text-zinc-500 mb-3">
@@ -34,7 +36,7 @@ export default function QuoteModal({ request, pricing, onConfirm, onSkip, onClos
 
       {request.link && (
         <a href={request.link} target="_blank" rel="noopener noreferrer"
-           className="text-sm inline-flex items-center gap-1 mb-3 text-violet-700 hover:underline break-all">
+           className="atelier-link text-sm mb-3 break-all">
           <Link2 className="w-3.5 h-3.5 shrink-0" /> {request.link} <ExternalLink className="w-3 h-3 shrink-0" />
         </a>
       )}
@@ -47,48 +49,36 @@ export default function QuoteModal({ request, pricing, onConfirm, onSkip, onClos
       <div className="grid grid-cols-2 gap-3">
         <label className="flex flex-col gap-1">
           <span className="text-[10px] font-mono tracking-wider text-zinc-500">POIDS TOTAL (g)</span>
-          <input type="number" min="0" step="1" inputMode="decimal" autoFocus
+          <input type="number" min="0" step="any" inputMode="decimal" autoFocus
                  className="field font-mono" placeholder="Ex : 45"
                  value={grams} onChange={(e) => setGrams(e.target.value)} />
         </label>
         <label className="flex flex-col gap-1">
           <span className="text-[10px] font-mono tracking-wider text-zinc-500">DURÉE TOTALE (h)</span>
-          <input type="number" min="0" step="0.1" inputMode="decimal"
+          <input type="number" min="0" step="any" inputMode="decimal"
                  className="field font-mono" placeholder="Ex : 2.5"
                  value={hours} onChange={(e) => setHours(e.target.value)} />
         </label>
       </div>
 
-      <div className="mt-4 rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50 to-indigo-50 p-4">
-        <div className="flex items-center gap-1.5 text-[10px] font-mono tracking-widest text-violet-700 font-semibold mb-1">
-          <Euro className="w-3 h-3" /> PRIX ANNONCÉ AU DEMANDEUR
-        </div>
-        <div className="text-3xl font-bold text-zinc-900 font-mono">
-          {quote ? formatEuros(quote.total) : '—'}
-        </div>
-        {computed && (
-          <div className="text-[11px] text-zinc-500 mt-1">
-            Calculé : {formatEuros(computed.total)}
-            {quote?.adjusted && <span className="text-amber-700"> · prix ajusté à la main</span>}
-          </div>
-        )}
+      <QuoteDetails quote={quote} title="Total du devis" live>
         {quote && quote.total === 0 && (
-          <div className="text-[11px] text-emerald-700 mt-1">Gratuit : la demande sera validée directement, sans attendre de réponse.</div>
+          <p className="text-xs text-stone-600 mt-2">La demande gratuite entre directement en file.</p>
         )}
-        <label className="flex items-center gap-2 mt-3">
-          <span className="text-xs text-zinc-600 shrink-0">Ajuster le prix (€)</span>
-          <input type="number" min="0" step="0.5" inputMode="decimal"
+        <label className="flex flex-wrap items-center gap-2 mt-3">
+          <span className="text-sm text-stone-600">Ajuster le total (€)</span>
+          <input type="number" min="0" step="0.01" inputMode="decimal"
                  className="field font-mono text-sm" style={{ maxWidth: '110px' }}
-                 placeholder={computed ? String(computed.total) : 'forfait'}
+                 placeholder="Facultatif"
                  value={custom} onChange={(e) => setCustom(e.target.value)} />
         </label>
-      </div>
+      </QuoteDetails>
 
       <div className="flex flex-wrap gap-2 mt-6 justify-end">
-        <button onClick={onClose} className="btn btn-secondary">ANNULER</button>
-        <button onClick={onSkip} className="btn btn-secondary">VALIDER SANS PRIX (EN FILE)</button>
+        <button onClick={onClose} className="btn btn-secondary">Annuler</button>
+        <button onClick={onSkip} className="btn btn-secondary">Valider sans prix</button>
         <button onClick={() => onConfirm(quote)} disabled={!quote} className="btn btn-primary">
-          <ThumbsUp className="w-4 h-4" /> {quote && quote.total === 0 ? 'VALIDER (GRATUIT)' : 'ENVOYER CE PRIX'}
+          <ThumbsUp className="w-4 h-4" /> {quote && quote.total === 0 ? 'Valider gratuitement' : 'Envoyer le devis'}
         </button>
       </div>
     </Modal>

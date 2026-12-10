@@ -2,13 +2,21 @@
 // Lancer avec : npm run test:rules   (Java requis, voir README)
 
 import { readFileSync } from 'node:fs';
-import { describe, it, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, beforeAll, afterAll, beforeEach, expect, vi } from 'vitest';
 import {
   initializeTestEnvironment, assertSucceeds, assertFails,
 } from '@firebase/rules-unit-testing';
 import {
-  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, setLogLevel,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, setLogLevel, where, query, writeBatch,
 } from 'firebase/firestore';
+import { storage } from '../../src/lib/storage';
+import { publicQueueFields } from '../../src/lib/schedule';
+
+const stockContext = vi.hoisted(() => ({ db: null }));
+vi.mock('../../src/firebase/config', () => ({
+  get db() { return stockContext.db; },
+  isFirebaseEnabled: true,
+}));
 
 const ADMIN_EMAIL = 'colin42660@gmail.com'; // doit correspondre à isAdmin() dans firestore.rules
 
@@ -52,55 +60,78 @@ const newRequest = (over = {}) => ({
 const seedRequest = (over = {}) =>
   seed((db) => setDoc(doc(db, 'requests', over.id || 'r1'), newRequest(over)));
 
+function writeRequest(db, request, id = request.id) {
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'requests', id), request);
+  batch.set(doc(db, 'publicQueue', id), publicQueueFields(request));
+  return batch.commit();
+}
+
+async function changeRequest(db, id, patch) {
+  const current = (await getDoc(doc(admin(), 'requests', id))).data();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'requests', id), patch);
+  batch.set(doc(db, 'publicQueue', id), publicQueueFields({ ...current, ...patch }));
+  return batch.commit();
+}
+
 describe('requests', () => {
-  it('lecture publique (même sans connexion)', async () => {
+  it('lecture réservée à l’auteur et au propriétaire, liste filtrée par compte', async () => {
     await seedRequest();
-    await assertSucceeds(getDoc(doc(anon(), 'requests', 'r1')));
-    await assertSucceeds(getDocs(collection(anon(), 'requests')));
+    await seedRequest({ id: 'r2', ownerUid: 'uid_bob' });
+    await assertFails(getDoc(doc(anon(), 'requests', 'r1')));
+    await assertFails(getDoc(doc(bob(), 'requests', 'r1')));
+    await assertFails(getDocs(collection(anon(), 'requests')));
+    await assertFails(getDocs(collection(ada(), 'requests')));
+    await assertSucceeds(getDoc(doc(ada(), 'requests', 'r1')));
+    await assertSucceeds(getDoc(doc(admin(), 'requests', 'r1')));
+    const mine = await assertSucceeds(getDocs(query(collection(ada(), 'requests'), where('ownerUid', '==', 'uid_ada'))));
+    expect(mine.docs.map(d => d.id)).toEqual(['r1']);
+    await assertFails(getDocs(query(collection(ada(), 'requests'), where('ownerUid', '==', 'uid_bob'))));
   });
 
   it('un utilisateur connecté peut créer sa propre demande', async () => {
-    await assertSucceeds(setDoc(doc(ada(), 'requests', 'r1'), newRequest()));
+    await assertSucceeds(writeRequest(ada(), newRequest()));
   });
 
   it('… avec ownerEmail nul', async () => {
-    await assertSucceeds(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ ownerEmail: null })));
+    await assertSucceeds(writeRequest(ada(), newRequest({ ownerEmail: null })));
   });
 
   it('un visiteur non connecté ne peut pas créer', async () => {
-    await assertFails(setDoc(doc(anon(), 'requests', 'r1'), newRequest()));
+    await assertFails(writeRequest(anon(), newRequest()));
   });
 
   it('on ne peut pas créer une demande au nom de quelqu\'un d\'autre', async () => {
-    await assertFails(setDoc(doc(bob(), 'requests', 'r1'), newRequest({ ownerUid: 'uid_ada' })));
+    await assertFails(writeRequest(bob(), newRequest({ ownerUid: 'uid_ada' })));
   });
 
   it('on ne peut pas usurper l\'email de quelqu\'un d\'autre', async () => {
-    await assertFails(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ ownerEmail: 'bob@example.com' })));
+    await assertFails(writeRequest(ada(), newRequest({ ownerEmail: 'bob@example.com' })));
   });
 
   it('une création doit être « pending » et sans note du propriétaire', async () => {
-    await assertFails(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ status: 'accepted' })));
-    await assertFails(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ status: 'completed' })));
-    await assertFails(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ ownerNotes: 'validé' })));
+    await assertFails(writeRequest(ada(), newRequest({ status: 'accepted' })));
+    await assertFails(writeRequest(ada(), newRequest({ status: 'completed' })));
+    await assertFails(writeRequest(ada(), newRequest({ ownerNotes: 'validé' })));
   });
 
   it('refuse les champs inattendus (pas de champs libres ni d\'élévation)', async () => {
-    await assertFails(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ isAdmin: true })));
-    await assertFails(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ printStartedAt: 1 })));
-    await assertFails(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ filamentUsed: [] })));
+    await assertFails(writeRequest(ada(), newRequest({ isAdmin: true })));
+    await assertFails(writeRequest(ada(), newRequest({ printStartedAt: 1 })));
+    await assertFails(writeRequest(ada(), newRequest({ filamentUsed: [] })));
   });
 
   it('l\'id du document doit correspondre au champ id', async () => {
-    await assertFails(setDoc(doc(ada(), 'requests', 'r2'), newRequest({ id: 'r1' })));
+    await assertFails(writeRequest(ada(), newRequest({ id: 'r1' }), 'r2'));
   });
 
   it('borne la taille des champs et la quantité', async () => {
-    await assertFails(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ description: 'x'.repeat(5001) })));
-    await assertFails(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ partName: 'x'.repeat(201) })));
-    await assertFails(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ quantity: 0 })));
-    await assertFails(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ quantity: 1001 })));
-    await assertFails(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ quantity: '2' })));
+    await assertFails(writeRequest(ada(), newRequest({ description: 'x'.repeat(5001) })));
+    await assertFails(writeRequest(ada(), newRequest({ partName: 'x'.repeat(201) })));
+    await assertFails(writeRequest(ada(), newRequest({ quantity: 0 })));
+    await assertFails(writeRequest(ada(), newRequest({ quantity: 1001 })));
+    await assertFails(writeRequest(ada(), newRequest({ quantity: '2' })));
   });
 
   it('personne d\'autre que le propriétaire ne modifie ni ne supprime', async () => {
@@ -114,11 +145,11 @@ describe('requests', () => {
   it('l\'auteur ne peut pas valider sa propre demande', async () => {
     await seedRequest();
     await assertFails(updateDoc(doc(ada(), 'requests', 'r1'), { status: 'printing' }));
-    await assertFails(setDoc(doc(ada(), 'requests', 'r1'), newRequest({ status: 'completed' })));
+    await assertFails(writeRequest(ada(), newRequest({ status: 'completed' })));
   });
 
   describe('annulation par l\'auteur', () => {
-    const cancel = (db, id = 'r1') => updateDoc(doc(db, 'requests', id), { status: 'cancelled' });
+    const cancel = (db, id = 'r1') => changeRequest(db, id, { status: 'cancelled' });
 
     it('l\'auteur annule sa demande en attente', async () => {
       await seedRequest();
@@ -180,12 +211,12 @@ describe('requests', () => {
 
     it('l\'auteur accepte le prix : quoted → accepted', async () => {
       await seedRequest({ status: 'quoted', estimate: quote });
-      await assertSucceeds(updateDoc(ref(ada()), { status: 'accepted' }));
+      await assertSucceeds(changeRequest(ada(), 'r1', { status: 'accepted' }));
     });
 
     it('l\'auteur refuse le prix : quoted → cancelled', async () => {
       await seedRequest({ status: 'quoted', estimate: quote });
-      await assertSucceeds(updateDoc(ref(ada()), { status: 'cancelled' }));
+      await assertSucceeds(changeRequest(ada(), 'r1', { status: 'cancelled' }));
     });
 
     it('l\'acceptation ne passe que depuis « quoted »', async () => {
@@ -231,7 +262,96 @@ describe('requests', () => {
   });
 });
 
+describe('publicQueue', () => {
+  it('publie uniquement le statut et les paramètres du délai public', async () => {
+    stockContext.db = ada();
+    const request = newRequest({ order: 20, estimate: { hours: 2, total: 15 } });
+    await assertFails(setDoc(doc(ada(), 'requests', request.id), request));
+    await storage.addRequest(request);
+    const entry = doc(anon(), 'publicQueue', request.id);
+    expect((await assertSucceeds(getDoc(entry))).data()).toEqual({
+      status: 'pending', order: 20, durationHours: null, printStartedAt: null,
+    });
+    await assertSucceeds(getDocs(collection(anon(), 'publicQueue')));
+    await assertFails(updateDoc(doc(ada(), 'publicQueue', request.id), { status: 'printing' }));
+    await assertFails(updateDoc(doc(bob(), 'publicQueue', request.id), { order: 20 }));
+    await assertFails(updateDoc(doc(ada(), 'publicQueue', request.id), { ownerEmail: 'ada@example.com' }));
+    await assertFails(updateDoc(doc(admin(), 'publicQueue', request.id), { file: { name: 'modèle.stl' } }));
+
+    stockContext.db = admin();
+    await storage.updateRequest(request.id, { status: 'quoted' });
+    stockContext.db = ada();
+    await storage.updateRequest(request.id, { status: 'accepted' });
+    expect((await getDoc(entry)).data()).toEqual({
+      status: 'accepted', order: 20, durationHours: 2, printStartedAt: null,
+    });
+    await assertFails(updateDoc(doc(ada(), 'requests', request.id), { status: 'cancelled' }));
+    await storage.updateRequest(request.id, { status: 'cancelled' });
+    expect((await getDoc(entry)).data().status).toBe('cancelled');
+
+    stockContext.db = admin();
+    await storage.deleteRequest(request.id);
+    expect((await getDoc(entry)).exists()).toBe(false);
+  });
+
+  it('reprend les anciennes demandes et attribue les fichiers historiques non ambigus à leur auteur', async () => {
+    await seedRequest({ status: 'printing', order: 1, estimate: { hours: 2 }, printStartedAt: 123,
+      file: { fileId: 'legacy', size: 2, name: 'a.stl' } });
+    await seed(async (db) => {
+      await setDoc(doc(db, 'files', 'legacy'), { name: 'a.stl', chunkCount: 1 });
+      await setDoc(doc(db, 'files', 'legacy', 'chunks', '0'), { i: 0, data: 'abc' });
+      await setDoc(doc(db, 'files', 'shared'), { name: 'b.stl', chunkCount: 1 });
+    });
+    await seedRequest({ id: 'legacy-a', file: { fileId: 'shared' } });
+    await seedRequest({ id: 'legacy-b', ownerUid: 'uid_bob', file: { fileId: 'shared' } });
+    stockContext.db = admin();
+    const unsubscribe = storage.subscribe({ admin: true }, () => {});
+    try {
+      await vi.waitFor(async () => {
+        expect((await getDoc(doc(admin(), 'config', 'publicQueueMigration'))).exists()).toBe(true);
+        expect((await getDoc(doc(admin(), 'config', 'stock'))).exists()).toBe(true);
+      }, { timeout: 8000, interval: 150 });
+      expect((await getDoc(doc(anon(), 'publicQueue', 'r1'))).data()).toEqual({
+        status: 'printing', order: 1, durationHours: 2, printStartedAt: 123,
+      });
+      await assertSucceeds(getDoc(doc(ada(), 'files', 'legacy', 'chunks', '0')));
+      await assertFails(getDoc(doc(bob(), 'files', 'legacy', 'chunks', '0')));
+      await assertFails(getDoc(doc(ada(), 'files', 'shared')));
+      await assertFails(getDoc(doc(bob(), 'files', 'shared')));
+      await assertSucceeds(getDoc(doc(admin(), 'files', 'shared')));
+    } finally {
+      unsubscribe();
+    }
+  });
+});
+
 describe('spools', () => {
+  it('publie les couleurs par matériau, sans exposer les bobines, et retire les couleurs épuisées', async () => {
+    stockContext.db = admin();
+    const publicDoc = doc(anon(), 'config', 'public');
+    await storage.setConfig({ pricing: { filamentPricePerKg: 25, filamentPricesByMaterial: { petg: 40 } } });
+    await storage.addSpool({ id: 's1', material: 'pla', colorHex: '#EA580C', name: 'Bobine privée', remainingGrams: 80 });
+    await storage.addSpool({ id: 's2', material: 'pla', colorHex: '#ea580c', remainingGrams: 1 });
+    await storage.addSpool({ id: 's3', material: 'petg', colorHex: '#1a1a1a', remainingGrams: 8 });
+    expect((await getDoc(publicDoc)).data()).toEqual({
+      pricing: { filamentPricePerKg: 25, filamentPricesByMaterial: { petg: 40 } },
+      stockColors: { pla: ['#ea580c'], petg: ['#1a1a1a'] },
+    });
+    await assertFails(getDoc(doc(anon(), 'spools', 's1')));
+    await assertFails(getDoc(doc(anon(), 'config', 'stock')));
+    await assertFails(updateDoc(doc(ada(), 'config', 'public'), { stockColors: {} }));
+
+    await storage.updateSpool('s1', { remainingGrams: 0 });
+    expect((await getDoc(publicDoc)).data().stockColors.pla).toEqual(['#ea580c']);
+    await storage.deleteSpool('s2');
+    expect((await getDoc(publicDoc)).data().stockColors).toEqual({ petg: ['#1a1a1a'] });
+    await storage.setConfig({ pricing: { filamentPricePerKg: 25, filamentPricesByMaterial: {} } });
+    expect((await getDoc(publicDoc)).data()).toEqual({
+      pricing: { filamentPricePerKg: 25, filamentPricesByMaterial: {} },
+      stockColors: { petg: ['#1a1a1a'] },
+    });
+  });
+
   it('réservées au propriétaire', async () => {
     await seed((db) => setDoc(doc(db, 'spools', 's1'), { id: 's1', name: 'PLA' }));
     await assertFails(getDoc(doc(anon(), 'spools', 's1')));
@@ -268,34 +388,62 @@ describe('config', () => {
 });
 
 describe('files (pièces jointes)', () => {
-  it('lecture publique', async () => {
+  const file = (ownerUid = 'uid_ada') => ({ ownerUid, name: 'a.stl', chunkCount: 1 });
+
+  it('un fragment historique sans métadonnées reste réservé au propriétaire', async () => {
+    const fragment = (db) => doc(db, 'files', 'historique', 'chunks', '0');
+    await seed((db) => setDoc(fragment(db), { i: 0, data: 'abc' }));
+    await assertFails(setDoc(doc(ada(), 'files', 'historique'), file()));
+    await assertFails(getDoc(fragment(ada())));
+    await assertFails(getDoc(fragment(anon())));
+    await assertSucceeds(getDoc(fragment(admin())));
+  });
+
+  it('lecture des métadonnées et fragments réservée à l’auteur et au propriétaire', async () => {
     await seed(async (db) => {
-      await setDoc(doc(db, 'files', 'f1'), { name: 'a.stl', chunkCount: 1 });
-      await setDoc(doc(db, 'files', 'f1', 'chunks', '0'), { i: 0, data: 'abc' });
+      await setDoc(doc(db, 'privateFiles', 'f1'), file());
+      await setDoc(doc(db, 'privateFiles', 'f1', 'chunks', '0'), { i: 0, data: 'abc' });
     });
-    await assertSucceeds(getDoc(doc(anon(), 'files', 'f1')));
-    await assertSucceeds(getDoc(doc(anon(), 'files', 'f1', 'chunks', '0')));
-    await assertSucceeds(getDocs(collection(anon(), 'files', 'f1', 'chunks')));
+    for (const db of [anon(), bob()]) {
+      await assertFails(getDoc(doc(db, 'privateFiles', 'f1')));
+      await assertFails(getDoc(doc(db, 'privateFiles', 'f1', 'chunks', '0')));
+      await assertFails(getDocs(collection(db, 'privateFiles', 'f1', 'chunks')));
+    }
+    for (const db of [ada(), admin()]) {
+      await assertSucceeds(getDoc(doc(db, 'privateFiles', 'f1')));
+      await assertSucceeds(getDocs(collection(db, 'privateFiles', 'f1', 'chunks')));
+    }
+    await assertFails(getDocs(collection(ada(), 'privateFiles')));
   });
 
   it('un utilisateur connecté peut envoyer un fichier, pas un visiteur', async () => {
-    await assertSucceeds(setDoc(doc(ada(), 'files', 'f1', 'chunks', '0'), { i: 0, data: 'abc' }));
-    await assertSucceeds(setDoc(doc(ada(), 'files', 'f1'), { name: 'a.stl', chunkCount: 1 }));
-    await assertFails(setDoc(doc(anon(), 'files', 'f2'), { name: 'b.stl' }));
-    await assertFails(setDoc(doc(anon(), 'files', 'f2', 'chunks', '0'), { i: 0, data: 'x' }));
+    await assertFails(setDoc(doc(ada(), 'privateFiles', 'f1', 'chunks', '0'), { i: 0, data: 'abc' }));
+    await assertFails(setDoc(doc(ada(), 'privateFiles', 'f1'), file('uid_bob')));
+    await assertSucceeds(setDoc(doc(ada(), 'privateFiles', 'f1'), file()));
+    await assertSucceeds(setDoc(doc(ada(), 'privateFiles', 'f1', 'chunks', '0'), { i: 0, data: 'abc' }));
+    await assertFails(setDoc(doc(bob(), 'privateFiles', 'f1', 'chunks', '1'), { i: 1, data: 'abc' }));
+    await assertFails(setDoc(doc(anon(), 'privateFiles', 'f2'), { name: 'b.stl' }));
+    await assertFails(setDoc(doc(anon(), 'privateFiles', 'f2', 'chunks', '0'), { i: 0, data: 'x' }));
+  });
+
+  it('une demande ne peut pas référencer la pièce jointe d’un autre compte', async () => {
+    await assertSucceeds(setDoc(doc(bob(), 'privateFiles', 'f-bob'), file('uid_bob')));
+    const request = newRequest({ file: { fileId: 'f-bob', private: true, name: 'a.stl', size: 3 } });
+    await assertFails(writeRequest(ada(), request));
+    await assertSucceeds(writeRequest(bob(), { ...request, ownerUid: 'uid_bob', ownerEmail: 'bob@example.com' }));
   });
 
   it('personne ne peut écraser ni supprimer un fichier existant (sauf le propriétaire)', async () => {
     await seed(async (db) => {
-      await setDoc(doc(db, 'files', 'f1'), { name: 'a.stl', chunkCount: 1 });
-      await setDoc(doc(db, 'files', 'f1', 'chunks', '0'), { i: 0, data: 'abc' });
+      await setDoc(doc(db, 'privateFiles', 'f1'), { name: 'a.stl', chunkCount: 1 });
+      await setDoc(doc(db, 'privateFiles', 'f1', 'chunks', '0'), { i: 0, data: 'abc' });
     });
-    await assertFails(setDoc(doc(bob(), 'files', 'f1'), { name: 'piraté.stl', chunkCount: 1 }));
-    await assertFails(setDoc(doc(bob(), 'files', 'f1', 'chunks', '0'), { i: 0, data: 'XXX' }));
-    await assertFails(deleteDoc(doc(bob(), 'files', 'f1')));
-    await assertFails(deleteDoc(doc(bob(), 'files', 'f1', 'chunks', '0')));
-    await assertSucceeds(deleteDoc(doc(admin(), 'files', 'f1', 'chunks', '0')));
-    await assertSucceeds(deleteDoc(doc(admin(), 'files', 'f1')));
+    await assertFails(setDoc(doc(bob(), 'privateFiles', 'f1'), { name: 'piraté.stl', chunkCount: 1 }));
+    await assertFails(setDoc(doc(bob(), 'privateFiles', 'f1', 'chunks', '0'), { i: 0, data: 'XXX' }));
+    await assertFails(deleteDoc(doc(bob(), 'privateFiles', 'f1')));
+    await assertFails(deleteDoc(doc(bob(), 'privateFiles', 'f1', 'chunks', '0')));
+    await assertSucceeds(deleteDoc(doc(admin(), 'privateFiles', 'f1', 'chunks', '0')));
+    await assertSucceeds(deleteDoc(doc(admin(), 'privateFiles', 'f1')));
   });
 });
 

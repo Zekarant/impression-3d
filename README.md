@@ -6,7 +6,7 @@ de l'imprimante de les valider, suivre et facturer.
 
 ## Fonctionnalités
 
-- 📋 **File d'attente publique** : soumission d'une demande (nom, pièce, couleur(s), fichier STL/lien, description)
+- 📋 **File d'attente publique** : statuts, positions et délais estimés. Les détails et les fichiers d'une demande sont accessibles à son auteur et au propriétaire de l'atelier en mode cloud.
 - 🎨 **Multi-couleurs** : support du système CFS du K2 Combo (jusqu'à 4 couleurs ordonnées)
 - 🔐 **Connexion Google requise** pour soumettre une demande et accéder à « Mes demandes » (filtrage automatique par compte). La file d'attente reste visible publiquement. *Si Firebase n'est pas configuré, l'app reste totalement ouverte (mode local).*
 - 🔒 **Mode propriétaire** : protégé par PIN, valide / refuse / lance / termine les impressions
@@ -28,7 +28,7 @@ src/
 ├── main.jsx                 Bootstrap React
 ├── App.jsx                  Racine, monte PrintQueueApp
 ├── PrintQueueApp.jsx        Orchestrateur (~150 lignes)
-├── index.css                Tailwind + design system (palette indigo/violet)
+├── index.css                Tailwind + styles de l'atelier
 │
 ├── constants/
 │   ├── statuses.js          Définitions des statuts + tons de couleur
@@ -86,6 +86,11 @@ L'onglet Admin affiche un bloc **Statistiques** : demandes terminées, taux d'ac
 ## Annuler sa demande
 
 Dans « Mes demandes », le demandeur peut **annuler une demande tant qu'elle est en attente, en devis ou validée (pas encore lancée)** (lien « Annuler ma demande », avec confirmation). Cela lui permet de renoncer s'il n'est pas d'accord avec le prix annoncé. Elle passe au statut « Annulée par le demandeur » et reste visible dans l'historique du propriétaire, qui peut la supprimer. La règle est vérifiée côté Firestore : une fois la demande lancée, l'annulation est refusée et l'app l'indique. Après une modification de `firestore.rules`, pense à **republier les règles** dans la console Firebase.
+
+## Demander à nouveau une pièce
+
+Dans « Mes demandes », les devis à valider et les pièces prêtes à récupérer apparaissent en premier. Une pièce terminée ou récupérée propose **Demander à nouveau**. Le formulaire reprend le modèle et les réglages de la demande d'origine. Vérifie la quantité et les détails avant l'envoi. La nouvelle demande suit son propre cycle de devis et de paiement.
+
 ## Décompte automatique du filament
 
 Quand le propriétaire passe une demande à **Terminé** (et qu'au moins une bobine existe), une fenêtre lui demande quelle bobine a servi et combien de grammes. Le stock est mis à jour et l'alerte de stock bas s'applique.
@@ -110,6 +115,8 @@ npm run test:rules
 ```
 
 Les 45 tests de [`tests/rules`](tests/rules/firestore.rules.test.js) vérifient `firestore.rules` contre l'émulateur Firestore (port 8189) : un visiteur ou un autre utilisateur ne peut ni valider, ni modifier, ni supprimer une demande, lire le webhook ou les bobines, écraser un fichier joint ou lister les membres ; l'email propriétaire doit être vérifié et exact. **Java 21 requis** (`winget install Microsoft.OpenJDK.21` sous Windows) ; l'émulateur est téléchargé au premier lancement. Si tu changes ton email dans `isAdmin()`, mets à jour `ADMIN_EMAIL` en tête du fichier de test. Ces tests ne tournent pas avec `npm test`.
+La commande utilise une locale Java anglaise pour l'émulateur. Certaines versions de l'émulateur ne peuvent pas formater des refus d'accès avec une locale française et bloquent la réponse.
+
 ### Intégration continue
 
 Le workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaque push sur `main` et chaque pull request : lint, tests unitaires et build (job « Lint, tests, build »), et tests des règles Firestore dans l'émulateur (job « Règles Firestore »). Résultats dans l'onglet **Actions** du dépôt. Pour bloquer les merges en cas d'échec : Settings → Branches → règle sur `main` → « Require status checks to pass ».
@@ -136,17 +143,21 @@ Le workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaqu
 
      | Collection | Lecture | Écriture |
      |------------|---------|----------|
-     | `requests/{id}` | publique | création : tout connecté, pour lui-même (statut `pending`, champs bornés) ; l'auteur peut seulement passer sa demande de `pending` à `cancelled` ; le reste : propriétaire |
+     | `publicQueue/{id}` | publique | synchronisation avec la demande correspondante, selon les droits de son auteur ou du propriétaire |
+     | `requests/{id}` | auteur et propriétaire | création pour soi, annulation et réponse au devis pour l'auteur ; gestion complète pour le propriétaire |
      | `spools`, `config/private` | propriétaire | propriétaire |
      | `config/public` (tarifs) | publique | propriétaire |
-     | `files` + `chunks` | publique | création : tout connecté, jamais d'écrasement ; modification / suppression : propriétaire |
+     | `privateFiles/{id}` et fragments | auteur et propriétaire | création pour soi, modification et suppression réservées au propriétaire |
+     | `files/{id}` et fragments historiques | propriétaire, puis auteur si le fichier peut lui être attribué | propriétaire |
      | `users/{uid}` | soi-même ou propriétaire | soi-même |
      | `queue/main` (ancien format) | propriétaire | aucune |
 
    > ⚠️ **Migration depuis l'ancien format** (document unique `queue/main`) : après avoir publié les règles et déployé cette version, **connecte-toi une première fois avec le compte propriétaire**. Les demandes, bobines, tarifs et webhook sont alors copiés automatiquement vers les nouvelles collections (opération unique, marqueur `config/migration`). Tant que ce n'est pas fait, les autres utilisateurs voient une file vide. L'ancien document n'est pas modifié ; supprime-le une fois la migration vérifiée (il contient l'ancien PIN en clair).
+   >
+   > **Mise à jour d'une installation existante** : publie les nouvelles règles avec cette version du site et de l’API de notification. La première connexion du propriétaire recrée les fiches publiques et attribue à leur auteur les anciennes pièces jointes qui correspondent à une seule demande. Les fichiers sans auteur identifiable restent accessibles au propriétaire. Les liens externes conservent les permissions de leur hébergeur.
    > 💡 **100 % gratuit, sans carte bancaire** : tout passe par Firestore (plan
    > Spark). Pas besoin de Firebase Storage (qui exige le plan payant Blaze). Les
-   > fichiers joints sont découpés en morceaux < 1 Mio dans la collection `files`,
+   > fichiers joints sont découpés en morceaux < 1 Mio dans la collection `privateFiles`,
    > ce qui garde le document de la file minuscule — c'est ce qui empêche
    > définitivement les données de « disparaître ».
 
@@ -211,18 +222,20 @@ Tous les paramètres sont configurables par le propriétaire dans **Paramètres 
 
 ### Grille tarifaire publique et saisie manuelle
 
-L'onglet « Nouvelle demande » affiche en haut une **grille tarifaire**, visible même sans être connecté : tarif filament (€/kg), tarif machine (€/h) et quatre exemples de pièces avec leur prix. Les tarifs affichés sont ceux réglés dans Paramètres → Tarifs, **marge incluse** (ce qui est affiché est ce qui est appliqué).
+La page **Tarifs** est accessible depuis l'accueil et la navigation, même sans être connecté. Choisis un matériau pour voir son tarif filament (€/kg), le tarif machine (€/h) et quatre exemples de prix. Dans **Paramètres → Tarifs**, le propriétaire peut définir un prix au kilo par matériau. Un champ vide reprend le tarif filament général. Les tarifs sont affichés **marge incluse** et servent aux estimations et aux devis calculés.
+
+Dans **Nouvelle demande**, les couleurs en stock suivent le matériau sélectionné. Une teinte peut aussi être demandée via **Autres couleurs sur demande**. La disponibilité indique la présence de filament et ne réserve pas de quantité. En mode cloud, le catalogue est initialisé quand le propriétaire se connecte et reste synchronisé avec les mises à jour des bobines dans l'application.
 
 Comme la plupart des demandes sont un simple lien, le formulaire ne demande ni poids ni durée : le demandeur n'a rien à calculer, le prix est annoncé à la validation (voir ci-dessous). Une estimation indicative n'apparaît que si un fichier est joint. Priorité des sources : G-code > volume du STL.
 
 ### Prix annoncé à la validation
 
-Quand le propriétaire clique sur **ACCEPTER**, une fenêtre lui demande le **poids total (g)** et la **durée totale (h)** lus dans son slicer (préremplis si une estimation existe), calcule le prix en direct et permet de le forcer (« Ajuster le prix »).
+Quand le propriétaire clique sur **ACCEPTER**, une fenêtre lui demande le **poids total (g)** et la **durée totale (h)** lus dans son slicer (préremplis si une estimation existe). Elle affiche le coût du filament, celui du temps machine, le total et l'ajustement éventuel (« Ajuster le total »). Le demandeur retrouve le même détail dans « Mes demandes » pour les nouveaux devis.
 
 Workflow du devis :
 
-1. **« Envoyer ce prix »** enregistre `estimate.source = 'quote'` et passe la demande au statut **`quoted`** (« Devis envoyé · réponse attendue »). Elle n'est pas encore dans la file. « Valider sans prix » la met directement en file, de même qu'un prix à **0 €** (gratuit) : rien à accepter dans ces cas.
-2. Le demandeur reçoit une notification navigateur avec le montant et voit dans « Mes demandes » **Accepter le prix** / **Refuser**.
+1. **« Envoyer le devis »** enregistre `estimate.source = 'quote'` et passe la demande au statut **`quoted`** (« Devis envoyé · réponse attendue »). Elle n'est pas encore dans la file. « Valider sans prix » la met directement en file, de même qu'un prix à **0 €** (gratuit) : rien à accepter dans ces cas.
+2. Le demandeur reçoit une notification navigateur avec le montant et voit dans « Mes demandes » **Accepter le devis** / **Refuser**.
 3. **Accepter** → `accepted` (en file). **Refuser** → `cancelled`. Le propriétaire voit les devis en attente dans la section « Devis envoyés » de l'admin, où il peut modifier le prix, valider sans attendre ou refuser.
 
 Dans « Devis envoyés », chaque devis affiche « sans réponse depuis X j » (en orange après 3 jours) et un bouton **Relancer** qui renvoie l'e-mail du devis. Les noms saisis par le demandeur sont bornés et échappés dans les e-mails.
@@ -277,7 +290,7 @@ Colle l'URL puis clique sur **TESTER** pour vérifier.
 ## Stack
 
 - **React 19** + **Vite 8** — outillage minimal et rapide
-- **Tailwind 4** — design system custom (palette indigo/violet)
+- **Tailwind 4** — styles de l'atelier
 - **Firebase 11** (modulaire) — Auth + Firestore
 - **lucide-react** — icônes
 

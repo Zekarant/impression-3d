@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Search, Link2, ExternalLink, Layers, CalendarClock, XCircle, ThumbsUp, ThumbsDown } from 'lucide-react';
+import { Search, Link2, ExternalLink, Layers, CalendarClock, XCircle, ThumbsUp, ThumbsDown, Copy, PackageCheck } from 'lucide-react';
 import { STATUSES, STATUS_TONES } from '../../constants/statuses';
 import { materialName } from '../../constants/materials';
 import { formatDate, formatDateTime, formatEuros, cls } from '../../lib/utils';
@@ -8,9 +8,13 @@ import EmptyState from '../ui/EmptyState';
 import SectionHeader from '../ui/SectionHeader';
 import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
+import QuoteDetails from '../request/QuoteDetails';
+import FileAttachment from '../request/FileAttachment';
 import NotificationPrompt from '../auth/NotificationPrompt';
 
-export default function MyRequestsView({ requests, queuePositions, schedule = {}, user, onCancel, onRespondQuote }) {
+const actionPriority = { quoted: 2, completed: 1 };
+
+export default function MyRequestsView({ requests, queuePositions, schedule = {}, user, onCancel, onRespondQuote, onRepeat }) {
   // Deux modes :
   //  - Authentifié (Firebase actif + user connecté) : filtrage auto par ownerUid.
   //  - Local (pas d'user) : recherche manuelle par nom comme avant.
@@ -18,15 +22,18 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
 
   const [searchName, setSearchName] = useState('');
 
+  const search = searchName.trim().toLowerCase();
   const matches = isAuthMode
     ? requests.filter(r => r.ownerUid === user.uid)
-    : searchName.trim()
+    : search
       ? requests.filter(r =>
-          `${r.firstName} ${r.lastName}`.toLowerCase().includes(searchName.toLowerCase())
+          `${r.firstName} ${r.lastName}`.toLowerCase().includes(search)
         )
       : [];
 
-  const sorted = [...matches].sort((a, b) => b.createdAt - a.createdAt);
+  const sorted = matches.sort((a, b) =>
+    (actionPriority[b.status] ?? 0) - (actionPriority[a.status] ?? 0) || b.createdAt - a.createdAt,
+  );
 
   return (
     <div>
@@ -42,8 +49,9 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
 
       {!isAuthMode && (
         <div className="card p-5 mb-6">
-          <Field label="Ton nom ou prénom">
+          <Field label="Ton nom ou prénom" htmlFor="request-search-name">
             <input
+              id="request-search-name"
               className="field"
               placeholder="Ex: Marie"
               value={searchName}
@@ -72,7 +80,8 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
           {sorted.map((req) => (
             <MyRequestCard key={req.id} req={req} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}
               onCancel={isAuthMode ? onCancel : undefined}
-              onRespondQuote={isAuthMode ? onRespondQuote : undefined} />
+              onRespondQuote={isAuthMode ? onRespondQuote : undefined}
+              onRepeat={onRepeat} />
           ))}
         </div>
       )}
@@ -80,16 +89,52 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
   );
 }
 
-function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote }) {
+function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote, onRepeat }) {
+  const [responding, setResponding] = useState(false);
   const status = STATUSES[req.status];
   const tone = STATUS_TONES[status.tone];
   const isActive = req.status === 'accepted' || req.status === 'printing';
   const isPending = req.status === 'pending';
   const isQuoted = req.status === 'quoted';
-  // Annulable tant que l'impression n'a pas commencé (règles Firestore : pending ou accepted).
-  const canCancel = Boolean(onCancel) && (isPending || isQuoted || req.status === 'accepted');
-  const showCancelLink = canCancel && !isQuoted; // pour un devis, « Refuser » joue ce rôle
+  const isReady = req.status === 'completed';
+  const isPickedUp = req.status === 'picked_up';
+  const hasTotal = Number.isFinite(req.estimate?.total);
+  const hasQuote = hasTotal && req.estimate.source === 'quote';
+  // Pour un devis, « Refuser » annule déjà la demande.
+  const showCancelLink = Boolean(onCancel) && (isPending || req.status === 'accepted');
+  const quoteTitle = isQuoted ? 'Devis à valider' : isPending || req.status === 'cancelled' || req.status === 'rejected' ? 'Devis proposé' : 'Prix convenu';
   const isMulti = req.colorType === 'multi' && Array.isArray(req.colors) && req.colors.length > 0;
+  const showPayment = (isReady || isPickedUp) && req.estimate?.total > 0;
+  const paymentText = showPayment && (
+    <p className={cls('text-sm font-mono', req.paid ? 'text-emerald-700' : 'text-amber-700')}>
+      {req.paid ? `Payé · ${formatEuros(req.estimate.total)}` : `À régler · ${formatEuros(req.estimate.total)}`}
+    </p>
+  );
+
+  const respond = async (accept) => {
+    setResponding(true);
+    try {
+      await onRespondQuote(req.id, accept);
+    } finally {
+      setResponding(false);
+    }
+  };
+
+  const quoteActions = isQuoted && hasQuote && (onRespondQuote ? (
+    <div className="mt-3">
+      <p className="text-sm text-stone-700 mb-2">Accepte le devis pour mettre ta demande en file.</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => respond(true)} disabled={responding} className="btn btn-primary">
+          <ThumbsUp className="w-4 h-4" aria-hidden="true" /> Accepter le devis
+        </button>
+        <button type="button" onClick={() => respond(false)} disabled={responding} className="btn btn-secondary">
+          <ThumbsDown className="w-4 h-4" aria-hidden="true" /> Refuser
+        </button>
+      </div>
+    </div>
+  ) : (
+    <p className="mt-2 text-sm text-stone-700">En mode local, le propriétaire enregistre la réponse au devis.</p>
+  ));
 
   return (
     <div className="card card-hover overflow-hidden">
@@ -121,10 +166,17 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote 
           <StatusBadge status={req.status} />
         </div>
 
-        {isQuoted && (
-          <InfoBlock tone="amber" label="À TOI DE JOUER">
-            Le propriétaire a étudié ta demande et te propose un prix. Accepte-le pour entrer en file, ou refuse pour annuler.
-          </InfoBlock>
+        {isQuoted && (hasQuote
+          ? <QuoteDetails quote={req.estimate} title={quoteTitle}>{quoteActions}</QuoteDetails>
+          : <InfoBlock tone="amber" label={quoteTitle}>Le devis est en attente de confirmation.</InfoBlock>)}
+
+        {isReady && (
+          <div className="mt-2 mb-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+            <p className="flex items-center gap-2 font-semibold text-emerald-900">
+              <PackageCheck className="w-5 h-5" aria-hidden="true" /> Prête à récupérer
+            </p>
+            {paymentText && <div className="mt-1">{paymentText}</div>}
+          </div>
         )}
 
         {isPending && (
@@ -133,74 +185,42 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote 
           </InfoBlock>
         )}
 
-        {isActive && (
-          <InfoBlock tone="violet" label="POSITION ACTUELLE">
-            <div className="text-3xl font-bold font-mono text-zinc-900">
-              #{String(position).padStart(2, '0')}
-              {position === 1 && (
-                <span className="ml-2 text-xs font-mono brand-text">→ TU ES LE PROCHAIN</span>
-              )}
-            </div>
+        {isActive && (position || scheduleEntry) && (
+          <InfoBlock tone="violet" label={req.status === 'accepted' ? 'Passage en impression' : 'Position actuelle'}>
+            {req.status === 'accepted' && scheduleEntry && (
+              <p className="inline-flex items-center gap-1.5 font-semibold text-zinc-900">
+                <CalendarClock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                Passage estimé le {formatDateTime(scheduleEntry.startAt)}
+              </p>
+            )}
+            {position > 0 && (
+              <p className="text-sm text-zinc-700">Position {position} dans la file{position === 1 && req.status === 'accepted' && ' · Tu es le prochain'}</p>
+            )}
           </InfoBlock>
         )}
 
         {req.status === 'printing' && <PrintProgress req={req} />}
 
-        {req.status === 'accepted' && scheduleEntry && (
-          <div className="mt-2 text-xs font-mono text-zinc-500 inline-flex items-center gap-1.5">
-            <CalendarClock className="w-3.5 h-3.5 text-zinc-400" />
-            Passage estimé ≈ {formatDateTime(scheduleEntry.startAt)}
-          </div>
-        )}
-
-        {req.estimate?.total !== undefined && req.estimate?.total !== null && (
-          req.estimate.source === 'quote' ? (
-            <InfoBlock tone="violet" label={isQuoted ? 'PRIX PROPOSÉ PAR LE PROPRIÉTAIRE' : 'PRIX CONVENU'}>
-              <div className="text-3xl font-bold font-mono text-zinc-900">{req.estimate.total > 0 ? formatEuros(req.estimate.total) : 'Gratuit'}</div>
-              {(req.estimate.grams > 0 || req.estimate.hours > 0) && (
-                <div className="font-mono text-xs text-zinc-500 mt-1">
-                  {req.estimate.grams > 0 && <>{req.estimate.grams.toFixed(0)} g</>}
-                  {req.estimate.grams > 0 && req.estimate.hours > 0 && ' · '}
-                  {req.estimate.hours > 0 && <>{req.estimate.hours.toFixed(1)} h d'impression</>}
-                </div>
-              )}
-              {isQuoted && onRespondQuote && (
-                <div className="mt-3">
-                  <div className="text-xs text-zinc-600 mb-2">
-                    Ta demande entrera en file dès que tu auras accepté ce prix.
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => onRespondQuote(req.id, true)} className="btn btn-primary">
-                      <ThumbsUp className="w-4 h-4" /> ACCEPTER LE PRIX
-                    </button>
-                    <button type="button" onClick={() => onRespondQuote(req.id, false)} className="btn btn-secondary">
-                      <ThumbsDown className="w-4 h-4" /> REFUSER
-                    </button>
-                  </div>
-                </div>
-              )}
-              {canCancel && !isQuoted && (
+        {hasTotal && (!isQuoted || !hasQuote) && (hasQuote ? (
+            <QuoteDetails quote={req.estimate} title={quoteTitle}>
+              {showCancelLink && (
                 <div className="text-xs text-zinc-500 mt-2">
                   Tu peux encore annuler ta demande tant que l'impression n'a pas commencé.
                 </div>
               )}
-            </InfoBlock>
+            </QuoteDetails>
           ) : (
             <InfoBlock tone="violet" label="ESTIMATION INDICATIVE">
               <div className="font-mono text-sm">
                 ≈ <span className="font-bold text-violet-700">{formatEuros(req.estimate.total)}</span>
-                {' · '}{req.estimate.grams?.toFixed(0)} g
-                {req.estimate.hours && <> · {req.estimate.hours.toFixed(1)} h</>}
+                {Number.isFinite(req.estimate.grams) && <> · {req.estimate.grams.toFixed(0)} g</>}
+                {req.estimate.hours > 0 && Number.isFinite(req.estimate.hours) && <> · {req.estimate.hours.toFixed(1)} h</>}
               </div>
             </InfoBlock>
           )
         )}
 
-        {(req.status === 'completed' || req.status === 'picked_up') && req.estimate?.total > 0 && (
-          <div className={cls('mt-2 text-sm font-mono', req.paid ? 'text-emerald-700' : 'text-amber-700')}>
-            {req.paid ? `✓ Payé · ${formatEuros(req.estimate.total)}` : `À régler : ${formatEuros(req.estimate.total)}`}
-          </div>
-        )}
+        {isPickedUp && paymentText && <div className="mt-2">{paymentText}</div>}
 
         {showCancelLink && (
           <div className="mt-3">
@@ -225,6 +245,15 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote 
              className="text-sm inline-flex items-center gap-1 mt-3 text-violet-700 hover:underline">
             <Link2 className="w-3.5 h-3.5" /> Voir le modèle <ExternalLink className="w-3 h-3" />
           </a>
+        )}
+        {req.file && <div className="mt-3 text-sm"><FileAttachment file={req.file} /></div>}
+
+        {(isReady || isPickedUp) && onRepeat && (
+          <div className="mt-4">
+            <button type="button" onClick={() => onRepeat(req)} className="btn btn-secondary">
+              <Copy className="w-4 h-4" aria-hidden="true" /> Demander à nouveau
+            </button>
+          </div>
         )}
       </div>
     </div>

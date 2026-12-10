@@ -38,7 +38,18 @@ service cloud.firestore {
         && d.partName is string && d.partName.size() <= 200
         && d.description is string && d.description.size() <= 5000
         && d.link is string && d.link.size() <= 2000
+        && validRequestFile(d.get('file', null))
         && d.quantity is number && d.quantity >= 1 && d.quantity <= 1000;
+    }
+
+    function validRequestFile(file) {
+      return file == null || (file is map && (
+        (file.keys().hasOnly(['name', 'size', 'fileId', 'private']) && file.fileId is string
+          && file.fileId.matches('^[A-Za-z0-9_-]{1,128}$')
+          && (file.get('private', false) == true
+            ? ownsFile('privateFiles', file.fileId) : ownsFile('files', file.fileId)))
+        || (file.keys().hasOnly(['name', 'size', 'url']) && file.url is string)
+      ));
     }
 
     // Annulation par l'auteur : uniquement tant que l'impression n'a pas commencé
@@ -64,14 +75,58 @@ service cloud.firestore {
 
     // ---------- File d'attente ----------
 
-    // Lecture publique (la file est visible sans connexion).
-    // Création : tout utilisateur connecté, pour lui-même uniquement.
-    // Modification / suppression : propriétaire ; l'auteur peut seulement annuler
-    // sa demande tant que l'impression n'a pas commencé.
+    function queuePath(id) {
+      return /databases/$(database)/documents/publicQueue/$(id);
+    }
+
+    function requestPath(id) {
+      return /databases/$(database)/documents/requests/$(id);
+    }
+
+    function publicHours(d, estimate) {
+      let hours = estimate is map ? estimate.get('hours', null) : null;
+      return d.status in ['accepted', 'printing'] && hours is number && hours > 0 && hours <= 10000
+        ? hours : null;
+    }
+
+    function publicStart(d, started) {
+      return d.status == 'printing' && started is number && started > 0 && started <= 4102444800000
+        ? started : null;
+    }
+
+    function publicOrder(value) {
+      return value is number && value >= -9007199254740991 && value <= 9007199254740991 ? value : 0;
+    }
+
+    function matchesQueueEntry(summary, original) {
+      return summary is map && original is map
+        && summary.keys().hasOnly(['status', 'order', 'durationHours', 'printStartedAt'])
+        && summary.status in ['pending', 'quoted', 'accepted', 'printing', 'completed', 'picked_up', 'rejected', 'cancelled']
+        && summary.status == original.status
+        && summary.order == publicOrder(original.get('order', null))
+        && summary.durationHours == publicHours(original, original.get('estimate', null))
+        && summary.printStartedAt == publicStart(original, original.get('printStartedAt', null));
+    }
+
+    function canPublishQueueEntry(id) {
+      let original = getAfter(requestPath(id)).data;
+      return matchesQueueEntry(request.resource.data, original)
+        && (isAdmin() || (signedIn() && original.ownerUid == request.auth.uid));
+    }
+
+    // Les détails d'une demande sont accessibles à son auteur et au propriétaire.
     match /requests/{requestId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isAdmin() || (signedIn() && isValidNewRequest(requestId)
+        && matchesQueueEntry(getAfter(queuePath(requestId)).data, request.resource.data));
+      allow update: if isAdmin() || ((isOwnerCancel() || isQuoteAccept())
+        && matchesQueueEntry(getAfter(queuePath(requestId)).data, request.resource.data));
+      allow delete: if isAdmin();
+    }
+
+    match /publicQueue/{requestId} {
       allow read: if true;
-      allow create: if isAdmin() || (signedIn() && isValidNewRequest(requestId));
-      allow update: if isAdmin() || isOwnerCancel() || isQuoteAccept();
+      allow create, update: if signedIn() && canPublishQueueEntry(requestId);
       allow delete: if isAdmin();
     }
 
@@ -81,7 +136,8 @@ service cloud.firestore {
     }
 
     // Configuration
-    //   config/public  : tarifs (lus par le formulaire de demande)
+    //   config/public  : tarifs et couleurs disponibles (sans quantités)
+    //   config/stock   : révision privée de la projection des couleurs
     //   config/private : URL du webhook, dernier passage admin
     //   config/migration : marqueur de la migration depuis `queue/main`
     match /config/public {
@@ -92,17 +148,34 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
-    // Fichiers joints (STL/3MF) découpés en chunks. Création par tout
-    // utilisateur connecté, mais jamais d'écrasement : seul le propriétaire
-    // peut modifier ou supprimer.
+    function ownsFile(collection, fileId) {
+      let original = get(/databases/$(database)/documents/$(collection)/$(fileId)).data;
+      return original is map && original.get('ownerUid', null) == request.auth.uid;
+    }
+
+    // Les anciennes pièces jointes sont attribuées par le propriétaire lors
+    // de la migration. On ne peut pas créer de métadonnées sur un ancien ID.
     match /files/{fileId} {
-      allow read: if true;
-      allow create: if signedIn();
+      allow get: if isAdmin() || (signedIn() && resource.data.get('ownerUid', null) == request.auth.uid);
+      allow write: if isAdmin();
+
+      match /chunks/{chunkId} {
+        allow read: if isAdmin() || (signedIn() && ownsFile('files', fileId));
+        allow write: if isAdmin();
+      }
+    }
+
+    match /privateFiles/{fileId} {
+      allow get: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isAdmin() || (signedIn()
+        && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'size', 'mime', 'chunkCount'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.chunkCount is int
+        && request.resource.data.chunkCount >= 1 && request.resource.data.chunkCount <= 16);
       allow update, delete: if isAdmin();
 
       match /chunks/{chunkId} {
-        allow read: if true;
-        allow create: if signedIn();
+        allow read, create: if isAdmin() || (signedIn() && ownsFile('privateFiles', fileId));
         allow update, delete: if isAdmin();
       }
     }

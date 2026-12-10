@@ -23,11 +23,26 @@ export const DEFAULT_PRICING = {
   margin: 0,
 };
 
+function pricingForMaterial(pricing, material) {
+  const rates = pricing?.filamentPricesByMaterial;
+  const rate = rates && Object.hasOwn(rates, material) ? rates[material] : undefined;
+  return {
+    ...DEFAULT_PRICING,
+    ...pricing,
+    ...(Number.isFinite(rate) && rate >= 0 ? { filamentPricePerKg: rate } : {}),
+  };
+}
+
+export function filamentRate(pricing, material) {
+  const p = pricingForMaterial(pricing, material);
+  return p.filamentPricePerKg * (1 + (p.margin || 0));
+}
+
 // `density` (optionnel) surcharge la densité par défaut : permet d'utiliser la
 // densité réelle du matériau choisi (PLA, PETG, TPU…) pour affiner le poids.
-export function estimatePrice({ volumeCm3, quantity = 1, density }, pricing = DEFAULT_PRICING) {
+export function estimatePrice({ volumeCm3, quantity = 1, density, material }, pricing = DEFAULT_PRICING) {
   if (!volumeCm3 || volumeCm3 <= 0) return null;
-  const p = { ...DEFAULT_PRICING, ...pricing };
+  const p = pricingForMaterial(pricing, material);
   const effectiveDensity = density || p.defaultDensity;
 
   // Volume effectif = volume coque + volume rempli
@@ -59,9 +74,9 @@ export function estimatePrice({ volumeCm3, quantity = 1, density }, pricing = DE
 // `grams` et `hours` valent pour UN exemplaire ; `quantity` les multiplie.
 // `source` : 'gcode' (lu dans le fichier) ou 'manual' (saisi par le demandeur,
 // par ex. recopié depuis la page MakerWorld).
-export function estimatePriceFromPrint({ grams, hours, quantity = 1, source = 'gcode' }, pricing = DEFAULT_PRICING) {
+export function estimatePriceFromPrint({ grams, hours, quantity = 1, source = 'gcode', material }, pricing = DEFAULT_PRICING) {
   if (!(grams > 0) && !(hours > 0)) return null;
-  const p = { ...DEFAULT_PRICING, ...pricing };
+  const p = pricingForMaterial(pricing, material);
 
   const filamentCost = ((grams || 0) / 1000) * p.filamentPricePerKg;
   const machineCost = (hours || 0) * p.machineHourlyRate;
@@ -90,8 +105,8 @@ const GRID_EXAMPLES = [
 
 // Données de la grille tarifaire, MARGE INCLUSE : les tarifs affichés sont ceux
 // réellement appliqués, pas un prix de revient.
-export function priceGrid(pricing = DEFAULT_PRICING) {
-  const p = { ...DEFAULT_PRICING, ...(pricing || {}) };
+export function priceGrid(pricing = DEFAULT_PRICING, material) {
+  const p = pricingForMaterial(pricing, material);
   const k = 1 + (p.margin || 0);
   return {
     perKg: p.filamentPricePerKg * k,
@@ -112,19 +127,20 @@ const round2 = (n) => Math.round(n * 100) / 100;
 // (saisie par le demandeur ou lue du G-code), dont on conserve le détail par
 // filament seulement si le poids n'a pas changé.
 // Renvoie null s'il n'y a ni poids/durée ni prix imposé.
-export function buildQuote({ grams, hours, total }, pricing = DEFAULT_PRICING, previous = null) {
+export function buildQuote({ grams, hours, total, material }, pricing = DEFAULT_PRICING, previous = null) {
   const g = Number(grams) > 0 ? Number(grams) : 0;
   const h = Number(hours) > 0 ? Number(hours) : 0;
   const forced = total !== '' && total !== null && total !== undefined && Number.isFinite(Number(total)) && Number(total) >= 0
     ? round2(Number(total))
     : null;
 
-  const base = estimatePriceFromPrint({ grams: g, hours: h, source: 'quote' }, pricing);
+  const base = estimatePriceFromPrint({ grams: g, hours: h, source: 'quote', material }, pricing);
   if (!base && forced === null) return null;
 
   const computed = base ? round2(base.total) : 0;
   const finalTotal = forced ?? computed;
   const keepPerFilament = previous?.perFilament && Math.abs((previous.grams || 0) - g) < 0.05;
+  const filamentCost = base ? round2(base.filamentCost * (1 + (base.pricing.margin || 0))) : null;
 
   return {
     total: finalTotal,
@@ -132,6 +148,11 @@ export function buildQuote({ grams, hours, total }, pricing = DEFAULT_PRICING, p
     hours: h,
     source: 'quote',
     perFilament: keepPerFilament ? previous.perFilament : null,
+    breakdown: base ? {
+      filamentCost,
+      machineCost: round2(computed - filamentCost),
+      adjustment: round2(finalTotal - computed),
+    } : null,
     // Vrai si le propriétaire a modifié le prix calculé.
     adjusted: forced !== null && forced !== computed,
   };

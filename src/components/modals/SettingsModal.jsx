@@ -4,6 +4,7 @@ import Modal from '../ui/Modal';
 import Field from '../ui/Field';
 import { detectWebhookType, testWebhook } from '../../lib/webhook';
 import { DEFAULT_PRICING } from '../../lib/pricing';
+import { MATERIALS } from '../../constants/materials';
 
 export default function SettingsModal({ currentUrl, currentPricing, onSave, onClose }) {
   const [tab, setTab] = useState('webhook');
@@ -133,17 +134,24 @@ function WebhookSettings({ url, setUrl, type, testing, testResult, onTest }) {
 function PricingSettings({ pricing, setPricing }) {
   const update = (k, v) => setPricing({ ...pricing, [k]: v });
   const num = (v) => parseFloat(v) || 0;
+  const materialPrices = pricing.filamentPricesByMaterial ?? {};
+
+  const updateMaterialPrice = (material, value) => {
+    const rates = { ...materialPrices };
+    if (value === '') delete rates[material];
+    else if (Number.isFinite(Number(value)) && Number(value) >= 0) rates[material] = Number(value);
+    update('filamentPricesByMaterial', rates);
+  };
 
   return (
     <div className="space-y-4">
       <p className="text-sm text-zinc-500">
-        Ces tarifs servent à estimer automatiquement le prix d'une pièce à partir du volume de son STL.
-        L'estimation reste indicative — elle s'affiche au demandeur uniquement à titre d'information.
+        Ces tarifs servent aux estimations et aux devis.
       </p>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Field label="Prix filament" hint="€ par kg">
-          <input type="number" step="0.5" className="field" value={pricing.filamentPricePerKg}
+        <Field label="Prix filament par défaut" htmlFor="pricing-filament" hint="€ par kg">
+          <input id="pricing-filament" type="number" step="0.5" className="field" value={pricing.filamentPricePerKg}
             onChange={(e) => update('filamentPricePerKg', num(e.target.value))} />
         </Field>
         <Field label="Tarif machine" hint="€ par heure d'impression">
@@ -167,6 +175,21 @@ function PricingSettings({ pricing, setPricing }) {
             onChange={(e) => update('margin', num(e.target.value))} />
         </Field>
       </div>
+      <fieldset className="border-t border-zinc-200 pt-3">
+        <legend className="font-semibold text-sm">Tarifs par matériau</legend>
+        <p className="text-sm text-zinc-600 mb-3">En euros par kilo. Un champ vide reprend le tarif filament par défaut.</p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {Object.entries(MATERIALS).map(([key, { name }]) => (
+            <label key={key} className="flex flex-col gap-1 text-sm">
+              {name}
+              <input type="number" min="0" step="0.01" className="field"
+                placeholder={String(pricing.filamentPricePerKg)}
+                value={materialPrices[key] ?? ''}
+                onChange={(e) => updateMaterialPrice(key, e.target.value)} />
+            </label>
+          ))}
+        </div>
+      </fieldset>
     </div>
   );
 }

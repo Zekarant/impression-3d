@@ -7,9 +7,24 @@
 
 export const DEFAULT_PRINT_HOURS = 3; // durée supposée si aucune estimation STL/3MF
 
+// Seuls les champs nécessaires au planning peuvent quitter la demande privée.
+// Les bornes et les valeurs nulles correspondent à la projection Firestore.
+export function publicQueueFields(req) {
+  const active = req.status === 'accepted' || req.status === 'printing';
+  const hours = req.estimate?.hours;
+  const started = req.printStartedAt;
+  return {
+    status: req.status,
+    order: Number.isFinite(req.order) && Math.abs(req.order) <= Number.MAX_SAFE_INTEGER ? req.order : 0,
+    durationHours: active && Number.isFinite(hours) && hours > 0 && hours <= 10_000 ? hours : null,
+    printStartedAt: req.status === 'printing' && Number.isFinite(started) && started > 0 && started <= 4_102_444_800_000
+      ? started : null,
+  };
+}
+
 // Durée estimée (heures) d'une demande. `estimate.hours` inclut déjà la quantité.
 export const itemHours = (req) => {
-  const h = req?.estimate?.hours;
+  const h = req?.durationHours ?? req?.estimate?.hours;
   return typeof h === 'number' && h > 0 ? h : DEFAULT_PRINT_HOURS;
 };
 

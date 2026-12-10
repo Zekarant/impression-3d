@@ -15,14 +15,16 @@ import Footer from './components/layout/Footer';
 import Toast from './components/ui/Toast';
 
 import QueueView from './components/views/QueueView';
+import HomeView from './components/views/HomeView';
+import PricingView from './components/views/PricingView';
 import MyRequestsView from './components/views/MyRequestsView';
 import AdminView from './components/views/AdminView';
 import SubmissionForm from './components/forms/SubmissionForm';
-import PriceGrid from './components/forms/PriceGrid';
 import AuthGate from './components/auth/AuthGate';
 
 import PinModal from './components/modals/PinModal';
 import { isAdminEmail, ADMIN_WHITELIST_ENABLED } from './constants/admin';
+import { getCurrentView, VIEW_LINKS } from './constants/views';
 import ConfirmModal from './components/modals/ConfirmModal';
 import RejectModal from './components/modals/RejectModal';
 import SettingsModal from './components/modals/SettingsModal';
@@ -35,23 +37,36 @@ export default function PrintQueueApp() {
   const auth = useAuth();
   // En mode cloud, seul un email autorisé (et présent dans firestore.rules) peut
   // lire/écrire les données réservées au propriétaire.
-  const canAdmin = auth.enabled && isAdminEmail(auth.user?.email);
+  const canAdmin = auth.enabled && auth.user?.emailVerified === true && isAdminEmail(auth.user.email);
   const {
-    data, loading, queuePositions, schedule, spools, stats, unseenCount,
+    data, loading, publicQueue, queuePositions, schedule, spools, stockColors, stats, unseenCount,
     addRequest, updateRequest, deleteRequest, cancelRequest, moveRequest, notifyServerEvent,
     addSpool, updateSpool, deleteSpool,
     setAdminPin, markAdminSeen, setWebhookUrl, setPricing,
-  } = useRequests({ admin: canAdmin });
+  } = useRequests({ admin: canAdmin, ownerUid: auth.user?.uid });
   const members = useMembers(canAdmin ? auth.user : null);
   const { toast, show: showToast } = useToast();
   const statusNotifs = useStatusNotifications(data.requests, auth.user);
 
-  const [tab, setTab] = useState('queue');
+  const [currentView, setCurrentView] = useState(getCurrentView);
+  const [repeatSource, setRepeatSource] = useState(null);
   const [adminOn, setAdminOn] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('active');
   // Le mode propriétaire retombe tout seul si l'utilisateur se déconnecte.
   const isAdmin = adminOn && (!auth.enabled || canAdmin);
+  const tab = currentView === 'admin' && !isAdmin ? 'home' : currentView;
+
+  useEffect(() => {
+    const handleNavigation = () => {
+      const nextView = getCurrentView();
+      setCurrentView(nextView);
+      if (nextView !== 'new') setRepeatSource(null);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener('hashchange', handleNavigation);
+    return () => window.removeEventListener('hashchange', handleNavigation);
+  }, []);
 
   // Modals
   const [pinMode, setPinMode] = useState(null);            // null | 'set' | 'enter'
@@ -73,9 +88,10 @@ export default function PrintQueueApp() {
     if (tab === 'mine') statusNotifs.markAllSeen();
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const queueRequests = isAdmin ? data.requests : publicQueue;
   const filteredRequests = useMemo(() => {
-    return data.requests.filter(r => {
-      const matchesSearch = !search ||
+    return queueRequests.filter(r => {
+      const matchesSearch = !isAdmin || !search ||
         `${r.firstName} ${r.lastName} ${r.partName}`.toLowerCase().includes(search.toLowerCase());
       let matchesStatus = true;
       if (statusFilter === 'active') {
@@ -85,7 +101,7 @@ export default function PrintQueueApp() {
       }
       return matchesSearch && matchesStatus;
     });
-  }, [data.requests, search, statusFilter]);
+  }, [queueRequests, isAdmin, search, statusFilter]);
 
   // ----- Handlers -----
 
@@ -136,11 +152,13 @@ export default function PrintQueueApp() {
   const handleAddRequest = async (req) => {
     try {
       await addRequest(req);
-      showToast('Demande envoyée ! Elle sera bientôt validée.');
-      setTab('queue');
+      showToast('Demande envoyée.');
+      window.location.hash = VIEW_LINKS.queue;
     } catch (e) {
       console.error('Échec de la soumission:', e);
-      showToast("Échec de l'envoi — le fichier est peut-être trop lourd. Réessaie ou utilise un lien.", 'error');
+      showToast(e.code === 'repeat-file-missing'
+        ? 'Le fichier d’origine est introuvable. Retire-le et ajoute un fichier ou un lien.'
+        : "Échec de l'envoi — réessaie ou utilise un lien si le fichier est trop lourd.", 'error');
     }
   };
 
@@ -276,9 +294,9 @@ export default function PrintQueueApp() {
   }
 
   return (
-    <div className="min-h-screen app-bg">
+    <div className="min-h-screen app-bg flex flex-col">
       <Header
-        tab={tab} setTab={setTab}
+        tab={tab}
         isAdmin={isAdmin}
         onAdminToggle={handleAdminToggle}
         onSettings={() => setShowSettings(true)}
@@ -288,11 +306,13 @@ export default function PrintQueueApp() {
         myUnseenChanges={statusNotifs.unseen}
       />
 
-      <main className="max-w-5xl mx-auto px-5 sm:px-8 py-8">
+      <main className="atelier-container py-8 sm:py-10">
+        {tab === 'home' && <HomeView stats={stats} />}
+        {tab === 'pricing' && <PricingView pricing={data.pricing} />}
         {tab === 'queue' && (
           <QueueView
             requests={filteredRequests}
-            allRequests={data.requests}
+            hasRequests={queueRequests.length > 0}
             queuePositions={queuePositions}
             schedule={schedule}
             isAdmin={isAdmin}
@@ -305,8 +325,6 @@ export default function PrintQueueApp() {
           />
         )}
         {tab === 'new' && (
-          <>
-          <PriceGrid pricing={data.pricing} />
           <AuthGate
             auth={auth}
             title="Connecte-toi pour soumettre une demande"
@@ -315,10 +333,11 @@ export default function PrintQueueApp() {
             <SubmissionForm
               onSubmit={handleAddRequest}
               pricing={data.pricing}
+              stockColors={stockColors}
               user={auth.user}
+              repeatSource={!auth.enabled || repeatSource?.ownerUid === auth.user?.uid ? repeatSource : null}
             />
           </AuthGate>
-          </>
         )}
         {tab === 'mine' && (
           <AuthGate
@@ -333,6 +352,10 @@ export default function PrintQueueApp() {
               user={auth.user}
               onCancel={(id) => setCancellingId(id)}
               onRespondQuote={respondToQuote}
+              onRepeat={(request) => {
+                setRepeatSource(request);
+                window.location.hash = VIEW_LINKS.new;
+              }}
             />
           </AuthGate>
         )}

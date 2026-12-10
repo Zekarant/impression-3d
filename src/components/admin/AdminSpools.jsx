@@ -13,12 +13,29 @@ export default function AdminSpools({ spools = [], onAdd, onUpdate, onDelete }) 
   const [draft, setDraft] = useState({
     name: '', material: DEFAULT_MATERIAL, colorHex: '#1a1a1a', totalGrams: 1000,
   });
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState('');
 
   const lowCount = spools.filter(isLow).length;
 
-  const handleAdd = () => {
-    onAdd({ ...draft, name: draft.name.trim() || materialName(draft.material) });
-    setDraft({ name: '', material: DEFAULT_MATERIAL, colorHex: '#1a1a1a', totalGrams: 1000 });
+  const save = async (change) => {
+    setError('');
+    try {
+      await change();
+      return true;
+    } catch (error) {
+      console.error('Échec de la mise à jour des bobines :', error);
+      setError('Impossible de mettre le stock à jour. Réessaie.');
+      return false;
+    }
+  };
+
+  const handleAdd = async () => {
+    setAdding(true);
+    if (await save(() => onAdd({ ...draft, name: draft.name.trim() || materialName(draft.material) }))) {
+      setDraft({ name: '', material: DEFAULT_MATERIAL, colorHex: '#1a1a1a', totalGrams: 1000 });
+    }
+    setAdding(false);
   };
 
   return (
@@ -32,6 +49,7 @@ export default function AdminSpools({ spools = [], onAdd, onUpdate, onDelete }) 
           </span>
         )}
       </div>
+      {error && <p role="alert" className="mb-3 text-sm text-rose-700">{error}</p>}
 
       {/* Liste des bobines */}
       <div className="space-y-2 mb-4">
@@ -68,18 +86,27 @@ export default function AdminSpools({ spools = [], onAdd, onUpdate, onDelete }) 
 
                 <div className="flex items-center gap-1.5">
                   <input
+                    key={s.remainingGrams}
                     type="number"
                     min="0"
                     step="10"
-                    value={Math.round(s.remainingGrams)}
-                    onChange={(e) => onUpdate(s.id, { remainingGrams: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                    defaultValue={Math.round(s.remainingGrams)}
+                    onBlur={async ({ currentTarget: input }) => {
+                      const remainingGrams = Math.max(0, parseInt(input.value, 10) || 0);
+                      input.value = remainingGrams;
+                      if (remainingGrams !== Math.round(s.remainingGrams) &&
+                          !(await save(() => onUpdate(s.id, { remainingGrams })))) {
+                        input.value = Math.round(s.remainingGrams);
+                      }
+                    }}
+                    onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                     className="field text-center font-mono text-sm"
                     style={{ width: '84px' }}
                     title="Grammes restants"
                   />
                   <span className="text-[11px] text-zinc-400 font-mono">g</span>
                   <button
-                    onClick={() => onDelete(s.id)}
+                    onClick={() => save(() => onDelete(s.id))}
                     className="btn-icon ml-1"
                     style={{ color: '#dc2626', borderColor: '#fecaca' }}
                     title="Supprimer la bobine"
@@ -158,7 +185,7 @@ export default function AdminSpools({ spools = [], onAdd, onUpdate, onDelete }) 
               style={{ width: '90px' }}
             />
           </label>
-          <button onClick={handleAdd} className="btn btn-primary">
+          <button onClick={handleAdd} disabled={adding} className="btn btn-primary">
             <Plus className="w-4 h-4" /> AJOUTER
           </button>
         </div>

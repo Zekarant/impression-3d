@@ -4,9 +4,10 @@
 //   1. Firestore — sync temps réel multi-utilisateurs (si Firebase configuré).
 //      Données découpées en collections pour pouvoir appliquer des règles de
 //      sécurité par rôle (voir firestore.rules) :
-//        requests/{id}     une demande           (lecture publique)
+//        requests/{id}     une demande privée     (auteur et admin)
+//        publicQueue/{id}  statut et délais       (lecture publique)
 //        spools/{id}       une bobine            (admin)
-//        config/public     { pricing }           (lecture publique)
+//        config/public     { pricing, stockColors } (lecture publique)
 //        config/private    { webhookUrl, lastAdminSeen } (admin)
 //        queue/main        ANCIEN document unique, lu une fois pour migrer
 //   2. localStorage (fallback) — mode hors-ligne / mono-utilisateur, un seul
@@ -22,20 +23,25 @@
 //   setConfig(patch)                   pricing | webhookUrl | lastAdminSeen | adminPin
 
 import {
-  collection, doc, onSnapshot, query, orderBy, setDoc, deleteDoc, getDoc,
-  writeBatch, serverTimestamp,
+  collection, doc, onSnapshot, query, orderBy, where, setDoc, getDoc,
+  writeBatch, serverTimestamp, getDocFromServer, getDocsFromServer, runTransaction,
 } from 'firebase/firestore';
 import { db, isFirebaseEnabled } from '../firebase/config';
+import { availableSpoolColors } from './spools';
+import { uid } from './utils';
+import { publicQueueFields } from './schedule';
 
 const LOCAL_KEY = 'creality_k2_queue_v1';
 
 const DEFAULT_STATE = {
   requests: [],
+  publicQueue: [],
   spools: [],
   adminPin: null,
   webhookUrl: '',
   lastAdminSeen: 0,
   pricing: null,
+  stockColors: null,
 };
 
 const normalize = (raw) => ({ ...DEFAULT_STATE, ...(raw || {}) });
@@ -135,7 +141,10 @@ async function migrateLegacyQueue() {
 
   for (let i = 0; i < ops.length; i += BATCH_LIMIT) {
     const batch = writeBatch(db);
-    ops.slice(i, i + BATCH_LIMIT).forEach(([ref, data]) => batch.set(ref, data));
+    ops.slice(i, i + BATCH_LIMIT).forEach(([ref, data]) => {
+      if (ref.path === 'config/public') batch.set(ref, data, { mergeFields: ['pricing'] });
+      else batch.set(ref, data);
+    });
     await batch.commit();
   }
 
@@ -146,12 +155,96 @@ async function migrateLegacyQueue() {
   });
 }
 
+let migration;
+function ensureLegacyMigration() {
+  migration ??= migrateLegacyQueue().catch((error) => {
+    migration = undefined;
+    throw error;
+  });
+  return migration;
+}
+
+const requestRef = (id) => doc(db, 'requests', id);
+const publicQueueRef = (id) => doc(db, 'publicQueue', id);
+
+// Migration idempotente et reprenable des demandes et pièces jointes historiques.
+// Chaque transaction relit la demande pour ne pas republier un état dépassé.
+async function migratePublicQueue() {
+  await ensureLegacyMigration();
+  const marker = doc(db, 'config', 'publicQueueMigration');
+  if ((await getDocFromServer(marker)).exists()) return;
+
+  const previous = await getDocsFromServer(collection(db, 'requests'));
+  const fileReferences = new Map();
+  for (const entry of previous.docs) {
+    const fileId = entry.data().file?.fileId;
+    if (fileId && !entry.data().file.private) {
+      fileReferences.set(fileId, (fileReferences.get(fileId) ?? 0) + 1);
+    }
+  }
+  for (let i = 0; i < previous.docs.length; i += 10) {
+    await Promise.all(previous.docs.slice(i, i + 10).map(({ id }) =>
+      runTransaction(db, async (transaction) => {
+        const request = (await transaction.get(requestRef(id))).data();
+        if (!request) return;
+        const fileRef = request.ownerUid && !request.file?.private && fileReferences.get(request.file?.fileId) === 1
+          ? doc(db, 'files', request.file.fileId) : null;
+        const file = fileRef ? (await transaction.get(fileRef)).data() : null;
+        if (file && !file.ownerUid) transaction.update(fileRef, { ownerUid: request.ownerUid });
+        transaction.set(publicQueueRef(id), publicQueueFields(request));
+      }),
+    ));
+  }
+  await setDoc(marker, { migratedAt: serverTimestamp() });
+}
+
+// Le document de révision protège le calcul du stock public lorsqu'un autre
+// onglet modifie les bobines entre la lecture de la collection et l'écriture.
+// La projection n'est publiée que si les couleurs disponibles changent.
+async function writeStock(change) {
+  await ensureLegacyMigration();
+  const revisionRef = doc(db, 'config', 'stock');
+  const publicRef = doc(db, 'config', 'public');
+  const spoolRef = change ? doc(db, 'spools', change.id) : null;
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const revision = (await getDocFromServer(revisionRef)).data()?.revision;
+    if (!change && revision) return;
+
+    const snapshot = await getDocsFromServer(collection(db, 'spools'));
+    const spools = new Map(snapshot.docs.map(d => [d.id, d.data()]));
+    const before = availableSpoolColors([...spools.values()]);
+    if (change?.patch) {
+      if (!change.create && !spools.has(change.id)) return;
+      spools.set(change.id, { ...spools.get(change.id), ...change.patch });
+    } else if (change) {
+      spools.delete(change.id);
+    }
+    const after = availableSpoolColors([...spools.values()]);
+
+    const saved = await runTransaction(db, async (transaction) => {
+      const current = (await transaction.get(revisionRef)).data()?.revision;
+      if (current !== revision) return false;
+
+      if (change?.patch) transaction.set(spoolRef, change.patch, { merge: !change.create });
+      else if (change) transaction.delete(spoolRef);
+      if (!revision || JSON.stringify(before) !== JSON.stringify(after)) {
+        transaction.set(publicRef, { stockColors: after }, { mergeFields: ['stockColors'] });
+      }
+      transaction.set(revisionRef, { revision: uid() });
+      return true;
+    });
+    if (saved) return;
+  }
+  throw new Error('Le stock a changé pendant la mise à jour. Réessaie.');
+}
+
 const firestoreBackend = {
-  subscribe({ admin = false } = {}, onChange) {
+  subscribe({ admin = false, ownerUid } = {}, onChange) {
     const state = { ...DEFAULT_STATE };
-    const ready = { requests: false, public: false };
+    const ready = { queue: false, public: false };
     const emit = () => {
-      if (ready.requests && ready.public) onChange({ ...state });
+      if (ready.queue && ready.public) onChange({ ...state });
     };
     const unsubs = [];
 
@@ -163,14 +256,25 @@ const firestoreBackend = {
       }));
     };
 
-    listen(query(collection(db, 'requests'), orderBy('order')), (snap) => {
-      state.requests = snap.docs.map((d) => d.data());
-      ready.requests = true;
+    listen(query(collection(db, 'publicQueue'), orderBy('order')), (snap) => {
+      state.publicQueue = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      ready.queue = true;
       emit();
-    }, 'requests');
+    }, 'publicQueue');
+
+    if (admin || ownerUid) {
+      const requests = collection(db, 'requests');
+      listen(admin ? requests : query(requests, where('ownerUid', '==', ownerUid)), (snap) => {
+        state.requests = snap.docs.map(d => ({ ...d.data(), id: d.id }))
+          .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
+        emit();
+      }, 'requests');
+    }
 
     listen(doc(db, 'config', 'public'), (snap) => {
-      state.pricing = snap.exists() ? snap.data().pricing || null : null;
+      const config = snap.data();
+      state.pricing = config?.pricing ?? null;
+      state.stockColors = config?.stockColors ?? null;
       ready.public = true;
       emit();
     }, 'config/public');
@@ -188,38 +292,65 @@ const firestoreBackend = {
         emit();
       }, 'config/private');
 
-      migrateLegacyQueue().catch((e) => console.warn('Migration de queue/main échouée:', e));
+      writeStock()
+        .catch((e) => console.warn('Initialisation du stock ou migration Firestore échouée:', e));
+      migratePublicQueue()
+        .catch((e) => console.warn('Initialisation de la file publique échouée:', e));
     }
 
     return () => unsubs.forEach((u) => u());
   },
 
-  addRequest: (req) => setDoc(doc(db, 'requests', req.id), req),
-  updateRequest: (id, patch) => setDoc(doc(db, 'requests', id), patch, { merge: true }),
-  deleteRequest: (id) => deleteDoc(doc(db, 'requests', id)),
-
-  async swapRequests(idA, idB) {
-    // Échange les valeurs `order` en une seule écriture atomique.
-    const [a, b] = await Promise.all([
-      getDoc(doc(db, 'requests', idA)),
-      getDoc(doc(db, 'requests', idB)),
-    ]);
-    if (!a.exists() || !b.exists()) return;
+  addRequest(req) {
     const batch = writeBatch(db);
-    batch.update(a.ref, { order: b.data().order });
-    batch.update(b.ref, { order: a.data().order });
-    await batch.commit();
+    batch.set(requestRef(req.id), req);
+    batch.set(publicQueueRef(req.id), publicQueueFields(req));
+    return batch.commit();
   },
 
-  addSpool: (spool) => setDoc(doc(db, 'spools', spool.id), spool),
-  updateSpool: (id, patch) => setDoc(doc(db, 'spools', id), patch, { merge: true }),
-  deleteSpool: (id) => deleteDoc(doc(db, 'spools', id)),
+  updateRequest(id, patch) {
+    return runTransaction(db, async (transaction) => {
+      const ref = requestRef(id);
+      const current = (await transaction.get(ref)).data();
+      if (!current) throw new Error('Demande introuvable.');
+      transaction.update(ref, patch);
+      transaction.set(publicQueueRef(id), publicQueueFields({ ...current, ...patch }));
+    });
+  },
+
+  deleteRequest(id) {
+    const batch = writeBatch(db);
+    batch.delete(requestRef(id));
+    batch.delete(publicQueueRef(id));
+    return batch.commit();
+  },
+
+  swapRequests(idA, idB) {
+    return runTransaction(db, async (transaction) => {
+      const a = requestRef(idA);
+      const b = requestRef(idB);
+      const [first, second] = await Promise.all([transaction.get(a), transaction.get(b)]);
+      if (!first.exists() || !second.exists()) return;
+      const nextA = { ...first.data(), order: second.data().order ?? 0 };
+      const nextB = { ...second.data(), order: first.data().order ?? 0 };
+      transaction.update(a, { order: nextA.order });
+      transaction.update(b, { order: nextB.order });
+      transaction.set(publicQueueRef(idA), publicQueueFields(nextA));
+      transaction.set(publicQueueRef(idB), publicQueueFields(nextB));
+    });
+  },
+
+  addSpool: (spool) => writeStock({ id: spool.id, patch: spool, create: true }),
+  updateSpool: (id, patch) => writeStock({ id, patch }),
+  deleteSpool: (id) => writeStock({ id }),
 
   async setConfig(patch) {
     const pub = pick(patch, PUBLIC_CONFIG_KEYS);
     const priv = pick(patch, PRIVATE_CONFIG_KEYS);
     const writes = [];
-    if (Object.keys(pub).length) writes.push(setDoc(doc(db, 'config', 'public'), pub, { merge: true }));
+    if (Object.keys(pub).length) {
+      writes.push(setDoc(doc(db, 'config', 'public'), pub, { mergeFields: Object.keys(pub) }));
+    }
     if (Object.keys(priv).length) writes.push(setDoc(doc(db, 'config', 'private'), priv, { merge: true }));
     await Promise.all(writes);
   },

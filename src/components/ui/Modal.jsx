@@ -20,7 +20,7 @@ export default function Modal({ onClose, children, size = 'md' }) {
       onClick={(e) => e.target === e.currentTarget && onClose?.()}
     >
       <div
-        className={`bg-white border border-zinc-200 rounded-2xl p-6 w-full ${maxW}`}
+        className={`bg-white border border-zinc-200 rounded-2xl p-6 w-full max-h-full overflow-y-auto ${maxW}`}
         style={{ boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)' }}
       >
         {children}

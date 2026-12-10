@@ -18,7 +18,8 @@ export default function PrintProgress({ req }) {
 
   if (req.status !== 'printing') return null;
 
-  const hasEstimate = typeof req.estimate?.hours === 'number' && req.estimate.hours > 0;
+  const hours = req.durationHours ?? req.estimate?.hours;
+  const hasEstimate = typeof hours === 'number' && hours > 0;
   const totalMs = itemHours(req) * 3600000;
   const start = req.printStartedAt || now;
   const elapsed = Math.max(0, now - start);

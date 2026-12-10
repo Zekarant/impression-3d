@@ -95,11 +95,13 @@ export default async function handler(req, res) {
   const uid = caller?.localId;
   if (!uid) return res.status(401).json({ error: 'invalid_token' });
 
-  // 2. La demande (lecture publique dans les règles Firestore)
+  // 2. Lire la demande avec les droits Firestore de l'appelant.
   const docRes = await fetch(
     `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}` +
     `/databases/(default)/documents/requests/${encodeURIComponent(requestId)}`,
+    { headers: { Authorization: `Bearer ${idToken}` } },
   );
+  if (docRes.status === 403) return res.status(403).json({ error: 'request_forbidden' });
   if (docRes.status === 404) return res.status(404).json({ error: 'request_not_found' });
   if (!docRes.ok) return res.status(502).json({ error: 'firestore_error' });
   const request = decodeFields((await docRes.json()).fields || {});

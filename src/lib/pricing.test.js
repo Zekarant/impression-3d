@@ -1,6 +1,28 @@
 import { describe, it, expect } from 'vitest';
 import { estimatePrice, estimatePriceFromPrint, priceGrid, buildQuote, DEFAULT_PRICING } from './pricing';
 
+describe('tarifs par matériau', () => {
+  const pricing = { filamentPricePerKg: 20, filamentPricesByMaterial: { petg: 40, tpu: 0 }, margin: 0.1 };
+
+  it('emploie le même tarif dans les estimations, le devis et les exemples', () => {
+    const example = priceGrid(pricing, 'petg').examples[1];
+    const input = { grams: example.grams, hours: example.hours, material: 'petg' };
+    expect(priceGrid(pricing, 'petg').perKg).toBe(44);
+    expect(estimatePriceFromPrint(input, pricing).total).toBeCloseTo(example.total);
+    expect(buildQuote(input, pricing)).toMatchObject({
+      total: 7.15, breakdown: { filamentCost: 2.2, machineCost: 4.95 },
+    });
+    const stl = estimatePrice({ volumeCm3: 100, material: 'petg', density: 1.27 }, pricing);
+    expect(stl.filamentCost).toBeCloseTo(stl.grams * 0.04);
+  });
+
+  it('conserve le tarif général pour les anciens réglages et accepte une surcharge à zéro', () => {
+    expect(priceGrid(pricing, 'pla').perKg).toBe(22);
+    expect(priceGrid(pricing, 'tpu').perKg).toBe(0);
+    expect(priceGrid({ filamentPricePerKg: 25 }, 'petg').perKg).toBe(25);
+  });
+});
+
 describe('estimatePrice (à partir du volume)', () => {
   it('calcule poids, durée et prix avec les tarifs par défaut', () => {
     // 100 cm³ : volume effectif = 100 × (0,30 + 0,70 × 0,20) = 44 cm³
@@ -120,6 +142,17 @@ describe('priceGrid (grille tarifaire publique)', () => {
 });
 
 describe('buildQuote (devis du propriétaire)', () => {
+  it('conserve le détail avec marge et ajuste les centimes au total du devis', () => {
+    const quote = buildQuote({ grams: 1, hours: 0.01, total: 0.02 }, { margin: 0.1 });
+    expect(quote.breakdown).toEqual({ filamentCost: 0.03, machineCost: 0.01, adjustment: -0.02 });
+    const { filamentCost, machineCost, adjustment } = quote.breakdown;
+    expect(filamentCost + machineCost + adjustment).toBeCloseTo(quote.total);
+  });
+
+  it('conserve un forfait sans inventer de ventilation', () => {
+    const quote = buildQuote({ total: 12 });
+    expect(quote).toMatchObject({ total: 12, breakdown: null });
+  });
   it('calcule le prix depuis poids et durée avec les tarifs', () => {
     // 100 g × 25 €/kg = 2,50 € ; 2 h × 1,5 €/h = 3 € → 5,50 €
     expect(buildQuote({ grams: 100, hours: 2 })).toMatchObject({

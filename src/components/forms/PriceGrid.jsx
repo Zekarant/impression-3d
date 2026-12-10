@@ -1,74 +1,66 @@
-// Grille tarifaire publique : visible sur l'onglet « Nouvelle demande » même
-// sans être connecté, et même si l'on ne joint aucun fichier (la plupart des
-// demandes arrivent avec un simple lien). Les tarifs sont ceux réglés par le
-// propriétaire, marge incluse : ce qui est affiché est ce qui est appliqué.
-
-import { Euro, Scale, Clock } from 'lucide-react';
-import { priceGrid, DEFAULT_PRICING } from '../../lib/pricing';
+import { useState } from 'react';
+import { Clock, Scale } from 'lucide-react';
+import { MATERIALS, DEFAULT_MATERIAL, materialName } from '../../constants/materials';
+import { priceGrid } from '../../lib/pricing';
 import { formatEuros } from '../../lib/utils';
 
 export default function PriceGrid({ pricing }) {
-  const grid = priceGrid(pricing || DEFAULT_PRICING);
+  const [material, setMaterial] = useState(DEFAULT_MATERIAL);
+  const { perKg, perHour, examples } = priceGrid(pricing, material);
 
   return (
-    <div className="card p-5 mb-6">
-      <div className="flex items-center gap-2 mb-1">
-        <Euro className="w-4 h-4 text-violet-600" />
-        <h3 className="text-sm font-mono tracking-wider text-zinc-700">GRILLE TARIFAIRE</h3>
+    <section className="space-y-6" aria-label="Grille tarifaire">
+      <label className="flex flex-col gap-1.5 max-w-xs font-semibold text-sm">
+        Matériau
+        <select className="field" value={material} onChange={(e) => setMaterial(e.target.value)}>
+          {Object.entries(MATERIALS).map(([key, { name }]) => <option key={key} value={key}>{name}</option>)}
+        </select>
+      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Rate icon={Scale} label={`Filament ${materialName(material)}`} value={formatEuros(perKg)} unit="/ kg"
+              detail={`Soit ${formatEuros(perKg / 100)} pour 10 g de filament.`} />
+        <Rate icon={Clock} label="Temps machine" value={formatEuros(perHour)} unit="/ h"
+              detail="Couvre l’électricité et l’usure de la machine." />
       </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-        <Rate icon={Scale} label="Filament" value={`${formatEuros(grid.perKg)} / kg`}
-              detail={`soit ${formatEuros(grid.perKg / 100)} pour 10 g`} />
-        <Rate icon={Clock} label="Machine" value={`${formatEuros(grid.perHour)} / heure`}
-              detail="électricité et usure de la machine" />
-      </div>
-
-      <div className="text-[10px] font-mono tracking-widest text-zinc-500 mb-2">EXEMPLES</div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-[10px] font-mono tracking-wider text-zinc-400">
-              <th className="font-normal pb-1">PIÈCE</th>
-              <th className="font-normal pb-1 text-right whitespace-nowrap">POIDS</th>
-              <th className="font-normal pb-1 text-right whitespace-nowrap">DURÉE</th>
-              <th className="font-normal pb-1 text-right whitespace-nowrap">PRIX</th>
-            </tr>
-          </thead>
-          <tbody>
-            {grid.examples.map((e) => (
-              <tr key={e.label} className="border-t border-zinc-100">
-                <td className="py-2 pr-2">
-                  <div className="text-zinc-900">{e.label}</div>
-                  <div className="text-xs text-zinc-400">{e.hint}</div>
-                </td>
-                <td className="py-2 text-right font-mono text-zinc-600 whitespace-nowrap">{e.grams} g</td>
-                <td className="py-2 text-right font-mono text-zinc-600 whitespace-nowrap">{e.hours} h</td>
-                <td className="py-2 text-right font-mono font-semibold text-violet-700 whitespace-nowrap">
-                  ≈ {formatEuros(e.total)}
-                </td>
+      <div className="atelier-rate-table">
+        <h2 className="atelier-display text-3xl font-bold" id="pricing-examples">Exemples de prix</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm" aria-labelledby="pricing-examples">
+            <thead>
+              <tr className="text-right font-mono text-xs text-stone-600">
+                <th scope="col" className="text-left">Pièce</th>
+                <th scope="col">Poids</th>
+                <th scope="col">Durée</th>
+                <th scope="col">Estimation</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {examples.map(({ label, hint, grams, hours, total }) => (
+                <tr key={label}>
+                  <th scope="row" className="text-left font-semibold">{label}<span className="block font-normal text-xs text-stone-600">{hint}</span></th>
+                  <td>{grams} g</td>
+                  <td>{hours} h</td>
+                  <td className="font-semibold text-[var(--brand-solid)]">{formatEuros(total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="text-sm text-stone-600">Poids × tarif filament + durée × tarif machine. Les supports, les essais et les changements de couleur peuvent faire varier ces estimations.</p>
       </div>
-
-      <p className="mt-3 text-[11px] text-zinc-500 leading-snug">
-        Prix = poids × tarif filament + durée × tarif machine. Indicatif : supports, essais ou
-        multi-couleurs peuvent le faire varier. Le prix final est confirmé par le propriétaire.
-      </p>
-    </div>
+    </section>
   );
 }
 
-function Rate({ icon: Icon, label, value, detail }) {
+function Rate({ icon: Icon, label, value, unit, detail }) {
   return (
-    <div className="rounded-xl border border-violet-100 bg-gradient-to-br from-violet-50 to-indigo-50 px-4 py-3">
-      <div className="flex items-center gap-1.5 text-[10px] font-mono tracking-[0.2em] uppercase text-violet-700 mb-1">
-        <Icon className="w-3 h-3" /> {label}
+    <div className="atelier-rate">
+      <span className="atelier-icon"><Icon size={20} aria-hidden="true" /></span>
+      <div>
+        <h2 className="atelier-display text-xl font-bold">{label}</h2>
+        <p className="mt-1 font-mono text-3xl font-semibold">{value} <span className="text-sm text-stone-600">{unit}</span></p>
+        <p className="mt-2 text-sm text-stone-600">{detail}</p>
       </div>
-      <div className="text-lg font-bold font-mono text-zinc-900">{value}</div>
-      <div className="text-[11px] text-zinc-500">{detail}</div>
     </div>
   );
 }

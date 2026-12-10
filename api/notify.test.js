@@ -73,9 +73,17 @@ describe('api/notify', () => {
     const calls = setupFetch();
     const res = await run();
     expect(res.statusCode).toBe(200);
+    expect(calls.find(c => c.url.includes('firestore.googleapis.com')).init.headers.Authorization)
+      .toBe('Bearer good-token');
     const hook = calls.find((c) => c.url === WEBHOOK);
     expect(hook).toBeTruthy();
     expect(JSON.parse(hook.init.body).embeds[0].title).toContain('Engrenage');
+  });
+
+  it('ne transmet rien si Firestore refuse la lecture privée', async () => {
+    const calls = setupFetch({ doc: { ok: false, status: 403 } });
+    expect((await run()).statusCode).toBe(403);
+    expect(calls.some(c => c.url === WEBHOOK)).toBe(false);
   });
 
   it('le contenu vient de Firestore, jamais du corps de la requête', async () => {

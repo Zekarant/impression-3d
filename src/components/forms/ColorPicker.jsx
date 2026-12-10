@@ -1,8 +1,33 @@
 import { Palette, Layers } from 'lucide-react';
-import { PRESET_COLORS, MAX_MULTI_COLORS } from '../../constants/colors';
+import { PRESET_COLORS, MAX_MULTI_COLORS, DEFAULT_COLOR } from '../../constants/colors';
 import { cls } from '../../lib/utils';
 
-export default function ColorPicker({ mode, mono, multi, onChangeMode, onChangeMono, onChangeMulti }) {
+const colorKey = (color) => typeof color?.hex === 'string' ? color.hex.toLowerCase() : null;
+const presetsByHex = new Map(PRESET_COLORS.map(c => [colorKey(c), c]));
+
+export default function ColorPicker({ mode, mono, multi, availableColors = null, onChangeMode, onChangeMono, onChangeMulti }) {
+  const isMulti = mode === 'multi';
+  const selected = isMulti ? multi : mono ? [mono] : [];
+  const selectedKeys = selected.map(colorKey);
+  const inStock = new Set(availableColors);
+  const knownColors = new Map(presetsByHex);
+  for (const color of selected) knownColors.set(colorKey(color), color);
+  for (const hex of inStock) {
+    if (!knownColors.has(hex)) knownColors.set(hex, { hex, name: `Teinte ${hex.toUpperCase()}` });
+  }
+  const otherColors = [...knownColors.values()].filter(c => c.hex && !inStock.has(colorKey(c)));
+  const pick = (color) => {
+    if (!isMulti) {
+      onChangeMono(color);
+    } else if (selectedKeys.includes(colorKey(color))) {
+      onChangeMulti(multi.filter(c => colorKey(c) !== colorKey(color)));
+    } else if (multi.length < MAX_MULTI_COLORS) {
+      onChangeMulti([...multi, color]);
+    }
+  };
+  const swatchProps = { selectedKeys, onPick: pick, showOrder: isMulti, maxReached: isMulti && multi.length >= MAX_MULTI_COLORS };
+  const requiresConfirmation = availableColors && selected.some(c => c.hex && !inStock.has(colorKey(c)));
+
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2">
@@ -16,34 +41,27 @@ export default function ColorPicker({ mode, mono, multi, onChangeMode, onChangeM
         </ModeBtn>
       </div>
 
-      {mode === 'mono' ? (
-        <Swatches
-          selectedHexes={mono ? [mono.name] : []}
-          onPick={(c) => onChangeMono(c)}
-        />
+      {availableColors === null ? (
+        <Swatches {...swatchProps} colors={[...knownColors.values()]} />
       ) : (
         <>
-          <Swatches
-            selectedHexes={multi.map(c => c.name)}
-            onPick={(c) => {
-              const idx = multi.findIndex(x => x.name === c.name);
-              if (idx !== -1) onChangeMulti(multi.filter(x => x.name !== c.name));
-              else if (multi.length < MAX_MULTI_COLORS) onChangeMulti([...multi, c]);
-            }}
-            showOrder
-            maxReached={multi.length >= MAX_MULTI_COLORS}
-          />
-          <div className="text-xs text-zinc-500 font-mono">
-            {multi.length === 0
-              ? 'Aucune couleur sélectionnée'
-              : `${multi.length}/${MAX_MULTI_COLORS} : ${multi.map(c => c.name).join(' → ')}`}
-          </div>
+          <p className="text-sm text-stone-700">
+            {inStock.size ? 'Couleurs en stock' : 'Aucune couleur en stock pour ce matériau'}
+          </p>
+          <Swatches {...swatchProps} colors={[...inStock].map(hex => knownColors.get(hex)).concat(DEFAULT_COLOR)} />
+          {otherColors.length > 0 && (
+            <details className="text-sm text-stone-700">
+              <summary className="cursor-pointer">Autres couleurs sur demande</summary>
+              <div className="pt-2"><Swatches {...swatchProps} colors={otherColors} /></div>
+            </details>
+          )}
         </>
       )}
-
-      {mode === 'mono' && mono && (
-        <div className="text-xs text-zinc-500 font-mono">Sélection : {mono.name}</div>
-      )}
+      <p className="text-xs text-stone-700" aria-live="polite">
+        {selected.length ? selected.map(c => c.name).join(' → ') : 'Aucune couleur sélectionnée'}
+        {isMulti && ` · ${selected.length}/${MAX_MULTI_COLORS}`}
+        {requiresConfirmation && ' · Disponibilité à confirmer'}
+      </p>
     </div>
   );
 }
@@ -53,6 +71,7 @@ function ModeBtn({ active, onClick, children }) {
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={cls(
         'px-3 py-2.5 rounded-lg text-xs font-mono tracking-wider transition flex items-center justify-center gap-2 border',
         active
@@ -69,19 +88,21 @@ function ModeBtn({ active, onClick, children }) {
   );
 }
 
-function Swatches({ selectedHexes, onPick, showOrder, maxReached }) {
+function Swatches({ colors, selectedKeys, onPick, showOrder, maxReached }) {
   return (
     <div className="grid grid-cols-6 sm:grid-cols-11 gap-1.5">
-      {PRESET_COLORS.map((c) => {
-        const idx = selectedHexes.indexOf(c.name);
+      {colors.map((c) => {
+        const idx = selectedKeys.indexOf(colorKey(c));
         const selected = idx !== -1;
         const disabled = !selected && maxReached;
         return (
           <button
-            key={c.name}
+            key={colorKey(c) ?? 'any'}
             type="button"
             onClick={() => !disabled && onPick(c)}
             disabled={disabled}
+            aria-label={c.name}
+            aria-pressed={selected}
             title={c.name + (disabled ? ' (max atteint)' : '')}
             className={cls(
               'relative h-9 rounded-md transition-all',

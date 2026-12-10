@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Barlow:wght@600;700;800&family=Geist:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
 @import "tailwindcss";
 
 /* ---- Reset minimal ---- */
@@ -13,29 +13,32 @@ body {
   color: #18181b;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: #fafafa;
+  background-color: #f5f0ff;
 }
 
 /* ---- Palette ---- */
 :root {
-  --brand-from: #6366f1;   /* indigo-500 */
-  --brand-via:  #8b5cf6;   /* violet-500 */
-  --brand-to:   #a855f7;   /* purple-500 */
-  --brand-solid: #7c3aed;  /* violet-600 (fallback solide) */
-  --brand-soft: #f5f3ff;   /* violet-50  */
-  --brand-ring: rgba(124, 58, 237, 0.18);
+  --brand-from: #7136c9;
+  --brand-via: #6330b7;
+  --brand-to: #542696;
+  --brand-solid: #622bae;
+  --brand-soft: #ede3fc;
+  --brand-ring: rgb(98 43 174 / 20%);
+  --atelier-paper: #f5f0ff;
+  --atelier-surface: #fdfaff;
+  --atelier-ink: #2a1b40;
+  --atelier-muted: #5f506f;
+  --atelier-border: #dfd1f2;
 }
 
 /* ---- Backgrounds décoratifs ---- */
 .app-bg {
-  background:
-    radial-gradient(1200px 500px at 50% -200px, rgba(139, 92, 246, 0.12), transparent 60%),
-    radial-gradient(900px 400px at 100% 0%, rgba(99, 102, 241, 0.08), transparent 60%),
-    #fafafa;
+  background: var(--atelier-paper);
 }
 
 /* ---- Typographies ---- */
-.font-mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; }
+.font-mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace; }
+.atelier-display { font-family: 'Barlow', 'Geist', system-ui, sans-serif; }
 
 /* ---- Gradient util ---- */
 .brand-gradient {
@@ -70,10 +73,10 @@ body {
 .btn-primary {
   background: linear-gradient(135deg, var(--brand-from) 0%, var(--brand-via) 50%, var(--brand-to) 100%);
   color: white;
-  box-shadow: 0 4px 14px rgba(124, 58, 237, 0.25);
+  box-shadow: 0 3px 8px var(--brand-ring);
 }
 .btn-primary:hover:not(:disabled) {
-  box-shadow: 0 6px 20px rgba(124, 58, 237, 0.35);
+  box-shadow: 0 5px 13px var(--brand-ring);
   transform: translateY(-1px);
 }
 .btn-primary:active:not(:disabled) { transform: translateY(0); }
@@ -159,7 +162,7 @@ body {
   background: linear-gradient(135deg, #18181b 0%, #3f3f46 100%);
   color: #fafafa;
   border-radius: 0.75rem;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'IBM Plex Mono', monospace;
 }
 
 /* ---- Animations ---- */
@@ -191,3 +194,205 @@ body {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #e4e4e7; border-radius: 10px; }
 ::-webkit-scrollbar-thumb:hover { background: #d4d4d8; }
+
+.atelier-container {
+  width: min(100%, 73rem);
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 3vw, 2rem);
+}
+
+.atelier-header {
+  background: #f0e6fe;
+  border-bottom: 1px solid var(--atelier-border);
+  color: var(--atelier-ink);
+}
+
+.atelier-nav {
+  display: flex;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--atelier-border);
+}
+
+.atelier-home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.48fr);
+  align-items: start;
+  column-gap: clamp(2rem, 6vw, 5rem);
+  row-gap: 2rem;
+  color: var(--atelier-ink);
+}
+
+.atelier-home-intro h1 {
+  color: var(--brand-to);
+  max-width: 16ch;
+  font-size: clamp(2.35rem, 5vw, 4rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.atelier-home-intro p,
+.atelier-page-heading p {
+  color: var(--atelier-muted);
+  line-height: 1.6;
+}
+
+.atelier-home-intro p {
+  max-width: 46ch;
+  margin-block: 0.8rem 1.3rem;
+}
+
+.atelier-home-intro .btn,
+.atelier-pricing-cta .btn {
+  min-height: 2.75rem;
+  white-space: normal;
+}
+
+.atelier-home-queue {
+  padding: 1.15rem 1.25rem;
+  border: 1px solid var(--atelier-border);
+  border-radius: 0.65rem;
+  background: var(--brand-soft);
+}
+
+.atelier-home-queue dl { margin-block: 0.7rem 0.85rem; }
+.atelier-home-queue dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding-block: 0.45rem;
+  border-bottom: 1px solid var(--atelier-border);
+  font-size: 0.875rem;
+}
+.atelier-home-queue dd { font-weight: 600; }
+
+.atelier-home-steps {
+  padding-top: 1.35rem;
+  border-top: 1px solid var(--atelier-border);
+}
+
+.atelier-home-steps ol {
+  display: grid;
+  gap: 1rem;
+  margin-block: 1rem 1.25rem;
+}
+
+.atelier-home-steps li { display: flex; align-items: flex-start; gap: 0.75rem; }
+.atelier-home-steps p { margin-top: 0.15rem; color: var(--atelier-muted); }
+.atelier-step-number {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand-solid);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.atelier-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--brand-solid);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.atelier-rate,
+.atelier-rate-table,
+.atelier-pricing-cta {
+  padding: clamp(1rem, 3vw, 1.65rem);
+  border: 1px solid var(--atelier-border);
+  border-radius: 0.85rem;
+  background: var(--atelier-surface);
+  color: var(--atelier-ink);
+}
+
+.atelier-pricing-cta p { margin-top: 0.35rem; color: var(--atelier-muted); }
+
+.atelier-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.55rem;
+  height: 2.55rem;
+  border-radius: 0.55rem;
+  color: var(--brand-solid);
+  background: var(--brand-soft);
+}
+
+.atelier-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--brand-solid);
+  font-weight: 600;
+}
+
+.atelier-link:hover { text-decoration: underline; }
+.atelier-page-heading { padding-block: 0.5rem; }
+.atelier-page-heading h1 { color: var(--brand-to); }
+.atelier-page-heading p { max-width: 62ch; margin-top: 0.75rem; }
+.atelier-rate { display: flex; align-items: flex-start; gap: 1rem; }
+.atelier-rate-table > * + * { margin-top: 0.85rem; }
+.atelier-rate-table tr { border-bottom: 1px solid var(--atelier-border); }
+.atelier-rate-table th, .atelier-rate-table td { padding: 0.65rem 0; }
+.atelier-rate-table th + th, .atelier-rate-table td {
+  padding-left: 0.35rem;
+  text-align: right;
+  white-space: nowrap;
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+.atelier-pricing-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.atelier-quote {
+  margin-top: 1rem;
+  padding: clamp(0.75rem, 3vw, 1.15rem);
+  border: 1px solid var(--atelier-border);
+  border-radius: 0.75rem;
+  background: var(--atelier-surface);
+  color: var(--atelier-ink);
+}
+
+.atelier-quote-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  color: var(--brand-solid);
+}
+
+.atelier-quote-lines {
+  margin-top: 0.6rem;
+  border-top: 1px solid var(--atelier-border);
+  padding-top: 0.35rem;
+  font-size: 0.875rem;
+}
+
+.atelier-quote-lines > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-block: 0.25rem;
+}
+
+.atelier-quote-lines dd { white-space: nowrap; text-align: right; }
+
+@media (max-width: 699px) {
+  .atelier-home { grid-template-columns: 1fr; }
+}

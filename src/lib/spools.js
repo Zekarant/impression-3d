@@ -2,6 +2,8 @@
 // la bobine correspondant à une couleur demandée, et lignes de consommation
 // proposées quand le propriétaire termine une impression.
 
+import { materialName } from '../constants/materials';
+
 export const LOW_STOCK_RATIO = 0.12; // alerte si remaining/total < 12 %
 export const LOW_STOCK_ABS = 80;     // ou si remaining < 80 g
 
@@ -10,6 +12,21 @@ export const isLow = (s) =>
   (s.totalGrams > 0 && s.remainingGrams / s.totalGrams < LOW_STOCK_RATIO);
 
 const round1 = (n) => Math.round(n * 10) / 10;
+
+// Projection publique sans noms de bobines, quantités, ni identifiants.
+// null signifie qu'aucune bobine n'a été renseignée.
+export function availableSpoolColors(spools) {
+  if (!spools.length) return null;
+  const colors = new Map();
+  for (const { material, colorHex, remainingGrams } of spools) {
+    if (!(remainingGrams > 0) || !materialName(material) || !/^#[0-9a-f]{6}$/i.test(colorHex)) continue;
+    if (!colors.has(material)) colors.set(material, new Set());
+    colors.get(material).add(colorHex.toLowerCase());
+  }
+  return Object.fromEntries([...colors.keys()].sort().map(material => [
+    material, [...colors.get(material)].sort(),
+  ]));
+}
 
 const hexToRgb = (hex) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');

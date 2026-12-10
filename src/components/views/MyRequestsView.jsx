@@ -12,6 +12,7 @@ import PrintProgress from '../request/PrintProgress';
 import QuoteDetails from '../request/QuoteDetails';
 import QueuePauseNotice from '../request/QueuePauseNotice';
 import FileAttachment from '../request/FileAttachment';
+import CompletionPhoto from '../request/CompletionPhoto';
 import NotificationPrompt from '../auth/NotificationPrompt';
 
 const actionPriority = { quoted: 2, completed: 1 };
@@ -236,6 +237,7 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote,
         )}
 
         {isPickedUp && paymentText && <div className="mt-2">{paymentText}</div>}
+        {(isReady || isPickedUp) && req.hasCompletionPhoto && <CompletionPhoto requestId={req.id} />}
 
         {(showCancelLink || (onEdit && canEditRequest(req.status))) && (
           <div className="mt-3 flex flex-wrap items-center gap-3">

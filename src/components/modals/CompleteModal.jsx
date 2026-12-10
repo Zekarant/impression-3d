@@ -1,32 +1,52 @@
 import { useId, useState } from 'react';
-import { CheckCircle2, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Camera } from 'lucide-react';
 import Modal from '../ui/Modal';
 import { materialName } from '../../constants/materials';
 import { buildUsageRows } from '../../lib/spools';
+import { prepareCompletionPhoto } from '../../lib/completion-photo';
 
 // Ouverte quand le propriétaire termine une impression : il indique quelle
 // bobine a servi et combien de grammes, pour décompter le stock.
 // La plupart des demandes arrivent avec un simple lien (donc sans estimation) :
 // le poids est alors à saisir, en lisant le slicer ou l'écran de l'imprimante.
 // Tout est optionnel : on peut terminer sans décompter.
-export default function CompleteModal({ request, spools, onConfirm, onSkip, onClose, failed = false }) {
+export default function CompleteModal({ request, spools, onConfirm, onClose, failed = false, canAttachPhoto = false }) {
   const titleId = useId();
   const [rows, setRows] = useState(() => {
     const suggested = buildUsageRows(request, spools);
     return failed ? suggested.map(row => ({ ...row, grams: '' })) : suggested;
   });
   const [saving, setSaving] = useState(false);
+  const [photo, setPhoto] = useState('');
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const showUsage = failed || spools.length > 0;
+  const busy = saving || preparingPhoto;
 
   const setRow = (i, patch) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const spoolById = (id) => spools.find((s) => s.id === id);
   const hasUsage = rows.some((r) => r.spoolId && Number(r.grams) > 0);
 
+  const choosePhoto = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    event.target.value = '';
+    setPhotoError('');
+    setPreparingPhoto(true);
+    try {
+      setPhoto(await prepareCompletionPhoto(file));
+    } catch (error) {
+      setPhotoError(error.message);
+    } finally {
+      setPreparingPhoto(false);
+    }
+  };
+
   const save = async (rowsToRecord) => {
-    if (saving) return;
+    if (busy) return;
     setSaving(true);
     try {
-      if (rowsToRecord) await onConfirm(rowsToRecord);
-      else await onSkip();
+      await onConfirm(rowsToRecord, photo || null);
     } finally {
       setSaving(false);
     }
@@ -39,17 +59,18 @@ export default function CompleteModal({ request, spools, onConfirm, onSkip, onCl
           : <><CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> Impression terminée</>}
       </div>
       <h3 className="text-2xl font-bold text-zinc-900 mb-1">{request.partName}</h3>
-      <p className="text-sm text-zinc-500 mb-4">
+      {showUsage && <p className="text-sm text-zinc-500 mb-4">
         {failed
           ? 'Indique le filament consommé pendant cette tentative. La pièce retourne en file avec son devis.'
           : "Indique les bobines utilisées et leur consommation. Tu trouveras le poids dans ton slicer ou sur l’écran de l’imprimante."}
-      </p>
+      </p>}
 
       <form onSubmit={(event) => {
         event.preventDefault();
-        if (failed || hasUsage) save(rows);
+        if (!showUsage) save(null);
+        else if (failed || hasUsage) save(rows);
       }}>
-      <fieldset className="space-y-3" disabled={saving}>
+      {showUsage && <fieldset className="space-y-3" disabled={saving}>
         {rows.map((r, i) => {
           const spool = spoolById(r.spoolId);
           const over = spool && Number(r.grams) > spool.remainingGrams;
@@ -98,13 +119,34 @@ export default function CompleteModal({ request, spools, onConfirm, onSkip, onCl
             </div>
           );
         })}
-      </fieldset>
+      </fieldset>}
+
+      {canAttachPhoto && !failed && (
+        <fieldset className="mt-4 space-y-2 rounded-xl border border-stone-200 p-3" disabled={busy}>
+          <legend className="px-1 text-sm font-semibold">Photo de la pièce (facultative)</legend>
+          <p className="text-sm text-stone-700">Visible dans « Mes demandes » par le demandeur.</p>
+          {photo && <img src={photo} alt="Aperçu de la photo à envoyer"
+            className="max-h-48 max-w-full rounded-lg object-contain" />}
+          <div className="flex flex-wrap gap-2">
+            <label className="btn btn-secondary min-h-11 cursor-pointer has-[:focus-visible]:outline-2">
+              <Camera size={17} aria-hidden="true" />
+              {photo ? 'Changer la photo' : 'Ajouter une photo'}
+              <input type="file" accept="image/*" className="sr-only" onChange={choosePhoto} />
+            </label>
+            {photo && <button type="button" className="btn btn-ghost" onClick={() => { setPhoto(''); setPhotoError(''); }}>
+              Retirer la photo
+            </button>}
+          </div>
+          {preparingPhoto && <p role="status" className="text-sm text-stone-600">Préparation de la photo…</p>}
+          {photoError && <p role="alert" className="text-sm text-rose-700">{photoError}</p>}
+        </fieldset>
+      )}
 
       <div className="flex flex-wrap gap-2 mt-6 justify-end">
         <button type="button" onClick={onClose} disabled={saving} className="btn btn-secondary">Annuler</button>
-        {!failed && <button type="button" onClick={() => save(null)} disabled={saving} className="btn btn-secondary">Terminer sans décompter</button>}
-        <button type="submit" disabled={saving || (!failed && !hasUsage)} className="btn btn-primary">
-          {saving ? 'Enregistrement…' : failed ? 'Remettre en file' : 'Terminer et décompter'}
+        {!failed && showUsage && <button type="button" onClick={() => save(null)} disabled={busy} className="btn btn-secondary">Terminer sans décompter</button>}
+        <button type="submit" disabled={busy || (showUsage && !failed && !hasUsage)} className="btn btn-primary">
+          {saving ? 'Enregistrement…' : failed ? 'Remettre en file' : showUsage ? 'Terminer et décompter' : 'Marquer la pièce prête'}
         </button>
       </div>
       </form>

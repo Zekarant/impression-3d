@@ -212,17 +212,30 @@ function ensureLegacyMigration() {
 
 const requestRef = (id) => doc(db, 'requests', id);
 const publicQueueRef = (id) => doc(db, 'publicQueue', id);
+const photoRef = (id) => doc(db, 'requests', id, 'photos', 'completion');
 const messagesRef = (id) => collection(db, 'requests', id, 'messages');
 
-function changeCloudRequest(id, apply) {
+function writeCloudRequest(transaction, id, current, patch, photo) {
+  let next = patch;
+  if (photo) {
+    transaction.set(photoRef(id), { image: photo });
+    next = { ...patch, hasCompletionPhoto: true };
+  } else if (current.hasCompletionPhoto && patch.status && !['completed', 'picked_up'].includes(patch.status)) {
+    transaction.delete(photoRef(id));
+    next = { ...patch, hasCompletionPhoto: false };
+  }
+  transaction.update(requestRef(id), next);
+  transaction.set(publicQueueRef(id), publicQueueFields({ ...current, ...next }));
+}
+
+function changeCloudRequest(id, apply, photo) {
   return runTransaction(db, async (transaction) => {
     const ref = requestRef(id);
     const current = (await transaction.get(ref)).data();
     if (!current) throw new Error('Demande introuvable.');
     const patch = await apply(current, transaction);
     if (!Object.keys(patch).length) return;
-    transaction.update(ref, patch);
-    transaction.set(publicQueueRef(id), publicQueueFields({ ...current, ...patch }));
+    writeCloudRequest(transaction, id, current, patch, photo);
   });
 }
 
@@ -406,8 +419,7 @@ const firestoreBackend = {
           spools.set(id, { ...spools.get(id), remainingGrams });
           transaction.update(doc(db, 'spools', id), { remainingGrams });
         }
-        transaction.update(ref, patch);
-        transaction.set(publicQueueRef(id), publicQueueFields({ ...current, ...patch }));
+        writeCloudRequest(transaction, id, current, patch);
         return { changed: refunds.length > 0 };
       });
     }
@@ -421,8 +433,13 @@ const firestoreBackend = {
     return changeCloudRequest(expected.id, current => requestEditPatch(current, expected, changes));
   },
 
-  recordPrintOutcome(expected, rows, failed) {
+  recordPrintOutcome(expected, rows, failed, photo) {
     const now = Date.now();
+    if (!failed && rows === null) {
+      return changeCloudRequest(expected.id, current =>
+        buildPrintOutcome(current, expected, null, now, new Map(), false).requestPatch,
+      photo).then(() => ({ used: [], lowSpools: [] }));
+    }
     return transactStock(async (transaction, spools) => {
       const ref = requestRef(expected.id);
       const current = (await transaction.get(ref)).data();
@@ -432,8 +449,7 @@ const firestoreBackend = {
         spools.set(id, { ...spools.get(id), remainingGrams });
         transaction.update(doc(db, 'spools', id), { remainingGrams });
       }
-      transaction.update(ref, requestPatch);
-      transaction.set(publicQueueRef(expected.id), publicQueueFields({ ...current, ...requestPatch }));
+      writeCloudRequest(transaction, expected.id, current, requestPatch, failed ? null : photo);
       return { changed: patches.length > 0, result };
     });
   },
@@ -442,6 +458,7 @@ const firestoreBackend = {
     const batch = writeBatch(db);
     batch.delete(requestRef(id));
     batch.delete(publicQueueRef(id));
+    batch.delete(photoRef(id));
     await batch.commit();
     try {
       await deleteMessages(id);

@@ -188,9 +188,12 @@ export default function PrintQueueApp() {
       setQuoteSource(req);
       return;
     }
-    if (req && patch.status === 'completed' && spools.length > 0 && !req.filamentUsed?.length) {
-      setPrintOutcome({ request: req, failed: false });
-      return;
+    if (req && patch.status === 'completed') {
+      if (req.status === 'completed') return;
+      if ((spools.length > 0 && !req.filamentUsed?.length) || (auth.enabled && req.ownerUid)) {
+        setPrintOutcome({ request: req, failed: false });
+        return;
+      }
     }
     const refundFilament = req?.filamentUsed?.length && patch.status && !['completed', 'picked_up'].includes(patch.status);
     const expected = patch.status || 'urgent' in patch ? req : undefined;
@@ -225,19 +228,13 @@ export default function PrintQueueApp() {
     }
   };
 
-  const savePrintOutcome = async (rows) => {
+  const savePrintOutcome = async (rows, photo) => {
     const { request, failed } = printOutcome;
     try {
-      let outcome = { lowSpools: [], used: [] };
-      if (!failed && rows === null) {
-        await updateRequest(request.id, { status: 'completed', completedAt: Date.now() }, request);
-      } else {
-        outcome = await recordPrintOutcome(request, rows, failed);
-      }
+      const { lowSpools, used } = await recordPrintOutcome(request, rows, failed, photo);
       setPrintOutcome(null);
       if (!failed) notifyServerEvent(request.id, 'ready');
       const status = failed ? 'Échec enregistré · pièce remise en file' : 'Impression terminée';
-      const { lowSpools, used } = outcome;
       showToast(status + (lowSpools.length ? ` · stock bas : ${lowSpools.join(', ')}` : used.length ? ' · stock mis à jour' : ''));
     } catch (e) {
       console.error('Échec de l’enregistrement de la tentative :', e);
@@ -458,10 +455,10 @@ export default function PrintQueueApp() {
       {printOutcome && isAdmin && (
         <CompleteModal
           request={printOutcome.request}
-          spools={spools}
+            spools={printOutcome.failed || !printOutcome.request.filamentUsed?.length ? spools : []}
           failed={printOutcome.failed}
+            canAttachPhoto={auth.enabled && Boolean(printOutcome.request.ownerUid)}
           onConfirm={savePrintOutcome}
-          onSkip={() => savePrintOutcome(null)}
           onClose={() => setPrintOutcome(null)}
         />
       )}

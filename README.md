@@ -126,6 +126,10 @@ Quand le propriétaire passe une demande à **Terminé** (et qu'au moins une bob
 - La consommation enregistrée s'affiche (propriétaire uniquement) sur la carte de la demande, par ex. « 20 g · PLA noir ».
 - Si on remet ensuite la demande en file, le filament est **restitué** à la bobine (`filamentUsed` mémorise ce qui a été retiré).
 
+### Photo de la pièce terminée
+
+Quand tu marques une pièce prête dans **Admin**, tu peux ajouter une photo, avec ou sans décompte du filament. Le demandeur peut l’ouvrir dans **Mes demandes**, y compris après le retrait. La photo est réservée à l’admin et au compte lié à la demande. Elle est enregistrée avec le statut de fin et retirée si la pièce est remise en file. Publie les nouvelles règles Firestore pour activer le partage.
+
 ### Échec d’impression
 
 Dans **Admin → En impression**, choisis **Impression échouée**. Tu peux noter le filament consommé avec ou sans bobine associée, ou laisser le poids inconnu. La même demande reprend sa place dans la file avec son devis. L’historique des échecs est visible dans l’admin. Le filament d’une tentative échouée reste décompté, y compris si l’impression suivante est annulée ou remise en file.

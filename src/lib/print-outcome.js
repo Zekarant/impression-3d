@@ -25,7 +25,9 @@ export function buildPrintOutcome(current, expected, rows, now, spools, failed) 
       .map(patch => spools.get(patch.id).name),
   };
   if (!failed) {
-    return { patches, result, requestPatch: { status: 'completed', filamentUsed: used, completedAt: now } };
+    const requestPatch = { status: 'completed', completedAt: now };
+    if (rows !== null) requestPatch.filamentUsed = used;
+    return { patches, result, requestPatch };
   }
 
   const total = usage.reduce((sum, row) => sum + row.grams, 0);

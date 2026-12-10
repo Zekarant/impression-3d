@@ -206,6 +206,30 @@ service cloud.firestore {
         || isRequesterMessageUpdate(requestId);
       allow delete: if isAdmin();
 
+      match /photos/{photoId} {
+        function sharedCompletionPhoto(original) {
+          return original is map && original.get('hasCompletionPhoto', false) == true
+            && original.status in ['completed', 'picked_up'];
+        }
+
+        function requesterCanReadPhoto() {
+          let original = get(requestPath(requestId)).data;
+          return signedIn() && sharedCompletionPhoto(original) && original.ownerUid == request.auth.uid;
+        }
+
+        function validCompletionPhoto() {
+          let original = getAfter(requestPath(requestId)).data;
+          let data = request.resource.data;
+          return sharedCompletionPhoto(original) && original.status == 'completed' && original.ownerUid is string
+            && data.keys().hasOnly(['image']) && data.image is string && data.image.size() <= 800000
+            && data.image.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$');
+        }
+
+        allow get: if photoId == 'completion' && (isAdmin() || requesterCanReadPhoto());
+        allow create, update: if photoId == 'completion' && isAdmin() && validCompletionPhoto();
+        allow delete: if photoId == 'completion' && isAdmin();
+      }
+
       match /messages/{messageId} {
         allow read: if isAdmin() || ownsRequest(requestId);
         allow create: if canCreateMessage(requestId, messageId);

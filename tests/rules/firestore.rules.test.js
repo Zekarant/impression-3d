@@ -572,6 +572,65 @@ describe('clôture d’une demande', () => {
   });
 });
 
+describe('photo privée de la pièce terminée', () => {
+  const photoDoc = (db, id = 'r1') => doc(db, 'requests', id, 'photos', 'completion');
+  const image = 'data:image/jpeg;base64,' + 'A'.repeat(650_000);
+
+  it('publie la photo dans la même opération que la fin, sans exposer de référence dans la file', async () => {
+    const request = newRequest({ status: 'printing', printStartedAt: Date.now() });
+    await seedRequest(request);
+    const owner = admin();
+    const requester = ada();
+    stockContext.db = owner;
+
+    await assertFails(setDoc(photoDoc(owner), { image }));
+    await assertFails(setDoc(photoDoc(requester), { image }));
+    await assertFails(changeRequest(requester, request.id, { hasCompletionPhoto: true }));
+    await storage.recordPrintOutcome(request, null, false, image);
+
+    const ready = (await getDoc(doc(owner, 'requests', request.id))).data();
+    expect(ready).toMatchObject({ status: 'completed', hasCompletionPhoto: true });
+    expect(ready).not.toHaveProperty('image');
+    expect((await assertSucceeds(getDoc(photoDoc(requester)))).data().image).toBe(image);
+    await assertFails(getDoc(photoDoc(anon())));
+    await assertFails(getDoc(photoDoc(bob())));
+    await assertFails(updateDoc(photoDoc(requester), { image }));
+    const publicEntry = (await getDoc(doc(anon(), 'publicQueue', request.id))).data();
+    expect(publicEntry).not.toHaveProperty('hasCompletionPhoto');
+    expect(publicEntry).not.toHaveProperty('image');
+
+    await storage.updateRequest(request.id, { status: 'picked_up' }, ready);
+    await assertSucceeds(getDoc(photoDoc(requester)));
+    await storage.updateRequest(request.id, { status: 'accepted', completedAt: null });
+    expect((await getDoc(photoDoc(owner))).exists()).toBe(false);
+    await assertFails(getDoc(photoDoc(requester)));
+  });
+
+  it('décompte le filament avec la photo et la supprime lors de la suppression de la demande', async () => {
+    const request = newRequest({ status: 'printing', printStartedAt: Date.now() });
+    await seedRequest(request);
+    const owner = admin();
+    stockContext.db = owner;
+    await storage.addSpool({ id: 's1', name: 'PLA noir', material: 'pla', colorHex: '#1a1a1a', totalGrams: 1000, remainingGrams: 1000 });
+
+    await storage.recordPrintOutcome(request, [{ spoolId: 's1', grams: 15 }], false, 'data:image/jpeg;base64,AAAA');
+    expect((await getDoc(doc(owner, 'spools', 's1'))).data().remainingGrams).toBe(985);
+    await assertSucceeds(getDoc(photoDoc(ada())));
+    await storage.deleteRequest(request.id);
+    expect((await getDoc(photoDoc(owner))).exists()).toBe(false);
+  });
+
+  it('rejette une photo invalide sans marquer la pièce prête', async () => {
+    const request = newRequest({ status: 'printing' });
+    await seedRequest(request);
+    const owner = admin();
+    stockContext.db = owner;
+    await assertFails(storage.recordPrintOutcome(request, null, false, 'https://example.net/photo.jpg'));
+    expect((await getDoc(doc(owner, 'requests', request.id))).data().status).toBe('printing');
+    expect((await getDoc(photoDoc(owner))).exists()).toBe(false);
+  });
+});
+
 describe('config', () => {
   it('publie la reprise et bloque un lancement pendant la pause, même depuis un onglet non synchronisé', async () => {
     const queuePausedUntil = Date.now() + 3_600_000;

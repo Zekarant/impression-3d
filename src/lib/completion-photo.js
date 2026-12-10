@@ -1,0 +1,46 @@
+import { doc, getDocFromServer } from 'firebase/firestore';
+import { db } from '../firebase/config';
+
+const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
+const MAX_SIDE = 1600;
+const MAX_DATA_LENGTH = 800_000;
+const JPEG_PREFIX = 'data:image/jpeg;base64,';
+
+export async function prepareCompletionPhoto(file) {
+  if (!/^image\/(?:jpeg|png|webp|heic|heif|avif)$/.test(file.type)) {
+    throw new Error('Choisis une photo JPEG, PNG ou WebP.');
+  }
+  if (file.size > MAX_SOURCE_BYTES) throw new Error('Choisis une photo de 20 Mo maximum.');
+
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, MAX_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d', { alpha: false });
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    // Le réencodage retire les métadonnées intégrées à la photo d’origine.
+    for (const quality of [0.85, 0.65]) {
+      const photo = canvas.toDataURL('image/jpeg', quality);
+      if (photo.startsWith(JPEG_PREFIX) && photo.length <= MAX_DATA_LENGTH) return photo;
+    }
+  } catch {
+    throw new Error('Cette photo ne peut pas être ouverte. Essaie avec une image JPEG ou PNG.');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  throw new Error('La photo reste trop volumineuse. Essaie avec une image plus petite.');
+}
+
+export async function loadCompletionPhoto(requestId) {
+  const snap = await getDocFromServer(doc(db, 'requests', requestId, 'photos', 'completion'));
+  const image = snap.data()?.image;
+  if (typeof image !== 'string' || !image.startsWith(JPEG_PREFIX)) throw new Error('Photo introuvable.');
+  return image;
+}

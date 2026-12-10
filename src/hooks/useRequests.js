@@ -102,8 +102,8 @@ export function useRequests({ admin = false, ownerUid } = {}) {
     return storage.editRequest(expected, patch);
   }, [ownerUid]);
 
-  const recordPrintOutcome = useCallback((request, rows, failed) =>
-    storage.recordPrintOutcome(request, rows, failed), []);
+  const recordPrintOutcome = useCallback((request, rows, failed, photo) =>
+    storage.recordPrintOutcome(request, rows, failed, photo), []);
 
   // Annulation par l'auteur (règles Firestore : seulement si « pending »).
   const cancelRequest = useCallback((id) => storage.updateRequest(id, { status: 'cancelled' }), []);

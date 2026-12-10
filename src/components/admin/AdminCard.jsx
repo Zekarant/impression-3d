@@ -7,6 +7,7 @@ import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
 import FileAttachment from '../request/FileAttachment';
 import UrgentBadge from '../request/UrgentBadge';
+import CompletionPhoto from '../request/CompletionPhoto';
 
 export default function AdminCard({ req, position, scheduleEntry, compact, children, onDiscussion, showCompletionDate }) {
   return (
@@ -84,6 +85,7 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
             </div>
           )}
           {!compact && req.status === 'printing' && <PrintProgress req={req} />}
+          {req.hasCompletionPhoto && ['completed', 'picked_up'].includes(req.status) && <CompletionPhoto requestId={req.id} />}
           {!compact && req.status === 'accepted' && scheduleEntry && (
             <div className="mt-1.5 text-[11px] font-mono text-zinc-500 inline-flex items-center gap-1.5">
               <CalendarClock className="w-3 h-3 text-zinc-400" />

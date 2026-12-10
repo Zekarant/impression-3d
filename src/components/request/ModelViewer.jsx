@@ -19,7 +19,8 @@ export default function ModelViewer({ file }) {
 
   const isSTL = /\.stl$/i.test(file?.name || '');
   const is3MF = /\.3mf$/i.test(file?.name || '');
-  const hasSource = Boolean(file?.fileId || file?.url || file?.data);
+  const localFile = file instanceof Blob;
+  const hasSource = localFile || Boolean(file?.fileId || file?.url || file?.data);
   const canPreview = Boolean(hasSource && (isSTL || is3MF));
 
   useEffect(() => {
@@ -40,10 +41,15 @@ export default function ModelViewer({ file }) {
         const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
 
         setStep('Récupération du fichier…');
-        const dataUrl = await loadRequestFile(file);
-        if (!dataUrl) throw new Error('fichier introuvable (aucun contenu)');
-        const res = await fetch(dataUrl);
-        const buffer = await res.arrayBuffer();
+        let buffer;
+        if (localFile) {
+          buffer = await file.arrayBuffer();
+        } else {
+          const dataUrl = await loadRequestFile(file);
+          if (!dataUrl) throw new Error('fichier introuvable (aucun contenu)');
+          const res = await fetch(dataUrl);
+          buffer = await res.arrayBuffer();
+        }
         if (disposed) return;
 
         setStep('Analyse du modèle…');
@@ -124,13 +130,15 @@ export default function ModelViewer({ file }) {
         renderer.domElement?.parentNode?.removeChild(renderer.domElement);
       }
     };
-  }, [open, file, isSTL, is3MF, canPreview]);
+  }, [open, file, isSTL, is3MF, canPreview, localFile]);
 
   if (!canPreview) return null;
 
   return (
     <div className="mt-2">
       <button
+        type="button"
+        aria-expanded={open}
         onClick={() => setOpen(o => !o)}
         className="text-[11px] font-mono tracking-wider text-violet-700 hover:text-violet-900 inline-flex items-center gap-1.5"
       >

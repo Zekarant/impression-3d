@@ -33,11 +33,11 @@ export default function ColorPicker({ mode, mono, multi, availableColors = null,
       <div className="grid grid-cols-2 gap-2">
         <ModeBtn active={mode === 'mono'} onClick={() => onChangeMode('mono')}>
           <span className="w-3.5 h-3.5 rounded-full border border-current inline-block" />
-          MONOCHROME
+          Une couleur
         </ModeBtn>
         <ModeBtn active={mode === 'multi'} onClick={() => onChangeMode('multi')}>
           <Layers className="w-3.5 h-3.5" />
-          MULTI-COULEURS
+          Multicolore
         </ModeBtn>
       </div>
 
@@ -73,7 +73,7 @@ function ModeBtn({ active, onClick, children }) {
       onClick={onClick}
       aria-pressed={active}
       className={cls(
-        'px-3 py-2.5 rounded-lg text-xs font-mono tracking-wider transition flex items-center justify-center gap-2 border',
+        'min-h-11 px-2 py-2 rounded-lg text-sm font-medium transition flex items-center justify-center gap-2 border',
         active
           ? 'border-transparent text-white'
           : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300',

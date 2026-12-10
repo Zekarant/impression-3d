@@ -6,6 +6,7 @@ import ColorSwatches from '../request/ColorSwatches';
 import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
 import FileAttachment from '../request/FileAttachment';
+import UrgentBadge from '../request/UrgentBadge';
 
 export default function AdminCard({ req, position, scheduleEntry, compact, children, onDiscussion }) {
   return (
@@ -20,6 +21,7 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h4 className="font-semibold text-zinc-900 text-base leading-tight">{req.partName}</h4>
+            <UrgentBadge entry={req} />
             {req.quantity > 1 && (
               <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700">×{req.quantity}</span>
             )}

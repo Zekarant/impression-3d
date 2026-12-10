@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, FileText, GripVertical, Play, Trash2, XCircle } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileText, Flag, GripVertical, Play, Trash2, XCircle } from 'lucide-react';
 import { cls } from '../../lib/utils';
 import AdminActions from './AdminActions';
 import AdminCard from './AdminCard';
@@ -52,6 +52,7 @@ export default function AdminQueue({
           <ol className="space-y-2">
             {requests.map((req, index) => {
               const side = dropTarget?.id === req.id ? dropTarget.side : null;
+              const isUrgent = req.urgent === true;
               return (
                 <li
                   key={req.id}
@@ -119,6 +120,15 @@ export default function AdminQueue({
                         ]}
                       />
                     </div>
+                    <button
+                      type="button"
+                      className="mt-2 btn btn-secondary px-2.5 py-1.5 text-xs"
+                      disabled={saving}
+                      onClick={() => onUpdate(req.id, { urgent: !isUrgent })}
+                    >
+                      <Flag size={14} aria-hidden="true" />
+                      {isUrgent ? 'Retirer l’urgence' : 'Marquer comme urgente'}
+                    </button>
                   </AdminCard>
                 </li>
               );

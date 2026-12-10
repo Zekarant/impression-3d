@@ -2,6 +2,7 @@ import { CalendarClock, Search } from 'lucide-react';
 import RequestCard from '../request/RequestCard';
 import PrintProgress from '../request/PrintProgress';
 import QueuePauseNotice from '../request/QueuePauseNotice';
+import UrgentBadge from '../request/UrgentBadge';
 import EmptyState from '../ui/EmptyState';
 import StatusBadge from '../ui/StatusBadge';
 import { formatDateTime } from '../../lib/utils';
@@ -91,7 +92,10 @@ function PublicQueueCard({ entry, position, scheduleEntry }) {
     <article className="card p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">{position ? `Position ${position} dans la file` : 'Demande d’impression'}</h2>
-        <StatusBadge status={entry.status} />
+        <div className="flex flex-wrap items-center gap-2">
+          <UrgentBadge entry={entry} />
+          <StatusBadge status={entry.status} />
+        </div>
       </div>
       {entry.status === 'accepted' && scheduleEntry && (
         <p className="mt-2 flex items-center gap-1.5 text-sm text-stone-700">

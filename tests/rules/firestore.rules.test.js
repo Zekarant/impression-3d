@@ -585,6 +585,51 @@ describe('config', () => {
 });
 
 describe('réorganisation de la file', () => {
+  it('réserve le marquage urgent au propriétaire et le conserve lors d’un déplacement manuel', async () => {
+    const now = Date.now();
+    const owner = admin();
+    const queue = [
+      newRequest({ id: 'a', status: 'accepted', order: 10, estimate: { hours: 2 } }),
+      newRequest({ id: 'b', status: 'accepted', order: 20, estimate: { hours: 1 } }),
+    ];
+    await Promise.all(queue.map(request => writeRequest(owner, request)));
+    const readPublic = async () => (await getDocs(query(collection(anon(), 'publicQueue'), orderBy('order'))))
+      .docs.map(entry => ({ id: entry.id, ...entry.data() }));
+    const entry = doc(anon(), 'publicQueue', 'b');
+
+    await assertFails(changeRequest(ada(), 'b', { urgent: true }));
+    await assertFails(updateDoc(doc(ada(), 'publicQueue', 'b'), { urgent: true }));
+    stockContext.db = owner;
+    await storage.updateRequest('b', { urgent: true }, queue[1]);
+    expect((await getDoc(entry)).data()).toEqual({
+      status: 'accepted', order: 20, durationHours: 1, printStartedAt: null, urgent: true,
+    });
+    expect(computeSchedule(await readPublic(), now).b.startAt).toBe(now + 2 * 3_600_000);
+
+    await storage.reorderQueue(planQueueMove(queue, 'b', 'a', 'before'));
+    const reordered = await readPublic();
+    expect(reordered.map(request => request.id)).toEqual(['b', 'a']);
+    expect(reordered[0].urgent).toBe(true);
+    expect(computeSchedule(reordered, now).b.startAt).toBe(now);
+
+    await storage.updateRequest('b', { urgent: false });
+    expect((await getDoc(entry)).data()).not.toHaveProperty('urgent');
+    expect((await readPublic()).map(request => request.id)).toEqual(['b', 'a']);
+  });
+
+  it('affiche l’urgence pendant l’impression et la retire de la projection publique à la fin', async () => {
+    const owner = admin();
+    stockContext.db = owner;
+    const request = newRequest({ status: 'accepted', urgent: true });
+    await writeRequest(owner, request);
+    const entry = doc(anon(), 'publicQueue', request.id);
+
+    await storage.updateRequest(request.id, { status: 'printing' });
+    expect((await getDoc(entry)).data()).toMatchObject({ status: 'printing', urgent: true });
+    await storage.updateRequest(request.id, { status: 'completed' });
+    expect((await getDoc(entry)).data()).not.toHaveProperty('urgent');
+  });
+
   it('publie atomiquement le nouvel ordre et recalcule les délais après la pause', async () => {
     const now = Date.now();
     const resumes = now + 3_600_000;

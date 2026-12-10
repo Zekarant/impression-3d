@@ -11,6 +11,7 @@ import StatusBadge from '../ui/StatusBadge';
 import ColorSwatches from './ColorSwatches';
 import PrintProgress from './PrintProgress';
 import FileAttachment from './FileAttachment';
+import UrgentBadge from './UrgentBadge';
 
 export default function RequestCard({ req, position, scheduleEntry, isAdmin, isFirst, isLast, queuePaused, onUpdate, onDelete, onMove, onReject }) {
   const [expanded, setExpanded] = useState(false);
@@ -55,6 +56,7 @@ export default function RequestCard({ req, position, scheduleEntry, isAdmin, isF
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <h3 className="text-lg font-semibold text-zinc-900 leading-tight">{req.partName}</h3>
+              <UrgentBadge entry={req} />
               {req.quantity > 1 && (
                 <span className="font-mono text-xs px-1.5 py-0.5 rounded-md bg-zinc-100 text-zinc-700">×{req.quantity}</span>
               )}

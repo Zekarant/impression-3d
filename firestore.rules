@@ -180,12 +180,14 @@ service cloud.firestore {
 
     function matchesQueueEntry(summary, original) {
       return summary is map && original is map
-        && summary.keys().hasOnly(['status', 'order', 'durationHours', 'printStartedAt'])
+        && summary.keys().hasOnly(['status', 'order', 'durationHours', 'printStartedAt', 'urgent'])
         && summary.status in ['pending', 'quoted', 'accepted', 'printing', 'completed', 'picked_up', 'rejected', 'cancelled']
         && summary.status == original.status
         && summary.order == publicOrder(original.get('order', null))
         && summary.durationHours == publicHours(original, original.get('estimate', null))
-        && summary.printStartedAt == publicStart(original, original.get('printStartedAt', null));
+        && summary.printStartedAt == publicStart(original, original.get('printStartedAt', null))
+        && summary.get('urgent', false) == (original.status in ['accepted', 'printing']
+          && original.get('urgent', false) == true);
     }
 
     function canPublishQueueEntry(id) {

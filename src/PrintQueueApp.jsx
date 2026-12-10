@@ -193,8 +193,9 @@ export default function PrintQueueApp() {
       return;
     }
     const refundFilament = req?.filamentUsed?.length && patch.status && !['completed', 'picked_up'].includes(patch.status);
+    const expected = patch.status || 'urgent' in patch ? req : undefined;
     try {
-      await updateRequest(id, refundFilament ? { ...patch, filamentUsed: [] } : patch, patch.status ? req : undefined);
+      await updateRequest(id, refundFilament ? { ...patch, filamentUsed: [] } : patch, expected);
       if (refundFilament) showToast('Filament restitué au stock');
       if (patch.status === 'completed') notifyServerEvent(id, 'ready'); // sans bobine à décompter
     } catch (e) {

@@ -33,6 +33,7 @@ export function publicQueueFields(req) {
     durationHours: active && Number.isFinite(hours) && hours > 0 && hours <= 10_000 ? hours : null,
     printStartedAt: req.status === 'printing' && Number.isFinite(started) && started > 0 && started <= 4_102_444_800_000
       ? started : null,
+    ...(active && req.urgent === true ? { urgent: true } : {}),
   };
 }
 

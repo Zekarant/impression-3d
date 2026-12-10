@@ -118,6 +118,8 @@ Dans **Admin → En impression**, choisis **Impression échouée**. Tu peux note
 Dans **Admin → Mettre la file en pause**, choisis une date et une heure de reprise. L’impression en cours continue et les créneaux estimés des pièces suivantes se décalent automatiquement. La date de reprise est visible dans la file publique et la pause prend fin à l’heure prévue, ou plus tôt via **Reprendre maintenant**.
 
 Dans **Admin → En file d’attente**, saisis la poignée d’une pièce et dépose-la au-dessus ou au-dessous d’une autre. Les flèches permettent aussi de déplacer une pièce d’une place. Le nouvel ordre recalcule les délais visibles dans la file publique et dans **Mes demandes**, y compris pendant une pause.
+
+Le bouton **Marquer comme urgente** ajoute un badge à la pièce dans l’admin et dans la file publique. Le glisser-déposer permet de choisir sa place. **Retirer l’urgence** enlève le badge.
 ## Tests
 
 ```bash

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Bell, X } from 'lucide-react';
 import { isSupported, getPermission, requestPermission } from '../../lib/notifications';
-import { activateWebPush, deactivateWebPush, hasWebPush, supportsWebPush } from '../../lib/web-push';
+import { activateWebPush, deactivateWebPush, hasWebPush, supportsWebPush, webPushErrorMessage } from '../../lib/web-push';
 
 export default function NotificationPrompt({ uid }) {
   if (supportsWebPush()) return <PushPrompt key={uid} uid={uid} />;
@@ -40,10 +40,8 @@ function PushPrompt({ uid }) {
       if (enabled) await deactivateWebPush(uid, registration);
       else await activateWebPush(uid, registration);
       setEnabled(!enabled);
-    } catch {
-      setMessage(getPermission() === 'denied'
-        ? 'Autorise les notifications dans les réglages de ton appareil, puis réessaie.'
-        : 'Impossible de modifier les notifications. Réessaie.');
+    } catch (error) {
+      setMessage(webPushErrorMessage(error, enabled, getPermission()));
     } finally {
       setSaving(false);
     }

@@ -1,4 +1,4 @@
-import { User, Layers, Link2, ExternalLink, Euro, CalendarClock, Weight, Check } from 'lucide-react';
+import { User, Layers, Link2, ExternalLink, Euro, CalendarClock, Weight, Check, MessageSquare } from 'lucide-react';
 import { formatDateTime, formatEuros } from '../../lib/utils';
 import { materialName } from '../../constants/materials';
 import { formatFilamentUsed } from '../../lib/spools';
@@ -7,7 +7,7 @@ import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
 import FileAttachment from '../request/FileAttachment';
 
-export default function AdminCard({ req, position, scheduleEntry, compact, children }) {
+export default function AdminCard({ req, position, scheduleEntry, compact, children, onDiscussion }) {
   return (
     <div className="card p-3">
       <div className="flex flex-wrap items-start gap-3">
@@ -50,6 +50,21 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
               <Weight className="w-3 h-3" /> {formatFilamentUsed(req.filamentUsed)}
             </div>
           )}
+          {req.failedAttempts?.length > 0 && (
+            <details className="mt-2 text-xs text-stone-700">
+              <summary className="cursor-pointer">Échecs d’impression ({req.failedAttempts.length})</summary>
+              <ul className="mt-1 grid gap-1">
+                {req.failedAttempts.map((attempt, index) => (
+                  <li key={index}>
+                    {formatDateTime(attempt.failedAt)} · {attempt.grams == null
+                      ? 'Consommation inconnue'
+                      : `${attempt.grams.toLocaleString('fr-FR')} g consommés`}
+                    {attempt.filamentUsed?.length > 0 && ` · Décomptés : ${formatFilamentUsed(attempt.filamentUsed)}`}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {!compact && req.description && (
             <div className="text-xs mt-2 text-zinc-600 italic line-clamp-2">{req.description}</div>
           )}
@@ -82,6 +97,13 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
                 </span>
               )}
             </div>
+          )}
+          {onDiscussion && (
+            <button type="button" onClick={() => onDiscussion(req.id)} className="atelier-link mt-2 text-sm">
+              <MessageSquare size={15} aria-hidden="true" />
+              {req.lastMessage?.role === 'requester' ? 'Lire la réponse'
+                : req.lastMessage ? 'Voir la discussion' : 'Demander une précision'}
+            </button>
           )}
         </div>
         <div className="shrink-0">{children}</div>

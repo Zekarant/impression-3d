@@ -124,7 +124,7 @@ export default async function handler(req, res) {
     if (!hasQuote || !['accepted', 'cancelled'].includes(request.status)) {
       return res.status(409).json({ error: 'no_answer' });
     }
-    const key = `${requestId}:${request.status}`;
+    const key = `${requestId}:${request.quotedAt ?? 0}:${request.status}`;
     if (answered.has(key)) return res.status(409).json({ error: 'already_sent' });
     answered.add(key);
     const ok = await sendWebhook(webhookUrl, buildQuoteAnswerPayload(webhookUrl, request));

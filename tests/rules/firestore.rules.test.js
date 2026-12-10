@@ -7,10 +7,11 @@ import {
   initializeTestEnvironment, assertSucceeds, assertFails,
 } from '@firebase/rules-unit-testing';
 import {
-  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, setLogLevel, where, query, writeBatch,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, setLogLevel, where, query, orderBy, writeBatch, serverTimestamp,
 } from 'firebase/firestore';
 import { storage } from '../../src/lib/storage';
-import { publicQueueFields } from '../../src/lib/schedule';
+import { computeSchedule, publicQueueFields } from '../../src/lib/schedule';
+import { planQueueMove } from '../../src/lib/queue-order';
 
 const stockContext = vi.hoisted(() => ({ db: null }));
 vi.mock('../../src/firebase/config', () => ({
@@ -262,6 +263,166 @@ describe('requests', () => {
   });
 });
 
+describe('échecs d’impression', () => {
+  it('décompte une seule fois et publie le retour en file sans changer la demande ni son devis', async () => {
+    const request = newRequest({
+      status: 'printing', printStartedAt: 300, order: 10,
+      estimate: { total: 5, hours: 2, source: 'quote' }, quotedAt: 150,
+    });
+    await seedRequest(request);
+    stockContext.db = admin();
+    await storage.addSpool({ id: 's1', name: 'PLA noir', remainingGrams: 7, colorHex: '#1a1a1a', material: 'pla' });
+    const rows = [{ spoolId: 's1', grams: '7' }];
+    const outcomes = await Promise.allSettled([
+      storage.recordPrintOutcome(request, rows, true),
+      storage.recordPrintOutcome(request, rows, true),
+    ]);
+    expect(outcomes.map(outcome => outcome.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(outcomes.find(outcome => outcome.status === 'rejected').reason.code).toBe('request-changed');
+    expect((await getDoc(doc(admin(), 'spools', 's1'))).data().remainingGrams).toBe(0);
+    expect((await getDoc(doc(anon(), 'config', 'public'))).data().stockColors).toEqual({});
+    expect((await getDocs(collection(admin(), 'requests'))).size).toBe(1);
+    expect((await getDoc(doc(admin(), 'requests', request.id))).data()).toMatchObject({
+      status: 'accepted', printStartedAt: null, estimate: request.estimate, quotedAt: 150, order: 10,
+      failedAttempts: [expect.objectContaining({ grams: 7 })],
+    });
+    const publicEntry = (await getDoc(doc(anon(), 'publicQueue', request.id))).data();
+    expect(publicEntry).toMatchObject({ status: 'accepted', printStartedAt: null, durationHours: 2 });
+    expect(publicEntry).not.toHaveProperty('failedAttempts');
+  });
+
+  it('un auteur ne peut pas déclarer un échec sur sa propre demande', async () => {
+    const request = newRequest({ status: 'printing', printStartedAt: 300 });
+    await seedRequest(request);
+    await assertFails(changeRequest(ada(), request.id, {
+      status: 'accepted', printStartedAt: null, failedAttempts: [{ failedAt: 500, grams: 10 }],
+    }));
+  });
+});
+
+describe('modification d’une demande', () => {
+  const white = { name: 'Blanc', hex: '#ffffff' };
+  const price = { total: 5, hours: 2, source: 'quote' };
+
+  it('une nouvelle couleur monochrome garde le devis et le passage en file', async () => {
+    const request = newRequest({ status: 'accepted', estimate: price, quotedAt: 10 });
+    await seedRequest(request);
+    stockContext.db = ada();
+    await assertSucceeds(storage.editRequest(request, { color: white }));
+    expect((await getDoc(doc(ada(), 'requests', 'r1'))).data()).toMatchObject({
+      status: 'accepted', estimate: price, quotedAt: 10, color: white, editVersion: 1,
+    });
+    expect((await getDoc(doc(anon(), 'publicQueue', 'r1'))).data()).toMatchObject({
+      status: 'accepted', durationHours: 2,
+    });
+  });
+
+  it('un changement de quantité, modèle ou palette invalide le devis et la position', async () => {
+    const colors = [{ name: 'Noir', hex: '#1a1a1a' }, white];
+    const fixtures = [
+      { id: 'r-quantity', status: 'quoted', changes: { quantity: 3 } },
+      { id: 'r-link', status: 'accepted', changes: { link: 'https://example.test/piece' } },
+      { id: 'r-colors', status: 'quoted', colorType: 'multi', color: null, colors, changes: { colors: [...colors].reverse() } },
+    ];
+    stockContext.db = ada();
+    for (const { changes, ...over } of fixtures) {
+      const request = newRequest({ ...over, estimate: price, quotedAt: 10, volumeCm3: 20 });
+      await seedRequest(request);
+      await assertSucceeds(storage.editRequest(request, changes));
+      expect((await getDoc(doc(ada(), 'requests', request.id))).data()).toMatchObject({
+        ...changes, status: 'pending', estimate: null, volumeCm3: null, quotedAt: null, editVersion: 1,
+      });
+      expect((await getDoc(doc(anon(), 'publicQueue', request.id))).data()).toMatchObject({
+        status: 'pending', durationHours: null,
+      });
+      await expect(storage.updateRequest(request.id, { status: 'accepted' }, request))
+        .rejects.toMatchObject({ code: 'request-changed' });
+    }
+  });
+
+  it('permet de remplacer son fichier mais protège le prix, les fichiers et les champs privés', async () => {
+    const request = newRequest({ status: 'quoted', estimate: price, quotedAt: 10 });
+    await seedRequest(request);
+    await seed(async (db) => {
+      await setDoc(doc(db, 'privateFiles', 'new-file'), { ownerUid: 'uid_ada', name: 'new.stl' });
+      await setDoc(doc(db, 'privateFiles', 'foreign-file'), { ownerUid: 'uid_bob', name: 'private.stl' });
+    });
+    const replacement = { fileId: 'new-file', private: true, name: 'new.stl', size: 12 };
+    const clearQuote = { status: 'pending', estimate: null, quotedAt: null, volumeCm3: null, editVersion: 1 };
+    await assertFails(changeRequest(ada(), 'r1', { quantity: 2, editVersion: 1 }));
+    await assertFails(changeRequest(ada(), 'r1', { color: white, estimate: { total: 1 }, editVersion: 1 }));
+    await assertFails(changeRequest(ada(), 'r1', { color: white, paid: true, editVersion: 1 }));
+    await assertFails(changeRequest(ada(), 'r1', { ...clearQuote, quantity: 1001 }));
+    await assertFails(changeRequest(ada(), 'r1', { ...clearQuote, file: { ...replacement, fileId: 'foreign-file' } }));
+    await assertFails(changeRequest(bob(), 'r1', { ...clearQuote, quantity: 2 }));
+
+    stockContext.db = ada();
+    await assertSucceeds(storage.editRequest(request, { file: replacement }));
+    expect((await getDoc(doc(ada(), 'requests', 'r1'))).data()).toMatchObject({ ...clearQuote, file: replacement });
+  });
+
+  it('bloque toute modification une fois l’impression lancée', async () => {
+    await seedRequest({ status: 'printing' });
+    await assertFails(changeRequest(ada(), 'r1', { color: white, editVersion: 1 }));
+  });
+});
+
+describe('discussion privée d’une demande', () => {
+  const thread = (db) => collection(db, 'requests', 'r1', 'messages');
+
+  it('le propriétaire pose une question et l’auteur répond dans le même fil', async () => {
+    stockContext.db = ada();
+    await storage.addRequest(newRequest());
+    stockContext.db = admin();
+    await assertSucceeds(storage.sendMessage('r1', 'owner', 'Tu veux un support ?'));
+    stockContext.db = ada();
+    await assertSucceeds(storage.sendMessage('r1', 'requester', 'Oui.\nMerci !'));
+
+    const messages = await assertSucceeds(getDocs(thread(ada())));
+    expect(messages.docs.map(message => message.data().text)).toEqual(expect.arrayContaining([
+      'Tu veux un support ?', 'Oui.\nMerci !',
+    ]));
+    expect(messages.size).toBe(2);
+    await assertSucceeds(getDocs(thread(admin())));
+    await assertFails(getDocs(thread(anon())));
+    await assertFails(getDocs(thread(bob())));
+    await assertFails(getDoc(doc(thread(bob()), messages.docs[0].id)));
+    const privateRequest = (await getDoc(doc(ada(), 'requests', 'r1'))).data();
+    expect(privateRequest).toMatchObject({ status: 'pending', lastMessage: { role: 'requester' } });
+    expect((await getDoc(doc(anon(), 'publicQueue', 'r1'))).data()).not.toHaveProperty('lastMessage');
+
+    stockContext.db = admin();
+    await storage.deleteRequest('r1');
+    expect((await getDocs(thread(admin()))).empty).toBe(true);
+    await assertFails(getDocs(thread(ada())));
+  });
+
+  it('refuse les messages forgés, hors fil ou dépourvus de contenu', async () => {
+    await seedRequest();
+    const writeMessage = (db, role, text, { extra = {}, patch = {} } = {}) => {
+      const batch = writeBatch(db);
+      batch.set(doc(thread(db), 'test-message'), { role, text, sentAt: serverTimestamp(), ...extra });
+      batch.update(doc(db, 'requests', 'r1'), {
+        lastMessage: { id: 'test-message', role, sentAt: serverTimestamp() },
+        ...patch,
+      });
+      return batch.commit();
+    };
+
+    await assertFails(writeMessage(bob(), 'requester', 'Un message'));
+    await assertFails(writeMessage(ada(), 'owner', 'Un message'));
+    await assertFails(writeMessage(ada(), 'requester', '  \n  '));
+    await assertFails(writeMessage(ada(), 'requester', 'x'.repeat(1001)));
+    await assertFails(writeMessage(ada(), 'requester', 'Un message', { extra: { senderUid: 'uid_bob' } }));
+    await assertFails(writeMessage(ada(), 'requester', 'Un message', { patch: { status: 'printing' } }));
+    await assertFails(setDoc(doc(thread(ada()), 'test-message'), { role: 'requester', text: 'Sans index', sentAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(ada(), 'requests', 'r1'), { lastMessage: { id: 'test-message', role: 'requester', sentAt: serverTimestamp() } }));
+    await assertSucceeds(writeMessage(ada(), 'requester', 'Une vraie question'));
+    await assertFails(updateDoc(doc(thread(ada()), 'test-message'), { text: 'Texte remplacé' }));
+    await assertFails(deleteDoc(doc(thread(ada()), 'test-message')));
+  });
+});
+
 describe('publicQueue', () => {
   it('publie uniquement le statut et les paramètres du délai public', async () => {
     stockContext.db = ada();
@@ -363,6 +524,42 @@ describe('spools', () => {
 });
 
 describe('config', () => {
+  it('publie la reprise et bloque un lancement pendant la pause, même depuis un onglet non synchronisé', async () => {
+    const queuePausedUntil = Date.now() + 3_600_000;
+    await seedRequest({ status: 'accepted' });
+    const owner = admin();
+    stockContext.db = owner;
+    await storage.setConfig({ queuePausedUntil });
+
+    expect((await getDoc(doc(anon(), 'config', 'public'))).data()).toEqual({ queuePausedUntil });
+    await assertFails(updateDoc(doc(ada(), 'config', 'public'), { queuePausedUntil: null }));
+    await expect(storage.updateRequest('r1', { status: 'printing' })).rejects.toMatchObject({ code: 'queue-paused' });
+    expect((await getDoc(doc(owner, 'requests', 'r1'))).data().status).toBe('accepted');
+
+    await storage.setConfig({ queuePausedUntil: null });
+    await storage.updateRequest('r1', { status: 'printing' });
+    expect((await getDoc(doc(anon(), 'publicQueue', 'r1'))).data().status).toBe('printing');
+  });
+
+  it('ne restitue le filament d’une demande rouverte que si son lancement est autorisé', async () => {
+    const request = newRequest({ status: 'completed', filamentUsed: [{ spoolId: 's1', grams: 7 }] });
+    await seedRequest(request);
+    const owner = admin();
+    stockContext.db = owner;
+    await storage.addSpool({ id: 's1', name: 'PLA noir', remainingGrams: 0, colorHex: '#1a1a1a', material: 'pla' });
+    const spool = doc(owner, 'spools', 's1');
+    const patch = { status: 'printing', filamentUsed: [] };
+    await storage.setConfig({ queuePausedUntil: Date.now() + 3_600_000 });
+
+    await expect(storage.updateRequest(request.id, patch, request)).rejects.toMatchObject({ code: 'queue-paused' });
+    expect((await getDoc(spool)).data().remainingGrams).toBe(0);
+
+    await storage.setConfig({ queuePausedUntil: null });
+    await storage.updateRequest(request.id, patch, request);
+    expect((await getDoc(spool)).data().remainingGrams).toBe(7);
+    expect((await getDoc(doc(owner, 'requests', request.id))).data()).toMatchObject(patch);
+  });
+
   it('config/public : lecture publique, écriture propriétaire', async () => {
     await seed((db) => setDoc(doc(db, 'config', 'public'), { pricing: { margin: 0.1 } }));
     await assertSucceeds(getDoc(doc(anon(), 'config', 'public')));
@@ -384,6 +581,55 @@ describe('config', () => {
     await assertFails(setDoc(doc(ada(), 'config', 'migration'), { migratedAt: 1 }));
     await assertFails(getDoc(doc(ada(), 'config', 'migration')));
     await assertSucceeds(setDoc(doc(admin(), 'config', 'migration'), { migratedAt: 1 }));
+  });
+});
+
+describe('réorganisation de la file', () => {
+  it('publie atomiquement le nouvel ordre et recalcule les délais après la pause', async () => {
+    const now = Date.now();
+    const resumes = now + 3_600_000;
+    const owner = admin();
+    const queue = [
+      newRequest({ id: 'a', status: 'accepted', order: 10, estimate: { hours: 2 } }),
+      newRequest({ id: 'run', status: 'printing', order: 20, estimate: { hours: 1 }, printStartedAt: now }),
+      newRequest({ id: 'b', status: 'accepted', order: 30, estimate: { hours: 3 } }),
+      newRequest({ id: 'c', status: 'accepted', order: 40, estimate: { hours: 1 } }),
+    ];
+    await Promise.all(queue.map(request => writeRequest(owner, request)));
+    const readPublic = async () => (await getDocs(query(collection(anon(), 'publicQueue'), orderBy('order'))))
+      .docs.map(entry => ({ id: entry.id, ...entry.data() }));
+    expect(computeSchedule(await readPublic(), now, resumes).c.startAt).toBe(resumes + 5 * 3_600_000);
+
+    const move = planQueueMove(queue, 'c', 'a', 'before');
+    stockContext.db = ada();
+    await assertFails(storage.reorderQueue(move));
+    stockContext.db = owner;
+    await storage.reorderQueue(move);
+
+    const publicQueue = await readPublic();
+    expect(publicQueue.map(entry => entry.id)).toEqual(['c', 'a', 'run', 'b']);
+    expect((await getDoc(doc(owner, 'requests', 'c'))).data()).toMatchObject({ order: publicQueue[0].order, ownerUid: 'uid_ada' });
+    expect(publicQueue[0]).not.toHaveProperty('ownerUid');
+    const schedule = computeSchedule(publicQueue, now, resumes);
+    expect(schedule.run.endAt).toBe(resumes);
+    expect(schedule.c.startAt).toBe(resumes);
+    expect(schedule.a.startAt).toBe(resumes + 3_600_000);
+    expect(schedule.b.startAt).toBe(resumes + 3 * 3_600_000);
+  });
+
+  it('refuse un dépôt obsolète si une des impressions a été lancée', async () => {
+    const owner = admin();
+    const queue = [
+      newRequest({ id: 'a', status: 'accepted', order: 10 }),
+      newRequest({ id: 'b', status: 'accepted', order: 20 }),
+    ];
+    await Promise.all(queue.map(request => writeRequest(owner, request)));
+    const move = planQueueMove(queue, 'b', 'a', 'before');
+    stockContext.db = owner;
+    await storage.updateRequest('a', { status: 'printing' });
+    await expect(storage.reorderQueue(move)).rejects.toMatchObject({ code: 'queue-changed' });
+    const unchanged = (await getDoc(doc(anon(), 'publicQueue', 'b'))).data();
+    expect(unchanged).toMatchObject({ status: 'accepted', order: 20 });
   });
 });
 

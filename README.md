@@ -87,9 +87,17 @@ L'onglet Admin affiche un bloc **Statistiques** : demandes terminées, taux d'ac
 
 Dans « Mes demandes », le demandeur peut **annuler une demande tant qu'elle est en attente, en devis ou validée (pas encore lancée)** (lien « Annuler ma demande », avec confirmation). Cela lui permet de renoncer s'il n'est pas d'accord avec le prix annoncé. Elle passe au statut « Annulée par le demandeur » et reste visible dans l'historique du propriétaire, qui peut la supprimer. La règle est vérifiée côté Firestore : une fois la demande lancée, l'annulation est refusée et l'app l'indique. Après une modification de `firestore.rules`, pense à **republier les règles** dans la console Firebase.
 
+## Modifier sa demande
+
+En mode cloud, **Modifier la demande** dans « Mes demandes » permet de remplacer ou retirer un fichier, de corriger le lien, la quantité ou les couleurs, jusqu'au lancement de l’impression. Changer le modèle, la quantité ou la configuration multicolore remet la demande en attente de validation pour établir un nouveau devis. Une autre teinte monochrome conserve le devis en cours. Les modifications sont vérifiées par [les règles Firestore](firestore.rules).
+
 ## Demander à nouveau une pièce
 
 Dans « Mes demandes », les devis à valider et les pièces prêtes à récupérer apparaissent en premier. Une pièce terminée ou récupérée propose **Demander à nouveau**. Le formulaire reprend le modèle et les réglages de la demande d'origine. Vérifie la quantité et les détails avant l'envoi. La nouvelle demande suit son propre cycle de devis et de paiement.
+
+## Demander une précision
+
+En mode cloud, **Demander une précision** ouvre la discussion depuis une demande dans l'admin. L'auteur retrouve le message et peut répondre dans **Mes demandes**. Les réponses des demandeurs remontent dans l'admin. Le fil reste accessible à l'auteur et au propriétaire de l'imprimante. Publie les [règles Firestore](firestore.rules) avec cette version pour activer le fil.
 
 ## Décompte automatique du filament
 
@@ -100,6 +108,16 @@ Quand le propriétaire passe une demande à **Terminé** (et qu'au moins une bob
 - Tout est optionnel : « Terminer sans décompter » est toujours possible.
 - La consommation enregistrée s'affiche (propriétaire uniquement) sur la carte de la demande, par ex. « 20 g · PLA noir ».
 - Si on remet ensuite la demande en file, le filament est **restitué** à la bobine (`filamentUsed` mémorise ce qui a été retiré).
+
+### Échec d’impression
+
+Dans **Admin → En impression**, choisis **Impression échouée**. Tu peux noter le filament consommé avec ou sans bobine associée, ou laisser le poids inconnu. La même demande reprend sa place dans la file avec son devis. L’historique des échecs est visible dans l’admin. Le filament d’une tentative échouée reste décompté, y compris si l’impression suivante est annulée ou remise en file.
+
+### Pause de la file
+
+Dans **Admin → Mettre la file en pause**, choisis une date et une heure de reprise. L’impression en cours continue et les créneaux estimés des pièces suivantes se décalent automatiquement. La date de reprise est visible dans la file publique et la pause prend fin à l’heure prévue, ou plus tôt via **Reprendre maintenant**.
+
+Dans **Admin → En file d’attente**, saisis la poignée d’une pièce et dépose-la au-dessus ou au-dessous d’une autre. Les flèches permettent aussi de déplacer une pièce d’une place. Le nouvel ordre recalcule les délais visibles dans la file publique et dans **Mes demandes**, y compris pendant une pause.
 ## Tests
 
 ```bash
@@ -231,6 +249,8 @@ Comme la plupart des demandes sont un simple lien, le formulaire ne demande ni p
 ### Prix annoncé à la validation
 
 Quand le propriétaire clique sur **ACCEPTER**, une fenêtre lui demande le **poids total (g)** et la **durée totale (h)** lus dans son slicer (préremplis si une estimation existe). Elle affiche le coût du filament, celui du temps machine, le total et l'ajustement éventuel (« Ajuster le total »). Le demandeur retrouve le même détail dans « Mes demandes » pour les nouveaux devis.
+
+**Importer un G-code** permet de remplir le poids et la durée depuis un fichier préparé pour toute la demande. Les valeurs restent modifiables. Le détail par filament et la purge s'affichent lorsque les données sont disponibles. La purge lue ou estimée depuis les blocs balisés est informative et ne s'ajoute pas au poids total. Le fichier du devis est lu sur l'appareil.
 
 Workflow du devis :
 

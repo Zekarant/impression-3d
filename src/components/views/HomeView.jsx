@@ -1,5 +1,6 @@
 import { ArrowRight, Upload } from 'lucide-react';
 import { VIEW_LINKS } from '../../constants/views';
+import QueuePauseNotice from '../request/QueuePauseNotice';
 
 const steps = [
   { title: 'Envoie ta demande', description: 'Ajoute un fichier ou un lien vers ton modèle. Si tu as seulement une idée, décris la pièce dont tu as besoin.' },
@@ -7,7 +8,7 @@ const steps = [
   { title: 'Suis ta pièce', description: 'Consulte l’avancement dans « Mes demandes » pour savoir quand ta pièce est prête à être récupérée.' },
 ];
 
-export default function HomeView({ stats }) {
+export default function HomeView({ stats, pausedUntil }) {
   const waiting = stats.active - stats.printing;
 
   return (
@@ -23,6 +24,7 @@ export default function HomeView({ stats }) {
 
       <aside className="atelier-home-queue" aria-labelledby="home-queue-title">
         <h2 id="home-queue-title" className="atelier-display text-2xl font-bold">Dans la file</h2>
+        <QueuePauseNotice pausedUntil={pausedUntil} />
         <dl>
           <div><dt>En attente d’impression</dt><dd className="font-mono">{waiting}</dd></div>
           <div><dt>En impression</dt><dd className="font-mono">{stats.printing}</dd></div>

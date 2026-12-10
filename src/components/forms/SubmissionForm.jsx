@@ -6,8 +6,9 @@ import { parseModel } from '../../lib/model-parser';
 import { parseGcode } from '../../lib/gcode-parser';
 import { estimatePrice, estimatePriceFromPrint, filamentRate, DEFAULT_PRICING } from '../../lib/pricing';
 import { formatEuros } from '../../lib/utils';
+import { MAX_REQUEST_FILE_BYTES } from '../../lib/request-edits';
 
-const MAX_ATTACH_BYTES = 10 * 1024 * 1024;
+const MAX_ATTACH_BYTES = MAX_REQUEST_FILE_BYTES;
 const NON_BLANK = /.*\S.*/.source;
 const isGcode = (file) => /\.(gcode|gco|g)$/i.test(file?.name || '');
 import Field from '../ui/Field';

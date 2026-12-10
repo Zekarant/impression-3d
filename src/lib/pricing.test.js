@@ -142,6 +142,13 @@ describe('priceGrid (grille tarifaire publique)', () => {
 });
 
 describe('buildQuote (devis du propriétaire)', () => {
+  it('garde les mesures du G-code pour la totalité du devis sans refacturer la purge', () => {
+    const imported = { grams: 50, perFilament: [30, 20], filamentColors: ['#ea580c', '#1a1a1a'], purgeGrams: 6 };
+    const quote = buildQuote({ grams: 50, hours: 3, imported }, undefined, { grams: 50, perFilament: [20, 5] });
+    expect(quote).toMatchObject({ total: 5.75, grams: 50, perFilament: null, gcode: imported });
+    expect(buildQuote({ grams: 50, hours: 4 }, undefined, quote).gcode).toMatchObject(imported);
+    expect(buildQuote({ grams: 51, hours: 3, imported }).gcode).toBeUndefined();
+  });
   it('conserve le détail avec marge et ajuste les centimes au total du devis', () => {
     const quote = buildQuote({ grams: 1, hours: 0.01, total: 0.02 }, { margin: 0.1 });
     expect(quote.breakdown).toEqual({ filamentCost: 0.03, machineCost: 0.01, adjustment: -0.02 });

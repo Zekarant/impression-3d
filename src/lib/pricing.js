@@ -120,6 +120,19 @@ export function priceGrid(pricing = DEFAULT_PRICING, material) {
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
+function quoteGcode(imported, grams, previous) {
+  if (!(imported?.grams > 0)) return previous?.grams === grams ? previous.gcode : null;
+  if (round2(imported.grams) !== grams ||
+      !(imported.perFilament || imported.filamentColors || Number.isFinite(imported.purgeGrams))) return null;
+  return {
+    grams: imported.grams,
+    perFilament: imported.perFilament ?? null,
+    filamentColors: imported.filamentColors ?? null,
+    purgeGrams: imported.purgeGrams ?? null,
+    purgeEstimated: Boolean(imported.purgeEstimated),
+  };
+}
+
 // Devis établi par le propriétaire à la validation d'une demande.
 // `grams` / `hours` : totaux pour TOUTES les pièces de la demande (quantité incluse),
 // lus dans son slicer. `total` (optionnel) : prix final imposé, qui remplace le
@@ -127,9 +140,11 @@ const round2 = (n) => Math.round(n * 100) / 100;
 // (saisie par le demandeur ou lue du G-code), dont on conserve le détail par
 // filament seulement si le poids n'a pas changé.
 // Renvoie null s'il n'y a ni poids/durée ni prix imposé.
-export function buildQuote({ grams, hours, total, material }, pricing = DEFAULT_PRICING, previous = null) {
-  const g = Number(grams) > 0 ? Number(grams) : 0;
-  const h = Number(hours) > 0 ? Number(hours) : 0;
+export function buildQuote({ grams, hours, total, material, imported }, pricing = DEFAULT_PRICING, previous = null) {
+  const weight = Number(grams);
+  const duration = Number(hours);
+  const g = Number.isFinite(weight) && weight > 0 ? weight : 0;
+  const h = Number.isFinite(duration) && duration > 0 ? duration : 0;
   const forced = total !== '' && total !== null && total !== undefined && Number.isFinite(Number(total)) && Number(total) >= 0
     ? round2(Number(total))
     : null;
@@ -139,7 +154,9 @@ export function buildQuote({ grams, hours, total, material }, pricing = DEFAULT_
 
   const computed = base ? round2(base.total) : 0;
   const finalTotal = forced ?? computed;
-  const keepPerFilament = previous?.perFilament && Math.abs((previous.grams || 0) - g) < 0.05;
+  const matchesPrevious = Math.abs((previous?.grams || 0) - g) < 0.05;
+  const keepPerFilament = !(imported?.grams > 0) && matchesPrevious && previous?.perFilament;
+  const gcode = quoteGcode(imported, g, previous);
   const filamentCost = base ? round2(base.filamentCost * (1 + (base.pricing.margin || 0))) : null;
 
   return {
@@ -148,6 +165,7 @@ export function buildQuote({ grams, hours, total, material }, pricing = DEFAULT_
     hours: h,
     source: 'quote',
     perFilament: keepPerFilament ? previous.perFilament : null,
+    ...(gcode && { gcode }),
     breakdown: base ? {
       filamentCost,
       machineCost: round2(computed - filamentCost),

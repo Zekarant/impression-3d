@@ -12,7 +12,7 @@ import ColorSwatches from './ColorSwatches';
 import PrintProgress from './PrintProgress';
 import FileAttachment from './FileAttachment';
 
-export default function RequestCard({ req, position, scheduleEntry, isAdmin, isFirst, isLast, onUpdate, onDelete, onMove, onReject }) {
+export default function RequestCard({ req, position, scheduleEntry, isAdmin, isFirst, isLast, queuePaused, onUpdate, onDelete, onMove, onReject }) {
   const [expanded, setExpanded] = useState(false);
   const status = STATUSES[req.status];
   const tone = STATUS_TONES[status.tone];
@@ -163,6 +163,7 @@ export default function RequestCard({ req, position, scheduleEntry, isAdmin, isF
                 isFirst={isFirst}
                 isLast={isLast}
                 active={active}
+                queuePaused={queuePaused}
                 onUpdate={onUpdate}
                 onDelete={onDelete}
                 onMove={onMove}
@@ -185,7 +186,7 @@ function Detail({ label, children }) {
   );
 }
 
-function AdminControls({ req, isFirst, isLast, active, onUpdate, onDelete, onMove, onReject }) {
+function AdminControls({ req, isFirst, isLast, active, queuePaused, onUpdate, onDelete, onMove, onReject }) {
   return (
     <div className="mt-2 pt-4 border-t border-zinc-200 -mx-5 -mb-5 px-5 py-4 bg-zinc-50/70 rounded-b-2xl">
       <div className="text-[10px] font-mono tracking-widest text-zinc-500 mb-3 inline-flex items-center gap-1.5">
@@ -200,9 +201,10 @@ function AdminControls({ req, isFirst, isLast, active, onUpdate, onDelete, onMov
           return (
             <button
               key={key}
+              disabled={queuePaused && key === 'printing' && !selected}
               onClick={() => key === 'rejected' ? onReject(req.id) : onUpdate(req.id, { status: key })}
               className={cls(
-                'inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition',
+                'inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition disabled:cursor-not-allowed disabled:opacity-50',
                 selected
                   ? `${tone.bg} ${tone.text} ${tone.border} font-medium`
                   : 'bg-white border-zinc-200 text-zinc-600 hover:border-zinc-300',

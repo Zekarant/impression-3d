@@ -2,9 +2,11 @@ import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { storage } from '../lib/storage';
 import { auth, isFirebaseEnabled } from '../firebase/config';
 import { uploadRequestFile, deleteRequestFile, migrateInlineFile, copyRequestFile } from '../lib/uploads';
-import { computeSchedule, publicQueueFields } from '../lib/schedule';
+import { activeQueuePause, computeSchedule, publicQueueFields } from '../lib/schedule';
+import { planQueueMove } from '../lib/queue-order';
 import { availableSpoolColors } from '../lib/spools';
 import { uid } from '../lib/utils';
+import { MAX_REQUEST_FILE_BYTES } from '../lib/request-edits';
 import { notifyWebhook, notifyNewRequest, notifyRequestEvent } from '../lib/webhook';
 
 const EMPTY = { requests: [], publicQueue: [], spools: [], adminPin: null, webhookUrl: '', lastAdminSeen: 0, pricing: null };
@@ -80,7 +82,7 @@ export function useRequests({ admin = false, ownerUid } = {}) {
       .catch((e) => console.warn('Notification failed:', e));
   }, []);
 
-  const updateRequest = useCallback((id, patch) => {
+  const updateRequest = useCallback((id, patch, expected) => {
     const next = { ...patch };
     // Au lancement d'une impression, on horodate le départ (sert à la barre
     // de progression et au planning). On ne réécrit pas si déjà présent.
@@ -88,8 +90,20 @@ export function useRequests({ admin = false, ownerUid } = {}) {
       const current = data.requests.find(r => r.id === id);
       if (current && !current.printStartedAt) next.printStartedAt = Date.now();
     }
-    return storage.updateRequest(id, next);
+    return storage.updateRequest(id, next, expected);
   }, [data.requests]);
+
+  const editRequest = useCallback(async (expected, changes) => {
+    const patch = { ...changes };
+    if (patch.file instanceof File) {
+      if (patch.file.size > MAX_REQUEST_FILE_BYTES) throw new Error('Le fichier dépasse 10 Mo.');
+      patch.file = await uploadRequestFile(patch.file, ownerUid);
+    }
+    return storage.editRequest(expected, patch);
+  }, [ownerUid]);
+
+  const recordPrintOutcome = useCallback((request, rows, failed) =>
+    storage.recordPrintOutcome(request, rows, failed), []);
 
   // Annulation par l'auteur (règles Firestore : seulement si « pending »).
   const cancelRequest = useCallback((id) => storage.updateRequest(id, { status: 'cancelled' }), []);
@@ -109,10 +123,25 @@ export function useRequests({ admin = false, ownerUid } = {}) {
     return storage.swapRequests(id, neighbour.id);
   }, [data.requests]);
 
+  const reorderQueue = useCallback(async (id, targetId, side) => {
+    const move = planQueueMove(data.requests, id, targetId, side);
+    if (!move) return false;
+    await storage.reorderQueue(move);
+    return true;
+  }, [data.requests]);
+
   const setAdminPin = useCallback((pin) => storage.setConfig({ adminPin: pin, lastAdminSeen: Date.now() }), []);
   const markAdminSeen = useCallback(() => storage.setConfig({ lastAdminSeen: Date.now() }), []);
   const setWebhookUrl = useCallback((url) => storage.setConfig({ webhookUrl: url }), []);
   const setPricing = useCallback((pricing) => storage.setConfig({ pricing }), []);
+  const setQueuePause = useCallback((queuePausedUntil) => {
+    if (queuePausedUntil !== null && !activeQueuePause(queuePausedUntil, Date.now())) {
+      const error = new Error('Choisis une date et une heure futures.');
+      error.code = 'invalid-pause-date';
+      throw error;
+    }
+    return storage.setConfig({ queuePausedUntil });
+  }, []);
 
   // ----- Gestion des bobines (stock filament) -----
 
@@ -176,7 +205,15 @@ export function useRequests({ admin = false, ownerUid } = {}) {
     const t = setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(t);
   }, []);
-  const schedule = useMemo(() => computeSchedule(publicQueue, now), [publicQueue, now]);
+  const { queuePausedUntil } = data;
+  useEffect(() => {
+    const remaining = queuePausedUntil - Date.now();
+    if (!(remaining > 0) || remaining > 2_147_483_647) return;
+    const timer = setTimeout(() => setNow(Date.now()), remaining);
+    return () => clearTimeout(timer);
+  }, [queuePausedUntil]);
+  const pausedUntil = activeQueuePause(queuePausedUntil, now);
+  const schedule = useMemo(() => computeSchedule(publicQueue, now, pausedUntil), [publicQueue, now, pausedUntil]);
 
   return {
     data,
@@ -184,16 +221,20 @@ export function useRequests({ admin = false, ownerUid } = {}) {
     loading,
     queuePositions,
     schedule,
+    pausedUntil,
     spools,
     stockColors,
     stats,
     unseenCount,
     addRequest,
     updateRequest,
+    editRequest,
+    recordPrintOutcome,
     deleteRequest,
     cancelRequest,
     notifyServerEvent,
     moveRequest,
+    reorderQueue,
     addSpool,
     updateSpool,
     deleteSpool,
@@ -201,5 +242,6 @@ export function useRequests({ admin = false, ownerUid } = {}) {
     markAdminSeen,
     setWebhookUrl,
     setPricing,
+    setQueuePause,
   };
 }

@@ -195,6 +195,14 @@ describe('api/notify · quote_answered (alerte propriétaire)', () => {
     expect((await run(mockReq({ body: body('quote_answered', 'qa_3') }))).statusCode).toBe(409);
   });
 
+  it('alerte à nouveau si une demande modifiée a reçu un nouveau devis', async () => {
+    const request = mockReq({ body: body('quote_answered', 'qa_updated') });
+    setupFetch({ doc: docWith({ status: str('accepted'), quotedAt: int(100) }) });
+    expect((await run(request)).statusCode).toBe(200);
+    setupFetch({ doc: docWith({ status: str('accepted'), quotedAt: int(200) }) });
+    expect((await run(request)).statusCode).toBe(200);
+  });
+
   it('409 sans devis ou sans réponse ; 403 pour la demande d\'un autre', async () => {
     setupFetch({ doc: docWith({ status: str('quoted') }) });
     expect((await run(mockReq({ body: body('quote_answered', 'qa_4') }))).statusCode).toBe(409);

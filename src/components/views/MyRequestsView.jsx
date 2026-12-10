@@ -1,20 +1,23 @@
 import { useState } from 'react';
-import { Search, Link2, ExternalLink, Layers, CalendarClock, XCircle, ThumbsUp, ThumbsDown, Copy, PackageCheck } from 'lucide-react';
+import { Search, Link2, ExternalLink, Layers, CalendarClock, XCircle, ThumbsUp, ThumbsDown, Copy, PackageCheck, MessageSquare, Pencil } from 'lucide-react';
 import { STATUSES, STATUS_TONES } from '../../constants/statuses';
 import { materialName } from '../../constants/materials';
 import { formatDate, formatDateTime, formatEuros, cls } from '../../lib/utils';
+import { canEditRequest } from '../../lib/request-edits';
 import Field from '../ui/Field';
 import EmptyState from '../ui/EmptyState';
 import SectionHeader from '../ui/SectionHeader';
 import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
 import QuoteDetails from '../request/QuoteDetails';
+import QueuePauseNotice from '../request/QueuePauseNotice';
 import FileAttachment from '../request/FileAttachment';
 import NotificationPrompt from '../auth/NotificationPrompt';
 
 const actionPriority = { quoted: 2, completed: 1 };
+const priority = (req) => (actionPriority[req.status] ?? 0) * 2 + Number(req.lastMessage?.role === 'owner');
 
-export default function MyRequestsView({ requests, queuePositions, schedule = {}, user, onCancel, onRespondQuote, onRepeat }) {
+export default function MyRequestsView({ requests, queuePositions, schedule = {}, pausedUntil, user, onCancel, onRespondQuote, onRepeat, onDiscussion, onEdit }) {
   // Deux modes :
   //  - Authentifié (Firebase actif + user connecté) : filtrage auto par ownerUid.
   //  - Local (pas d'user) : recherche manuelle par nom comme avant.
@@ -32,7 +35,7 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
       : [];
 
   const sorted = matches.sort((a, b) =>
-    (actionPriority[b.status] ?? 0) - (actionPriority[a.status] ?? 0) || b.createdAt - a.createdAt,
+    priority(b) - priority(a) || b.createdAt - a.createdAt,
   );
 
   return (
@@ -45,6 +48,7 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
           : "Entre ton prénom ou nom pour retrouver tes commandes."}
       />
 
+      {pausedUntil && <div className="mb-4"><QueuePauseNotice pausedUntil={pausedUntil} /></div>}
       {isAuthMode && <NotificationPrompt />}
 
       {!isAuthMode && (
@@ -81,6 +85,8 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
             <MyRequestCard key={req.id} req={req} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}
               onCancel={isAuthMode ? onCancel : undefined}
               onRespondQuote={isAuthMode ? onRespondQuote : undefined}
+              onDiscussion={isAuthMode ? onDiscussion : undefined}
+              onEdit={isAuthMode ? onEdit : undefined}
               onRepeat={onRepeat} />
           ))}
         </div>
@@ -89,7 +95,7 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
   );
 }
 
-function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote, onRepeat }) {
+function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote, onRepeat, onDiscussion, onEdit }) {
   const [responding, setResponding] = useState(false);
   const status = STATUSES[req.status];
   const tone = STATUS_TONES[status.tone];
@@ -114,7 +120,7 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote,
   const respond = async (accept) => {
     setResponding(true);
     try {
-      await onRespondQuote(req.id, accept);
+      await onRespondQuote(req, accept);
     } finally {
       setResponding(false);
     }
@@ -165,6 +171,15 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote,
           </div>
           <StatusBadge status={req.status} />
         </div>
+
+        {onDiscussion && req.lastMessage?.role === 'owner' && (
+          <div className="mb-3 rounded-lg bg-[var(--brand-soft)] p-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold">Le propriétaire t’a laissé un message.</p>
+            <button type="button" className="btn btn-primary" onClick={() => onDiscussion(req.id)}>
+              <MessageSquare size={15} aria-hidden="true" /> Répondre
+            </button>
+          </div>
+        )}
 
         {isQuoted && (hasQuote
           ? <QuoteDetails quote={req.estimate} title={quoteTitle}>{quoteActions}</QuoteDetails>
@@ -222,15 +237,22 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote,
 
         {isPickedUp && paymentText && <div className="mt-2">{paymentText}</div>}
 
-        {showCancelLink && (
-          <div className="mt-3">
-            <button
-              type="button"
-              onClick={() => onCancel(req.id)}
-              className="inline-flex items-center gap-1.5 text-xs text-rose-700 hover:underline"
-            >
-              <XCircle className="w-3.5 h-3.5" /> Annuler ma demande
-            </button>
+        {(showCancelLink || (onEdit && canEditRequest(req.status))) && (
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            {onEdit && canEditRequest(req.status) && (
+              <button type="button" className="atelier-link text-sm" disabled={responding} onClick={() => onEdit(req)}>
+                <Pencil size={15} aria-hidden="true" /> Modifier la demande
+              </button>
+            )}
+            {showCancelLink && (
+              <button
+                type="button"
+                onClick={() => onCancel(req.id)}
+                className="inline-flex items-center gap-1.5 text-xs text-rose-700 hover:underline"
+              >
+                <XCircle className="w-3.5 h-3.5" /> Annuler ma demande
+              </button>
+            )}
           </div>
         )}
 
@@ -247,6 +269,15 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote,
           </a>
         )}
         {req.file && <div className="mt-3 text-sm"><FileAttachment file={req.file} /></div>}
+
+        {onDiscussion && req.lastMessage?.role !== 'owner' && (
+          <div className="mt-4">
+            <button type="button" onClick={() => onDiscussion(req.id)} className="atelier-link text-sm">
+              <MessageSquare size={15} aria-hidden="true" />
+              {req.lastMessage ? 'Voir la discussion' : 'Écrire au propriétaire'}
+            </button>
+          </div>
+        )}
 
         {(isReady || isPickedUp) && onRepeat && (
           <div className="mt-4">

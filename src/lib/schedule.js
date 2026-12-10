@@ -1,3 +1,5 @@
+import { queueOrder } from './queue-order';
+
 // Estimation du planning de la file : à quelle date chaque demande validée
 // devrait passer en impression, en cumulant les durées estimées des demandes
 // qui la précèdent.
@@ -7,6 +9,18 @@
 
 export const DEFAULT_PRINT_HOURS = 3; // durée supposée si aucune estimation STL/3MF
 
+export function activeQueuePause(until, now) {
+  return Number.isSafeInteger(until) && until > now && until <= 8_640_000_000_000_000 ? until : null;
+}
+
+export function assertQueueCanStart(until, now) {
+  if (activeQueuePause(until, now)) {
+    const error = new Error('La file est en pause. Reprends-la pour lancer une impression.');
+    error.code = 'queue-paused';
+    throw error;
+  }
+}
+
 // Seuls les champs nécessaires au planning peuvent quitter la demande privée.
 // Les bornes et les valeurs nulles correspondent à la projection Firestore.
 export function publicQueueFields(req) {
@@ -15,7 +29,7 @@ export function publicQueueFields(req) {
   const started = req.printStartedAt;
   return {
     status: req.status,
-    order: Number.isFinite(req.order) && Math.abs(req.order) <= Number.MAX_SAFE_INTEGER ? req.order : 0,
+    order: queueOrder(req.order),
     durationHours: active && Number.isFinite(hours) && hours > 0 && hours <= 10_000 ? hours : null,
     printStartedAt: req.status === 'printing' && Number.isFinite(started) && started > 0 && started <= 4_102_444_800_000
       ? started : null,
@@ -29,25 +43,24 @@ export const itemHours = (req) => {
 };
 
 // Renvoie { [id]: { startAt, endAt } } (timestamps ms) pour les demandes
-// `printing` et `accepted`, dans l'ordre de la file (ordre du tableau).
-export function computeSchedule(requests, now) {
+// `printing` conserve sa progression, puis `accepted` suit la file.
+export function computeSchedule(requests, now, queuePausedUntil) {
   const HOUR_MS = 3_600_000;
-  const queue = requests.filter(r => r.status === 'printing' || r.status === 'accepted');
   const result = {};
   let cursor = now;
 
-  for (const req of queue) {
-    if (req.status === 'printing') {
-      const totalMs = itemHours(req) * HOUR_MS;
-      const elapsed = req.printStartedAt ? Math.max(0, now - req.printStartedAt) : 0;
-      const remaining = Math.max(0, totalMs - elapsed);
-      result[req.id] = { startAt: req.printStartedAt || now, endAt: cursor + remaining };
-      cursor += remaining;
-    } else {
-      const durationMs = itemHours(req) * HOUR_MS;
-      result[req.id] = { startAt: cursor, endAt: cursor + durationMs };
-      cursor += durationMs;
-    }
+  for (const req of requests.filter(r => r.status === 'printing')) {
+    const elapsed = req.printStartedAt ? Math.max(0, now - req.printStartedAt) : 0;
+    const remaining = Math.max(0, itemHours(req) * HOUR_MS - elapsed);
+    result[req.id] = { startAt: req.printStartedAt || now, endAt: cursor + remaining };
+    cursor += remaining;
+  }
+  cursor = Math.max(cursor, activeQueuePause(queuePausedUntil, now) ?? now);
+
+  for (const req of requests.filter(r => r.status === 'accepted')) {
+    const endAt = cursor + itemHours(req) * HOUR_MS;
+    result[req.id] = { startAt: cursor, endAt };
+    cursor = endAt;
   }
   return result;
 }

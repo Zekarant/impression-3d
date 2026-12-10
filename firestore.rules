@@ -73,6 +73,47 @@ service cloud.firestore {
         && request.resource.data.status == 'accepted';
     }
 
+    function validEditColor(color) {
+      return color is map && color.keys().hasOnly(['name', 'hex'])
+        && color.name is string && color.name.size() > 0 && color.name.size() <= 60
+        && (color.hex == null || (color.hex is string && color.hex.matches('^#[0-9a-fA-F]{6}$')));
+    }
+
+    function validEditColors(d) {
+      let colors = d.get('colors', []);
+      let color = d.get('color', null);
+      let mode = d.get('colorType', 'mono');
+      return colors is list && (
+        (mode == 'mono' && colors.size() == 0 && (color == null || validEditColor(color)))
+        || (mode == 'multi' && color == null && colors.size() <= 4
+          && (colors.size() < 1 || validEditColor(colors[0]))
+          && (colors.size() < 2 || validEditColor(colors[1]))
+          && (colors.size() < 3 || validEditColor(colors[2]))
+          && (colors.size() < 4 || validEditColor(colors[3])))
+      );
+    }
+
+    function isOwnerEdit() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let fields = after.diff(before).affectedKeys();
+      let repricing = fields.hasAny(['file', 'link', 'quantity', 'colorType', 'colors']);
+      return signedIn() && before.ownerUid == request.auth.uid
+        && before.status in ['pending', 'quoted', 'accepted']
+        && fields.hasOnly(['file', 'link', 'quantity', 'colorType', 'color', 'colors',
+          'editVersion', 'estimate', 'volumeCm3', 'quotedAt', 'status'])
+        && (repricing || fields.hasAny(['color']))
+        && after.editVersion is int && after.editVersion == before.get('editVersion', 0) + 1
+        && (!fields.hasAny(['file']) || validRequestFile(after.get('file', null)))
+        && (!fields.hasAny(['link']) || (after.link is string && after.link.size() <= 2000))
+        && (!fields.hasAny(['quantity']) || (after.quantity is int && after.quantity >= 1 && after.quantity <= 1000))
+        && (!fields.hasAny(['color', 'colors', 'colorType']) || validEditColors(after))
+        && (repricing
+          ? (after.status == 'pending' && after.get('estimate', null) == null
+            && after.get('volumeCm3', null) == null && after.get('quotedAt', null) == null)
+          : !fields.hasAny(['status', 'estimate', 'volumeCm3', 'quotedAt']));
+    }
+
     // ---------- File d'attente ----------
 
     function queuePath(id) {
@@ -81,6 +122,45 @@ service cloud.firestore {
 
     function requestPath(id) {
       return /databases/$(database)/documents/requests/$(id);
+    }
+
+    function messagePath(id, messageId) {
+      return /databases/$(database)/documents/requests/$(id)/messages/$(messageId);
+    }
+
+    function ownsRequest(id) {
+      let original = get(requestPath(id)).data;
+      return signedIn() && original is map && original.get('ownerUid', null) == request.auth.uid;
+    }
+
+    function matchesMessagePointer(pointer, role) {
+      return pointer is map && pointer.keys().hasOnly(['id', 'role', 'sentAt'])
+        && pointer.id is string && pointer.id.matches('^[A-Za-z0-9_-]{1,64}$')
+        && pointer.role == role && pointer.sentAt == request.time;
+    }
+
+    function isRequesterMessageUpdate(id) {
+      let pointer = request.resource.data.get('lastMessage', null);
+      return signedIn() && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage'])
+        && matchesMessagePointer(pointer, 'requester')
+        && !exists(messagePath(id, pointer.id))
+        && getAfter(messagePath(id, pointer.id)).data.role == 'requester'
+        && getAfter(messagePath(id, pointer.id)).data.sentAt == request.time;
+    }
+
+    function canCreateMessage(id, messageId) {
+      let message = request.resource.data;
+      let original = getAfter(requestPath(id)).data;
+      return signedIn() && original is map
+        && message.keys().hasOnly(['role', 'text', 'sentAt'])
+        && message.text is string && message.text.size() <= 1000
+        && message.text.matches('(?s).*\\S.*')
+        && message.sentAt == request.time
+        && ((message.role == 'owner' && isAdmin())
+          || (message.role == 'requester' && original.ownerUid == request.auth.uid))
+        && matchesMessagePointer(original.lastMessage, message.role)
+        && original.lastMessage.id == messageId;
     }
 
     function publicHours(d, estimate) {
@@ -119,9 +199,17 @@ service cloud.firestore {
       allow read: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
       allow create: if isAdmin() || (signedIn() && isValidNewRequest(requestId)
         && matchesQueueEntry(getAfter(queuePath(requestId)).data, request.resource.data));
-      allow update: if isAdmin() || ((isOwnerCancel() || isQuoteAccept())
-        && matchesQueueEntry(getAfter(queuePath(requestId)).data, request.resource.data));
+      allow update: if isAdmin() || ((isOwnerCancel() || isQuoteAccept() || isOwnerEdit())
+        && matchesQueueEntry(getAfter(queuePath(requestId)).data, request.resource.data))
+        || isRequesterMessageUpdate(requestId);
       allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if isAdmin() || ownsRequest(requestId);
+        allow create: if canCreateMessage(requestId, messageId);
+        // Le propriétaire peut nettoyer les messages après suppression de la demande.
+        allow delete: if isAdmin() && !exists(requestPath(requestId));
+      }
     }
 
     match /publicQueue/{requestId} {

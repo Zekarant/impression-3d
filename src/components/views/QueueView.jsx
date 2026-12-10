@@ -1,12 +1,13 @@
 import { CalendarClock, Search } from 'lucide-react';
 import RequestCard from '../request/RequestCard';
 import PrintProgress from '../request/PrintProgress';
+import QueuePauseNotice from '../request/QueuePauseNotice';
 import EmptyState from '../ui/EmptyState';
 import StatusBadge from '../ui/StatusBadge';
 import { formatDateTime } from '../../lib/utils';
 
 export default function QueueView({
-  requests, hasRequests, queuePositions, schedule = {}, isAdmin,
+  requests, hasRequests, queuePositions, schedule = {}, isAdmin, pausedUntil,
   search, setSearch, statusFilter, setStatusFilter,
   onUpdate, onDelete, onMove, onReject,
 }) {
@@ -15,6 +16,7 @@ export default function QueueView({
       <header className="mb-5">
         <h1 className="atelier-display text-4xl font-bold">File d’attente</h1>
         {!isAdmin && <p className="mt-1 text-sm text-stone-700">Les dates de passage sont estimées.</p>}
+        {pausedUntil && <div className="mt-3"><QueuePauseNotice pausedUntil={pausedUntil} /></div>}
       </header>
       <div className="flex flex-wrap gap-3 items-center mb-6">
         {isAdmin && <div className="flex-1 min-w-[200px] relative">
@@ -67,6 +69,7 @@ export default function QueueView({
               position={queuePositions[req.id]}
               scheduleEntry={schedule[req.id]}
               isAdmin={isAdmin}
+              queuePaused={Boolean(pausedUntil)}
               isFirst={idx === 0}
               isLast={idx === requests.length - 1}
               onUpdate={onUpdate}

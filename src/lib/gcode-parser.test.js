@@ -54,6 +54,26 @@ describe('parseGcodeText', () => {
     expect(r.grams).toBeCloseTo(22.4, 8);
   });
 
+  it('lit le total Bambu par filament sans le confondre avec une valeur unique', () => {
+    const r = parseGcodeText('; total filament weight [g] : 12.30,7.40\n; filament_colour = #EA580C;#1a1a1a\n');
+    expect(r.grams).toBeCloseTo(19.7);
+    expect(r.perFilament).toEqual([12.3, 7.4]);
+    expect(r.filamentColors).toEqual(['#ea580c', '#1a1a1a']);
+  });
+
+  it('garde les numéros de filament si les couleurs ne peuvent pas être alignées', () => {
+    const r = parseGcodeText('; total filament weight [g] : 12.30,7.40\n; filament_colour = #EA580C;#1a1a1a;#25113c\n');
+    expect(r.filamentColors).toBeNull();
+    expect(r.perFilament).toEqual([12.3, 7.4]);
+  });
+
+  it('lit une purge explicitement indiquée sans l’ajouter au poids total', () => {
+    const r = parseGcodeText('; total filament used [g] = 50\n; flushed filament [g] = 2.25, 3.75\n');
+    expect(r).toMatchObject({ grams: 50, purgeGrams: 6 });
+    expect(parseGcodeText('; total filament used [g] = 50\n; purge [g] = 0\n').purgeGrams).toBe(0);
+    expect(parseGcodeText('; total filament used [g] = 50\n; flush_volumes_matrix = 0,200,200,0\n').purgeGrams).toBeNull();
+  });
+
   it('Cura : durée en secondes, longueur en mètres convertie en grammes', () => {
     const r = parseGcodeText(';TIME:6666\n;Filament used: 5.2m\n');
     expect(r.hours).toBeCloseTo(6666 / 3600, 6);
@@ -67,6 +87,13 @@ describe('parseGcodeText', () => {
       '; estimated printing time (normal mode) = 1h\n',
     );
     expect(r.grams).toBeCloseTo(29.8, 1);
+  });
+
+  it('convertit la longueur de chaque filament selon son profil', () => {
+    const r = parseGcodeText('; filament used [mm] = 10000, 10000\n; filament_density = 1.24, 1.04\n');
+    expect(r.perFilament[0]).toBeCloseTo(29.83, 2);
+    expect(r.perFilament[1]).toBeCloseTo(25.01, 2);
+    expect(r.grams).toBeCloseTo(54.84, 2);
   });
 
   it('utilise la densité du matériau choisi quand le fichier n\'en donne pas', () => {
@@ -108,5 +135,25 @@ describe('parseGcode (fichier)', () => {
   it('renvoie null pour un fichier sans stats', async () => {
     expect(await parseGcode(new File(['G28\nG1 X1\n'], 'x.gcode'))).toBeNull();
     expect(await parseGcode(null)).toBeNull();
+  });
+
+  it('estime la purge nette dans les blocs physiques complets, même au milieu du fichier', async () => {
+    const filler = 'G1 X10.000 Y10.000\n'.repeat(90_000);
+    const file = new File([
+      'M83\n', filler, '; FLUSH_START\nG1 E30\nG1 E-2\n; FLUSH_END\n',
+      'M82\nG92 E0\n; FLUSH_START\nG1 E10\nG1 E9\n; FLUSH_END\n',
+      filler, footer, '; filament_density = 1.24\n; filament_diameter = 1.75\n',
+    ], 'gros.gcode');
+    expect(await parseGcode(file)).toMatchObject({ grams: 33.3, purgeGrams: null });
+    expect(await parseGcode(file, { scanPurge: true })).toMatchObject({
+      grams: 33.3, purgeGrams: 0.11, purgeEstimated: true,
+    });
+  });
+
+  it('ne rapporte pas un total obtenu à partir d’un bloc incomplet ou virtuel', async () => {
+    for (const fragment of ['; FLUSH_START\nG1 E30\n', '; VFLUSH_START\n;VG1 E30\n; VFLUSH_END\n']) {
+      const file = new File(['M83\n', fragment, footer], 'purge.gcode');
+      expect(await parseGcode(file, { scanPurge: true })).toMatchObject({ grams: 33.3, purgeGrams: null });
+    }
   });
 });

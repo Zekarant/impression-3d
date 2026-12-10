@@ -7,7 +7,7 @@
 //        requests/{id}     une demande privée     (auteur et admin)
 //        publicQueue/{id}  statut et délais       (lecture publique)
 //        spools/{id}       une bobine            (admin)
-//        config/public     { pricing, stockColors } (lecture publique)
+//        config/public     { pricing, stockColors, queuePausedUntil } (lecture publique)
 //        config/private    { webhookUrl, lastAdminSeen } (admin)
 //        queue/main        ANCIEN document unique, lu une fois pour migrer
 //   2. localStorage (fallback) — mode hors-ligne / mono-utilisateur, un seul
@@ -18,20 +18,24 @@
 //       reçoit l'état complet { requests, spools, adminPin, webhookUrl,
 //       lastAdminSeen, pricing }. `admin` active les lectures réservées.
 //   addRequest(req) / updateRequest(id, patch) / deleteRequest(id)
-//   swapRequests(idA, idB)             échange la position de deux demandes
+//   swapRequests(idA, idB) / reorderQueue(move)
 //   addSpool(spool) / updateSpool(id, patch) / deleteSpool(id)
-//   setConfig(patch)                   pricing | webhookUrl | lastAdminSeen | adminPin
+//   setConfig(patch)                   pricing | queuePausedUntil | webhookUrl | lastAdminSeen | adminPin
 
 import {
-  collection, doc, onSnapshot, query, orderBy, where, setDoc, getDoc,
+  collection, doc, onSnapshot, query, orderBy, where, limit, setDoc, getDoc,
   writeBatch, serverTimestamp, getDocFromServer, getDocsFromServer, runTransaction,
 } from 'firebase/firestore';
 import { db, isFirebaseEnabled } from '../firebase/config';
-import { availableSpoolColors } from './spools';
+import { availableSpoolColors, computeRefunds } from './spools';
 import { uid } from './utils';
-import { publicQueueFields } from './schedule';
+import { assertQueueCanStart, publicQueueFields } from './schedule';
+import { assertQueueMoveRequest, compareQueueOrder } from './queue-order';
+import { assertRequestVersion, requestEditPatch } from './request-edits';
+import { buildPrintOutcome } from './print-outcome';
 
 const LOCAL_KEY = 'creality_k2_queue_v1';
+export const MAX_MESSAGE_LENGTH = 1000;
 
 const DEFAULT_STATE = {
   requests: [],
@@ -42,16 +46,19 @@ const DEFAULT_STATE = {
   lastAdminSeen: 0,
   pricing: null,
   stockColors: null,
+  queuePausedUntil: null,
 };
 
 const normalize = (raw) => ({ ...DEFAULT_STATE, ...(raw || {}) });
 
 // Les champs de config qui vivent dans `config/public` vs `config/private`.
-const PUBLIC_CONFIG_KEYS = ['pricing'];
+const PUBLIC_CONFIG_KEYS = ['pricing', 'queuePausedUntil'];
 const PRIVATE_CONFIG_KEYS = ['webhookUrl', 'lastAdminSeen'];
 
 const pick = (obj, keys) =>
   Object.fromEntries(keys.filter((k) => k in obj).map((k) => [k, obj[k]]));
+
+const isFilamentRefund = (request, patch) => request?.filamentUsed?.length && patch.filamentUsed?.length === 0;
 
 // ---- localStorage backend ----
 
@@ -61,7 +68,8 @@ const localBackend = (() => {
   const read = () => {
     try {
       const raw = localStorage.getItem(LOCAL_KEY);
-      return normalize(raw ? JSON.parse(raw) : null);
+      const state = normalize(raw ? JSON.parse(raw) : null);
+      return { ...state, requests: [...state.requests].sort(compareQueueOrder) };
     } catch {
       return normalize(null);
     }
@@ -88,10 +96,20 @@ const localBackend = (() => {
       };
     },
     addRequest: (req) => mutate((s) => ({ ...s, requests: [...s.requests, req] })),
-    updateRequest: (id, patch) => mutate((s) => ({
-      ...s,
-      requests: s.requests.map((r) => (r.id === id ? { ...r, ...patch } : r)),
-    })),
+    updateRequest: (id, patch, expected) => mutate((s) => {
+      const current = s.requests.find(r => r.id === id);
+      if (!current) return s;
+      assertRequestVersion(current, expected);
+      if (patch.status === 'printing' && current.status !== 'printing') assertQueueCanStart(s.queuePausedUntil, Date.now());
+      const refunds = isFilamentRefund(current, patch)
+        ? new Map(computeRefunds(current.filamentUsed, s.spools).map(refund => [refund.id, refund]))
+        : null;
+      return {
+        ...s,
+        requests: s.requests.map(r => r.id === id ? { ...r, ...patch } : r),
+        spools: refunds ? s.spools.map(spool => ({ ...spool, ...refunds.get(spool.id) })) : s.spools,
+      };
+    }),
     deleteRequest: (id) => mutate((s) => ({ ...s, requests: s.requests.filter((r) => r.id !== id) })),
     swapRequests: (idA, idB) => mutate((s) => {
       const requests = [...s.requests];
@@ -101,6 +119,12 @@ const localBackend = (() => {
       [requests[a], requests[b]] = [requests[b], requests[a]];
       return { ...s, requests };
     }),
+    reorderQueue: ({ expected, updates }) => mutate((s) => {
+      const byId = new Map(s.requests.map(request => [request.id, request]));
+      for (const entry of expected) assertQueueMoveRequest(byId.get(entry.id), entry);
+      for (const { id, order } of updates) byId.set(id, { ...byId.get(id), order });
+      return { ...s, requests: [...byId.values()].sort(compareQueueOrder) };
+    }),
     addSpool: (spool) => mutate((s) => ({ ...s, spools: [...s.spools, spool] })),
     updateSpool: (id, patch) => mutate((s) => ({
       ...s,
@@ -108,6 +132,23 @@ const localBackend = (() => {
     })),
     deleteSpool: (id) => mutate((s) => ({ ...s, spools: s.spools.filter((sp) => sp.id !== id) })),
     setConfig: (patch) => mutate((s) => ({ ...s, ...patch })),
+    async recordPrintOutcome(expected, rows, failed) {
+      let outcome;
+      await mutate((s) => {
+        const current = s.requests.find(r => r.id === expected.id);
+        if (!current) throw new Error('Demande introuvable.');
+        const stock = new Map(s.spools.map(spool => [spool.id, spool]));
+        const { patches, requestPatch, result } = buildPrintOutcome(current, expected, rows, Date.now(), stock, failed);
+        outcome = result;
+        for (const { id, remainingGrams } of patches) stock.set(id, { ...stock.get(id), remainingGrams });
+        return {
+          ...s,
+          spools: [...stock.values()],
+          requests: s.requests.map(r => r.id === expected.id ? { ...r, ...requestPatch } : r),
+        };
+      });
+      return outcome;
+    },
   };
 })();
 
@@ -166,6 +207,31 @@ function ensureLegacyMigration() {
 
 const requestRef = (id) => doc(db, 'requests', id);
 const publicQueueRef = (id) => doc(db, 'publicQueue', id);
+const messagesRef = (id) => collection(db, 'requests', id, 'messages');
+
+function changeCloudRequest(id, apply) {
+  return runTransaction(db, async (transaction) => {
+    const ref = requestRef(id);
+    const current = (await transaction.get(ref)).data();
+    if (!current) throw new Error('Demande introuvable.');
+    const patch = await apply(current, transaction);
+    if (!Object.keys(patch).length) return;
+    transaction.update(ref, patch);
+    transaction.set(publicQueueRef(id), publicQueueFields({ ...current, ...patch }));
+  });
+}
+
+async function deleteMessages(id) {
+  const page = query(messagesRef(id), limit(BATCH_LIMIT));
+  while (true) {
+    const snapshot = await getDocsFromServer(page);
+    if (snapshot.empty) return;
+    const batch = writeBatch(db);
+    snapshot.docs.forEach(message => batch.delete(message.ref));
+    await batch.commit();
+    if (snapshot.size < BATCH_LIMIT) return;
+  }
+}
 
 // Migration idempotente et reprenable des demandes et pièces jointes historiques.
 // Chaque transaction relit la demande pour ne pas republier un état dépassé.
@@ -201,42 +267,49 @@ async function migratePublicQueue() {
 // Le document de révision protège le calcul du stock public lorsqu'un autre
 // onglet modifie les bobines entre la lecture de la collection et l'écriture.
 // La projection n'est publiée que si les couleurs disponibles changent.
-async function writeStock(change) {
+async function transactStock(apply, initializeOnly = false) {
   await ensureLegacyMigration();
   const revisionRef = doc(db, 'config', 'stock');
   const publicRef = doc(db, 'config', 'public');
-  const spoolRef = change ? doc(db, 'spools', change.id) : null;
 
   for (let attempt = 0; attempt < 5; attempt++) {
     const revision = (await getDocFromServer(revisionRef)).data()?.revision;
-    if (!change && revision) return;
+    if (initializeOnly && revision) return;
 
     const snapshot = await getDocsFromServer(collection(db, 'spools'));
-    const spools = new Map(snapshot.docs.map(d => [d.id, d.data()]));
-    const before = availableSpoolColors([...spools.values()]);
-    if (change?.patch) {
-      if (!change.create && !spools.has(change.id)) return;
-      spools.set(change.id, { ...spools.get(change.id), ...change.patch });
-    } else if (change) {
-      spools.delete(change.id);
-    }
-    const after = availableSpoolColors([...spools.values()]);
-
     const saved = await runTransaction(db, async (transaction) => {
       const current = (await transaction.get(revisionRef)).data()?.revision;
       if (current !== revision) return false;
 
-      if (change?.patch) transaction.set(spoolRef, change.patch, { merge: !change.create });
-      else if (change) transaction.delete(spoolRef);
+      const spools = new Map(snapshot.docs.map(d => [d.id, d.data()]));
+      const before = availableSpoolColors([...spools.values()]);
+      const { changed, result } = await apply(transaction, spools);
+      const after = availableSpoolColors([...spools.values()]);
       if (!revision || JSON.stringify(before) !== JSON.stringify(after)) {
         transaction.set(publicRef, { stockColors: after }, { mergeFields: ['stockColors'] });
       }
-      transaction.set(revisionRef, { revision: uid() });
-      return true;
+      if (!revision || changed) transaction.set(revisionRef, { revision: uid() });
+      return { result };
     });
-    if (saved) return;
+    if (saved) return saved.result;
   }
   throw new Error('Le stock a changé pendant la mise à jour. Réessaie.');
+}
+
+function writeStock(change) {
+  return transactStock((transaction, spools) => {
+    if (!change) return { changed: false };
+    const ref = doc(db, 'spools', change.id);
+    if (change.patch) {
+      if (!change.create && !spools.has(change.id)) return { changed: false };
+      spools.set(change.id, { ...spools.get(change.id), ...change.patch });
+      transaction.set(ref, change.patch, { merge: !change.create });
+    } else {
+      spools.delete(change.id);
+      transaction.delete(ref);
+    }
+    return { changed: true };
+  }, !change);
 }
 
 const firestoreBackend = {
@@ -266,7 +339,7 @@ const firestoreBackend = {
       const requests = collection(db, 'requests');
       listen(admin ? requests : query(requests, where('ownerUid', '==', ownerUid)), (snap) => {
         state.requests = snap.docs.map(d => ({ ...d.data(), id: d.id }))
-          .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
+          .sort(compareQueueOrder);
         emit();
       }, 'requests');
     }
@@ -275,6 +348,7 @@ const firestoreBackend = {
       const config = snap.data();
       state.pricing = config?.pricing ?? null;
       state.stockColors = config?.stockColors ?? null;
+      state.queuePausedUntil = config?.queuePausedUntil ?? null;
       ready.public = true;
       emit();
     }, 'config/public');
@@ -308,20 +382,87 @@ const firestoreBackend = {
     return batch.commit();
   },
 
-  updateRequest(id, patch) {
-    return runTransaction(db, async (transaction) => {
-      const ref = requestRef(id);
-      const current = (await transaction.get(ref)).data();
-      if (!current) throw new Error('Demande introuvable.');
-      transaction.update(ref, patch);
-      transaction.set(publicQueueRef(id), publicQueueFields({ ...current, ...patch }));
+  updateRequest(id, patch, expected) {
+    const validate = async (current, transaction) => {
+      assertRequestVersion(current, expected);
+      if (patch.status === 'printing' && current.status !== 'printing') {
+        const config = await transaction.get(doc(db, 'config', 'public'));
+        assertQueueCanStart(config.data()?.queuePausedUntil, Date.now());
+      }
+    };
+    if (isFilamentRefund(expected, patch)) {
+      return transactStock(async (transaction, spools) => {
+        const ref = requestRef(id);
+        const current = (await transaction.get(ref)).data();
+        if (!current) throw new Error('Demande introuvable.');
+        await validate(current, transaction);
+        const refunds = computeRefunds(current.filamentUsed, [...spools.values()]);
+        for (const { id, remainingGrams } of refunds) {
+          spools.set(id, { ...spools.get(id), remainingGrams });
+          transaction.update(doc(db, 'spools', id), { remainingGrams });
+        }
+        transaction.update(ref, patch);
+        transaction.set(publicQueueRef(id), publicQueueFields({ ...current, ...patch }));
+        return { changed: refunds.length > 0 };
+      });
+    }
+    return changeCloudRequest(id, async (current, transaction) => {
+      await validate(current, transaction);
+      return patch;
     });
   },
 
-  deleteRequest(id) {
+  editRequest(expected, changes) {
+    return changeCloudRequest(expected.id, current => requestEditPatch(current, expected, changes));
+  },
+
+  recordPrintOutcome(expected, rows, failed) {
+    const now = Date.now();
+    return transactStock(async (transaction, spools) => {
+      const ref = requestRef(expected.id);
+      const current = (await transaction.get(ref)).data();
+      if (!current) throw new Error('Demande introuvable.');
+      const { patches, requestPatch, result } = buildPrintOutcome(current, expected, rows, now, spools, failed);
+      for (const { id, remainingGrams } of patches) {
+        spools.set(id, { ...spools.get(id), remainingGrams });
+        transaction.update(doc(db, 'spools', id), { remainingGrams });
+      }
+      transaction.update(ref, requestPatch);
+      transaction.set(publicQueueRef(expected.id), publicQueueFields({ ...current, ...requestPatch }));
+      return { changed: patches.length > 0, result };
+    });
+  },
+
+  async deleteRequest(id) {
     const batch = writeBatch(db);
     batch.delete(requestRef(id));
     batch.delete(publicQueueRef(id));
+    await batch.commit();
+    try {
+      await deleteMessages(id);
+    } catch (error) {
+      console.warn('Nettoyage du fil privé de la demande impossible :', error);
+    }
+  },
+
+  subscribeMessages(id, onChange, onError) {
+    return onSnapshot(query(messagesRef(id), orderBy('sentAt')), (snapshot) => {
+      onChange(snapshot.docs.map(message => {
+        const { role, text, sentAt } = message.data({ serverTimestamps: 'estimate' });
+        return { id: message.id, role, text, sentAt: sentAt?.toMillis() ?? null };
+      }));
+    }, onError);
+  },
+
+  sendMessage(id, role, text) {
+    const body = text.trim();
+    if (!body || body.length > MAX_MESSAGE_LENGTH) {
+      throw new Error('Le message doit contenir entre 1 et 1 000 caractères.');
+    }
+    const message = doc(messagesRef(id));
+    const batch = writeBatch(db);
+    batch.set(message, { role, text: body, sentAt: serverTimestamp() });
+    batch.update(requestRef(id), { lastMessage: { id: message.id, role, sentAt: serverTimestamp() } });
     return batch.commit();
   },
 
@@ -337,6 +478,21 @@ const firestoreBackend = {
       transaction.update(b, { order: nextB.order });
       transaction.set(publicQueueRef(idA), publicQueueFields(nextA));
       transaction.set(publicQueueRef(idB), publicQueueFields(nextB));
+    });
+  },
+
+  reorderQueue({ expected, updates }) {
+    return runTransaction(db, async (transaction) => {
+      const snapshots = await Promise.all(expected.map(({ id }) => transaction.get(requestRef(id))));
+      const current = new Map(snapshots.map((snapshot, index) => {
+        const request = snapshot.data();
+        assertQueueMoveRequest(request, expected[index]);
+        return [snapshot.id, request];
+      }));
+      for (const { id, order } of updates) {
+        transaction.update(requestRef(id), { order });
+        transaction.set(publicQueueRef(id), publicQueueFields({ ...current.get(id), order }));
+      }
     });
   },
 

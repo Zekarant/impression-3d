@@ -30,8 +30,10 @@ import RejectModal from './components/modals/RejectModal';
 import SettingsModal from './components/modals/SettingsModal';
 import CompleteModal from './components/modals/CompleteModal';
 import QuoteModal from './components/modals/QuoteModal';
+import RequestDiscussionModal from './components/modals/RequestDiscussionModal';
+import EditRequestModal from './components/modals/EditRequestModal';
 import { formatEuros } from './lib/utils';
-import { computeDeductions, computeRefunds, isLow } from './lib/spools';
+import { needsNewQuote } from './lib/request-edits';
 
 export default function PrintQueueApp() {
   const auth = useAuth();
@@ -39,10 +41,10 @@ export default function PrintQueueApp() {
   // lire/écrire les données réservées au propriétaire.
   const canAdmin = auth.enabled && auth.user?.emailVerified === true && isAdminEmail(auth.user.email);
   const {
-    data, loading, publicQueue, queuePositions, schedule, spools, stockColors, stats, unseenCount,
-    addRequest, updateRequest, deleteRequest, cancelRequest, moveRequest, notifyServerEvent,
+    data, loading, publicQueue, queuePositions, schedule, pausedUntil, spools, stockColors, stats, unseenCount,
+    addRequest, updateRequest, editRequest, recordPrintOutcome, deleteRequest, cancelRequest, moveRequest, reorderQueue, notifyServerEvent,
     addSpool, updateSpool, deleteSpool,
-    setAdminPin, markAdminSeen, setWebhookUrl, setPricing,
+    setAdminPin, markAdminSeen, setWebhookUrl, setPricing, setQueuePause,
   } = useRequests({ admin: canAdmin, ownerUid: auth.user?.uid });
   const members = useMembers(canAdmin ? auth.user : null);
   const { toast, show: showToast } = useToast();
@@ -73,9 +75,14 @@ export default function PrintQueueApp() {
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [rejectingId, setRejectingId] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [completingId, setCompletingId] = useState(null);
-  const [quotingId, setQuotingId] = useState(null);
+  const [printOutcome, setPrintOutcome] = useState(null);
+  const [quoteSource, setQuoteSource] = useState(null);
+  const [editSource, setEditSource] = useState(null);
   const [cancellingId, setCancellingId] = useState(null);
+  const [discussion, setDiscussion] = useState(null);
+  const discussionRequest = auth.user && discussion && data.requests.find(r =>
+    r.id === discussion.id && (discussion.role === 'owner' ? isAdmin : r.ownerUid === auth.user.uid),
+  );
 
   // Si l'utilisateur passe en admin, on note qu'il a vu les demandes pending
   useEffect(() => {
@@ -178,65 +185,56 @@ export default function PrintQueueApp() {
         : rawPatch;
     // Valider une demande en attente = établir son prix (poids/durée lus dans le slicer).
     if (req?.status === 'pending' && patch.status === 'accepted') {
-      setQuotingId(id);
+      setQuoteSource(req);
       return;
     }
     if (req && patch.status === 'completed' && spools.length > 0 && !req.filamentUsed?.length) {
-      setCompletingId(id);
+      setPrintOutcome({ request: req, failed: false });
       return;
     }
-    if (req?.filamentUsed?.length && patch.status && !['completed', 'picked_up'].includes(patch.status)) {
-      for (const p of computeRefunds(req.filamentUsed, spools)) {
-        await updateSpool(p.id, { remainingGrams: p.remainingGrams });
-      }
-      await updateRequest(id, { ...patch, filamentUsed: [] });
-      showToast('Filament restitué au stock');
-      return;
+    const refundFilament = req?.filamentUsed?.length && patch.status && !['completed', 'picked_up'].includes(patch.status);
+    try {
+      await updateRequest(id, refundFilament ? { ...patch, filamentUsed: [] } : patch, patch.status ? req : undefined);
+      if (refundFilament) showToast('Filament restitué au stock');
+      if (patch.status === 'completed') notifyServerEvent(id, 'ready'); // sans bobine à décompter
+    } catch (e) {
+      console.error('Échec de la mise à jour:', e);
+      showToast(['request-changed', 'queue-paused'].includes(e.code) ? e.message : 'Impossible de modifier la demande. Réessaie.', 'error');
     }
-    await updateRequest(id, patch);
-    if (patch.status === 'completed') notifyServerEvent(id, 'ready'); // sans bobine à décompter
   };
 
   // `quote` : devis { total, grams, hours, source: 'quote', … } ou null (validation sans prix).
   const acceptRequest = async (quote) => {
-    const id = quotingId;
-    setQuotingId(null);
+    const id = quoteSource.id;
+    setQuoteSource(null);
     try {
       // Avec un prix > 0 : le demandeur doit l'accepter avant d'entrer en file (« quoted »).
       // Sans prix ou gratuit (0 €) : rien à accepter, la demande est validée directement.
       const paid = quote && quote.total > 0;
       await updateRequest(id, paid
         ? { status: 'quoted', estimate: quote, quotedAt: Date.now() }
-        : quote ? { status: 'accepted', estimate: quote } : { status: 'accepted' });
+        : quote ? { status: 'accepted', estimate: quote } : { status: 'accepted' }, quoteSource);
       if (paid) notifyServerEvent(id, 'quote_sent'); // e-mail au demandeur
       showToast(paid
         ? `Devis envoyé · ${formatEuros(quote.total)}, en attente de réponse`
         : quote ? 'Demande validée · gratuit' : 'Demande validée');
     } catch (e) {
       console.error('Échec de la validation:', e);
-      showToast("Échec de l'enregistrement, réessaie.", 'error');
+      showToast(e.code === 'request-changed' ? e.message : "Échec de l'enregistrement, réessaie.", 'error');
     }
   };
 
-  const finishRequest = async (rows) => {
-    const id = completingId;
-    // `rows` = null : on termine sans toucher au stock.
-    const { patches, used } = rows ? computeDeductions(rows, spools) : { patches: [], used: [] };
-    setCompletingId(null);
+  const savePrintOutcome = async (rows) => {
+    const { request, failed } = printOutcome;
     try {
-      for (const p of patches) await updateSpool(p.id, { remainingGrams: p.remainingGrams });
-      await updateRequest(id, { status: 'completed', filamentUsed: used, completedAt: Date.now() });
-      notifyServerEvent(id, 'ready'); // e-mail « à récupérer »
-      const low = patches.map(p => spools.find(s => s.id === p.id))
-        .filter(s => s && isLow({ ...s, remainingGrams: patches.find(p => p.id === s.id).remainingGrams }));
-      showToast(
-        low.length
-          ? `Terminé · stock bas : ${low.map(s => s.name).join(', ')}`
-          : used.length ? 'Terminé · stock mis à jour' : 'Impression terminée',
-      );
+      const { lowSpools, used } = await recordPrintOutcome(request, rows, failed);
+      setPrintOutcome(null);
+      if (!failed) notifyServerEvent(request.id, 'ready');
+      const status = failed ? 'Échec enregistré · pièce remise en file' : 'Impression terminée';
+      showToast(status + (lowSpools.length ? ` · stock bas : ${lowSpools.join(', ')}` : used.length ? ' · stock mis à jour' : ''));
     } catch (e) {
-      console.error('Échec de la clôture:', e);
-      showToast("Échec de l'enregistrement, réessaie.", 'error');
+      console.error('Échec de l’enregistrement de la tentative :', e);
+      showToast(['request-changed', 'invalid-usage'].includes(e.code) ? e.message : 'Impossible d’enregistrer la tentative. Réessaie.', 'error');
     }
   };
 
@@ -254,14 +252,15 @@ export default function PrintQueueApp() {
   };
 
   // Réponse du demandeur au prix proposé : accepter → en file ; refuser → annulée.
-  const respondToQuote = async (id, accept) => {
+  const respondToQuote = async (request, accept) => {
+    const id = request.id;
     try {
-      await updateRequest(id, { status: accept ? 'accepted' : 'cancelled' });
+      await updateRequest(id, { status: accept ? 'accepted' : 'cancelled' }, request);
       notifyServerEvent(id, 'quote_answered'); // alerte Discord/Slack au propriétaire
       showToast(accept ? 'Prix accepté · ta demande est en file' : 'Prix refusé · demande annulée');
     } catch (e) {
       console.warn('Réponse au devis refusée:', e);
-      showToast("Impossible d'enregistrer ta réponse, réessaie.", 'error');
+      showToast(e.code === 'request-changed' ? e.message : "Impossible d'enregistrer ta réponse, réessaie.", 'error');
     }
   };
 
@@ -307,10 +306,11 @@ export default function PrintQueueApp() {
       />
 
       <main className="atelier-container py-8 sm:py-10">
-        {tab === 'home' && <HomeView stats={stats} />}
+        {tab === 'home' && <HomeView stats={stats} pausedUntil={pausedUntil} />}
         {tab === 'pricing' && <PricingView pricing={data.pricing} />}
         {tab === 'queue' && (
           <QueueView
+            pausedUntil={pausedUntil}
             requests={filteredRequests}
             hasRequests={queueRequests.length > 0}
             queuePositions={queuePositions}
@@ -346,12 +346,15 @@ export default function PrintQueueApp() {
             desc="Tes demandes sont liées à ton compte Google. Connecte-toi pour les retrouver automatiquement."
           >
             <MyRequestsView
+              pausedUntil={pausedUntil}
               requests={data.requests}
               queuePositions={queuePositions}
               schedule={schedule}
               user={auth.user}
               onCancel={(id) => setCancellingId(id)}
               onRespondQuote={respondToQuote}
+              onEdit={setEditSource}
+              onDiscussion={(id) => setDiscussion({ id, role: 'requester' })}
               onRepeat={(request) => {
                 setRepeatSource(request);
                 window.location.hash = VIEW_LINKS.new;
@@ -361,6 +364,8 @@ export default function PrintQueueApp() {
         )}
         {tab === 'admin' && isAdmin && (
           <AdminView
+            pausedUntil={pausedUntil}
+            onQueuePause={setQueuePause}
             requests={data.requests}
             queuePositions={queuePositions}
             schedule={schedule}
@@ -370,19 +375,37 @@ export default function PrintQueueApp() {
             onUpdateSpool={updateSpool}
             onDeleteSpool={deleteSpool}
             onUpdate={handleUpdate}
-            onQuote={(id) => setQuotingId(id)}
+            onQuote={(id) => setQuoteSource(data.requests.find(req => req.id === id) ?? null)}
+            onPrintFailure={(request) => setPrintOutcome({ request, failed: true })}
+            onDiscussion={auth.enabled ? (id) => setDiscussion({ id, role: 'owner' }) : undefined}
             onRemind={(id) => {
               notifyServerEvent(id, 'quote_sent');
               showToast(auth.enabled ? 'Relance envoyée par e-mail' : "Relance impossible en mode local", auth.enabled ? undefined : 'error');
             }}
             onDelete={(id) => setConfirmDeleteId(id)}
-            onMove={moveRequest}
+            onReorder={reorderQueue}
             onReject={(id) => setRejectingId(id)}
           />
         )}
       </main>
 
       <Footer />
+
+      {discussionRequest && (
+        <RequestDiscussionModal key={discussionRequest.id} request={discussionRequest}
+          role={discussion.role} onClose={() => setDiscussion(null)} />
+      )}
+      {auth.user && editSource?.ownerUid === auth.user.uid && (
+        <EditRequestModal key={editSource.id} request={editSource} stockColors={stockColors}
+          onClose={() => setEditSource(null)}
+          onSave={async (request, changes) => {
+            await editRequest(request, changes);
+            setEditSource(null);
+            showToast(needsNewQuote(changes) && request.status !== 'pending'
+              ? 'Demande modifiée · retour en attente de validation'
+              : 'Demande modifiée');
+          }} />
+      )}
 
       {pinMode && (
         <PinModal
@@ -415,23 +438,24 @@ export default function PrintQueueApp() {
         />
       )}
 
-      {quotingId && (
+      {quoteSource && isAdmin && (
         <QuoteModal
-          request={data.requests.find(r => r.id === quotingId)}
+          request={quoteSource}
           pricing={data.pricing}
           onConfirm={acceptRequest}
           onSkip={() => acceptRequest(null)}
-          onClose={() => setQuotingId(null)}
+          onClose={() => setQuoteSource(null)}
         />
       )}
 
-      {completingId && (
+      {printOutcome && isAdmin && (
         <CompleteModal
-          request={data.requests.find(r => r.id === completingId)}
+          request={printOutcome.request}
           spools={spools}
-          onConfirm={finishRequest}
-          onSkip={() => finishRequest(null)}
-          onClose={() => setCompletingId(null)}
+          failed={printOutcome.failed}
+          onConfirm={savePrintOutcome}
+          onSkip={() => savePrintOutcome(null)}
+          onClose={() => setPrintOutcome(null)}
         />
       )}
 

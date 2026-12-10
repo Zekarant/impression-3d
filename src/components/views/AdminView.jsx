@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import {
-  Inbox, Loader, FileText, Package, ChevronRight,
-  ThumbsUp, ThumbsDown, Play, CheckCircle2, XCircle, Check,
-  ChevronUp, ChevronDown, Trash2, Euro, Mail,
+  Inbox, Loader, Package, ChevronRight,
+  ThumbsUp, ThumbsDown, CheckCircle2, XCircle, Check,
+  ChevronUp, Trash2, Euro, Mail, AlertTriangle,
 } from 'lucide-react';
 import SectionHeader from '../ui/SectionHeader';
 import AdminSection from '../admin/AdminSection';
@@ -11,6 +11,9 @@ import AdminActions from '../admin/AdminActions';
 import AdminMembers from '../admin/AdminMembers';
 import AdminSpools from '../admin/AdminSpools';
 import AdminStats from '../admin/AdminStats';
+import QueuePauseSettings from '../admin/QueuePauseSettings';
+import AdminQueue from '../admin/AdminQueue';
+import { compareQueueOrder } from '../../lib/queue-order';
 
 const DAY = 86_400_000;
 const fmtAge = (ms) => (ms < 3_600_000 ? 'moins d\'une heure'
@@ -19,7 +22,8 @@ const fmtAge = (ms) => (ms < 3_600_000 ? 'moins d\'une heure'
 export default function AdminView({
   requests, queuePositions, schedule = {}, members = [],
   spools = [], onAddSpool, onUpdateSpool, onDeleteSpool,
-  onUpdate, onQuote, onRemind, onDelete, onMove, onReject,
+  onUpdate, onQuote, onRemind, onDelete, onReorder, onReject, onDiscussion, onPrintFailure,
+  pausedUntil, onQueuePause,
 }) {
   const [showHistory, setShowHistory] = useState(false);
   const [now] = useState(() => Date.now()); // âge des devis, figé au montage de la vue
@@ -30,10 +34,13 @@ export default function AdminView({
 
   const pending   = requests.filter(r => r.status === 'pending');
   const quoted    = requests.filter(r => r.status === 'quoted');
-  const accepted  = requests.filter(r => r.status === 'accepted');
+  const accepted  = requests.filter(r => r.status === 'accepted').sort(compareQueueOrder);
   const printing  = requests.filter(r => r.status === 'printing');
   const completed = requests.filter(r => r.status === 'completed');
   const history   = requests.filter(r => r.status === 'picked_up' || r.status === 'rejected' || r.status === 'cancelled');
+  const replies = onDiscussion ? requests.filter(r => r.lastMessage?.role === 'requester').sort(
+    (a, b) => (b.lastMessage.sentAt?.toMillis() ?? 0) - (a.lastMessage.sentAt?.toMillis() ?? 0),
+  ) : [];
 
   return (
     <div>
@@ -43,6 +50,23 @@ export default function AdminView({
         desc="Valide, refuse, lance les impressions et suis l'historique."
       />
 
+      {onQueuePause && <QueuePauseSettings pausedUntil={pausedUntil} onSave={onQueuePause} />}
+
+      {replies.length > 0 && (
+        <section className="card p-4 mb-5" aria-labelledby="latest-replies">
+          <h3 id="latest-replies" className="font-semibold mb-2">Réponses des demandeurs</h3>
+          <ul className="space-y-1">
+            {replies.map(req => (
+              <li key={req.id}>
+                <button type="button" className="atelier-link text-sm" onClick={() => onDiscussion(req.id)}>
+                  {req.partName} · {req.firstName} {req.lastName}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <AdminSection
         title="À valider"
         icon={Inbox}
@@ -51,7 +75,7 @@ export default function AdminView({
         emptyMsg="Aucune demande en attente de validation."
       >
         {pending.map(req => (
-          <AdminCard key={req.id} req={req}>
+          <AdminCard key={req.id} req={req} onDiscussion={onDiscussion}>
             <AdminActions
               primary={[
                 { label: 'ACCEPTER', icon: ThumbsUp, color: 'green', onClick: () => onUpdate(req.id, { status: 'accepted' }) },
@@ -72,7 +96,7 @@ export default function AdminView({
         emptyMsg="Aucun devis en attente de réponse."
       >
         {quoted.map(req => (
-          <AdminCard key={req.id} req={req}>
+          <AdminCard key={req.id} req={req} onDiscussion={onDiscussion}>
             {req.quotedAt && (
               <div className={`mb-1 text-[11px] font-mono ${now - req.quotedAt > 3 * DAY ? 'text-amber-700' : 'text-zinc-500'}`}>
                 sans réponse depuis {fmtAge(now - req.quotedAt)}
@@ -101,13 +125,13 @@ export default function AdminView({
         emptyMsg="Aucune impression en cours."
       >
         {printing.map(req => (
-          <AdminCard key={req.id} req={req} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}>
+          <AdminCard key={req.id} req={req} onDiscussion={onDiscussion} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}>
             <AdminActions
               primary={[
                 { label: 'TERMINÉ', icon: CheckCircle2, color: 'green', onClick: () => onUpdate(req.id, { status: 'completed' }) },
               ]}
               secondary={[
-                { label: 'Remettre en file', icon: ChevronUp, onClick: () => onUpdate(req.id, { status: 'accepted' }) },
+                { label: 'Impression échouée', icon: AlertTriangle, onClick: () => onPrintFailure(req) },
                 { label: 'Refuser', icon: XCircle, onClick: () => onReject(req.id) },
               ]}
             />
@@ -115,35 +139,8 @@ export default function AdminView({
         ))}
       </AdminSection>
 
-      <AdminSection
-        title="En file d'attente"
-        icon={FileText}
-        count={accepted.length}
-        emptyMsg="La file est vide."
-      >
-        {accepted.map((req, idx) => (
-          <AdminCard key={req.id} req={req} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}>
-            <div className="flex flex-wrap items-center gap-2">
-              <button onClick={() => onMove(req.id, -1)} disabled={idx === 0} className="btn-icon" title="Monter">
-                <ChevronUp className="w-4 h-4" />
-              </button>
-              <button onClick={() => onMove(req.id, 1)} disabled={idx === accepted.length - 1} className="btn-icon" title="Descendre">
-                <ChevronDown className="w-4 h-4" />
-              </button>
-              <div className="flex-1" />
-              <AdminActions
-                primary={[
-                  { label: 'LANCER', icon: Play, color: 'blue', onClick: () => onUpdate(req.id, { status: 'printing' }) },
-                ]}
-                secondary={[
-                  { label: 'Refuser', icon: XCircle, onClick: () => onReject(req.id) },
-                  { label: 'Supprimer', icon: Trash2, onClick: () => onDelete(req.id) },
-                ]}
-              />
-            </div>
-          </AdminCard>
-        ))}
-      </AdminSection>
+      <AdminQueue requests={accepted} queuePositions={queuePositions} schedule={schedule} pausedUntil={pausedUntil}
+        onReorder={onReorder} onDiscussion={onDiscussion} onUpdate={onUpdate} onReject={onReject} onDelete={onDelete} />
 
       <AdminSection
         title="À récupérer"
@@ -152,7 +149,7 @@ export default function AdminView({
         emptyMsg="Aucune pièce à remettre."
       >
         {completed.map(req => (
-          <AdminCard key={req.id} req={req}>
+          <AdminCard key={req.id} req={req} onDiscussion={onDiscussion}>
             <AdminActions
               primary={[
                 { label: 'MARQUER RÉCUPÉRÉ', icon: Check, color: 'green', onClick: () => onUpdate(req.id, { status: 'picked_up' }) },
@@ -193,7 +190,7 @@ export default function AdminView({
               history
                 .sort((a, b) => b.createdAt - a.createdAt)
                 .map(req => (
-                  <AdminCard key={req.id} req={req} compact>
+                  <AdminCard key={req.id} req={req} onDiscussion={onDiscussion} compact>
                     {req.status === 'picked_up' && canPay(req) && (
                       <button onClick={() => togglePaid(req)} className="btn-icon mr-2" title={req.paid ? 'Annuler le paiement' : 'Marquer payé'}>
                         <Euro className="w-4 h-4" />

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-export default function Modal({ onClose, children, size = 'md' }) {
+export default function Modal({ onClose, children, size = 'md', labelledBy }) {
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose?.();
     window.addEventListener('keydown', onKey);
@@ -20,6 +20,9 @@ export default function Modal({ onClose, children, size = 'md' }) {
       onClick={(e) => e.target === e.currentTarget && onClose?.()}
     >
       <div
+        role={labelledBy ? 'dialog' : undefined}
+        aria-modal={labelledBy ? true : undefined}
+        aria-labelledby={labelledBy}
         className={`bg-white border border-zinc-200 rounded-2xl p-6 w-full max-h-full overflow-y-auto ${maxW}`}
         style={{ boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)' }}
       >

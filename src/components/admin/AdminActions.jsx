@@ -13,8 +13,9 @@ export default function AdminActions({ primary = [], secondary = [] }) {
         return (
           <button
             key={i}
+            disabled={a.disabled}
             onClick={a.onClick}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-[11px] tracking-wider text-white transition hover:-translate-y-0.5"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-[11px] tracking-wider text-white transition enabled:hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50"
             style={{ background: c.bg, boxShadow: `0 4px 12px ${c.shadow}` }}
           >
             <Icon className="w-3.5 h-3.5" />

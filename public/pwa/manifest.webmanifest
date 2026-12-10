@@ -1,0 +1,24 @@
+{
+  "id": "/",
+  "name": "Impression 3D · Demandes et suivi",
+  "short_name": "Impression 3D",
+  "description": "Envoie et suis tes demandes d’impression 3D.",
+  "lang": "fr",
+  "start_url": "/#mes-demandes",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#622bae",
+  "background_color": "#f5f0ff",
+  "icons": [
+    { "src": "/pwa/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Mes demandes",
+      "description": "Ouvrir le suivi de mes impressions.",
+      "url": "/#mes-demandes",
+      "icons": [{ "src": "/pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

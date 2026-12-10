@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#622bae" />
+    <title>Hors connexion · Impression 3D</title>
+    <style>
+      body {
+        display: grid;
+        place-items: center;
+        min-height: 100vh;
+        margin: 0;
+        padding: 1rem;
+        box-sizing: border-box;
+        background: #f5f0ff;
+        color: #2a1b40;
+        font: 1rem/1.5 system-ui, sans-serif;
+      }
+      main {
+        max-width: 24rem;
+        padding: 1.5rem;
+        border: 1px solid #dfd1f2;
+        border-radius: 1rem;
+        background: #fdfaff;
+      }
+      h1 { margin: 0; font-size: 1.5rem; }
+      button {
+        min-height: 44px;
+        padding: 0.5rem 1rem;
+        border: 0;
+        border-radius: 0.625rem;
+        background: #622bae;
+        color: white;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Tu es hors connexion</h1>
+      <p>Reconnecte-toi à Internet pour retrouver tes demandes.</p>
+      <form method="get" action="/#mes-demandes">
+        <button type="submit">Réessayer</button>
+      </form>
+    </main>
+  </body>
+</html>

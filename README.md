@@ -75,6 +75,13 @@ L'app démarre sur `http://localhost:5173`. **Sans Firebase configuré**, elle
 fonctionne en mode local : les données sont stockées dans le `localStorage` du
 navigateur (mono-utilisateur).
 
+## Installer l’application sur mobile
+
+- **Android** — Ouvre le site dans Chrome, puis choisis **Installer l’application** ou **Ajouter à l’écran d’accueil** dans le menu.
+- **iPhone** — Ouvre **Mes demandes** dans Safari. Dans **Partager**, choisis **Sur l’écran d’accueil** et confirme.
+
+L’application installée ouvre **Mes demandes**. Sur les appareils compatibles, le même raccourci est disponible en appuyant longuement sur l’icône. En l’absence de réseau, l’application affiche une page de reconnexion. Le service worker met en cache cette page publique et les demandes restent accessibles en ligne.
+
 ## Statistiques propriétaire
 
 L'onglet Admin affiche un bloc **Statistiques** : demandes terminées, taux d'acceptation (annulations exclues), délai moyen, heures d'impression, filament consommé, revenus estimés, impressions par mois (graphique + tableau) et classement des matériaux et des demandeurs.

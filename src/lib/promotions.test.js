@@ -56,4 +56,21 @@ describe('promotion sur une impression', () => {
     expect(priceAfterPromotion(20, 1, [percent, ...inactive], start))
       .toMatchObject({ total: 16, promotion: { discount: 4 } });
   });
+
+  it('donne les tarifs remisés du matériau et de la machine pour la quantité choisie', () => {
+    const pricing = { filamentPricesByMaterial: { petg: 30 }, promotions: [percent, free] };
+    expect(priceGrid(pricing, 'petg', 1, start)).toMatchObject({
+      filamentPrice: { total: 24, promotion: { originalTotal: 30 } },
+      machinePrice: { total: 1.2, promotion: { originalTotal: 1.5 } },
+    });
+    expect(priceGrid(pricing, 'petg', 3, start)).toMatchObject({
+      filamentPrice: { total: 20, promotion: { originalTotal: 30 } },
+      machinePrice: { total: 1, promotion: { originalTotal: 1.5 } },
+    });
+    expect(priceGrid(pricing, 'petg', 3, end)).toMatchObject({
+      filamentPrice: { total: 30 },
+      machinePrice: { total: 1.5 },
+    });
+    expect(priceGrid({ promotions: [free] }, 'pla', 2, start).filamentPrice).toEqual({ total: 25 });
+  });
 });

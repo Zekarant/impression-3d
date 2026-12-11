@@ -107,12 +107,17 @@ const GRID_EXAMPLES = [
 
 // Données de la grille tarifaire, MARGE INCLUSE : les tarifs affichés sont ceux
 // réellement appliqués, pas un prix de revient.
-export function priceGrid(pricing = DEFAULT_PRICING, material, quantity = 1, now) {
+export function priceGrid(pricing = DEFAULT_PRICING, material, quantity = 1, now = Date.now()) {
   const p = pricingForMaterial(pricing, material);
   const k = 1 + (p.margin || 0);
+  const perKg = p.filamentPricePerKg * k;
+  const perHour = p.machineHourlyRate * k;
+  const offers = configuredPromotions(p);
   return {
-    perKg: p.filamentPricePerKg * k,
-    perHour: p.machineHourlyRate * k,
+    perKg,
+    perHour,
+    filamentPrice: priceAfterPromotion(perKg, quantity, offers, now),
+    machinePrice: priceAfterPromotion(perHour, quantity, offers, now),
     examples: GRID_EXAMPLES.map(e => {
       const { grams, hours, total, promotion } = estimatePriceFromPrint({ grams: e.grams, hours: e.hours, quantity, source: 'manual', now }, p);
       return { ...e, grams, hours, total, ...(promotion && { promotion }) };

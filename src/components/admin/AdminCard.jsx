@@ -87,7 +87,7 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
               )}
             </div>
           )}
-          {!compact && req.status === 'printing' && <PrintProgress req={req} />}
+          {!compact && req.status === 'printing' && <PrintProgress req={req} showEstimateLabel />}
           {req.hasCompletionPhoto && ['completed', 'picked_up'].includes(req.status) && <CompletionPhoto requestId={req.id} />}
           {!compact && req.status === 'accepted' && scheduleEntry && (
             <div className="mt-1.5 text-[11px] font-mono text-zinc-500 inline-flex items-center gap-1.5">

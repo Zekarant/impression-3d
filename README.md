@@ -88,6 +88,20 @@ Une fois connecté, ouvre **Mes demandes** et active les notifications sur chaqu
 
 Pour activer l’envoi en production, génère une paire de clés avec `npx web-push generate-vapid-keys`. Dans Vercel, renseigne `VITE_WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY` et `WEB_PUSH_SUBJECT` (par exemple `mailto:ton.adresse@example.org`). Publie les règles Firestore puis redéploie. Conserve la même paire entre les déploiements pour que les abonnements existants restent valides.
 
+## Suivi de la K2 dans l’admin
+
+Sur l’ordinateur qui affiche l’admin et qui peut joindre la K2, lance le relais depuis le dossier du projet. Remplace l’adresse d’exemple par l’IP locale de ton imprimante.
+
+```powershell
+npm run printer:bridge -- http://192.168.1.42:4408
+```
+
+Le port `4408` est celui de Fluidd sur la K2 d’origine. Il relaie les routes Moonraker. Si tu as déjà configuré un autre port pour Moonraker, utilise cette adresse. Pour un Moonraker authentifié, définis `MOONRAKER_API_KEY` dans l’environnement local du relais.
+
+Dans **Admin → Suivi de la K2**, clique sur **Activer le suivi** et accorde l’accès local si le navigateur le demande. Laisse la commande ouverte pendant le suivi. L’adresse de production est autorisée par défaut. Pour tester avec Vite ou un domaine personnalisé, ajoute l’origine exacte de l’app en dernier argument, par exemple `http://localhost:5174`. Une origine comprend le protocole, le domaine et, si nécessaire, le port.
+
+La carte affiche le fichier et le pourcentage remontés par Moonraker pendant l’impression ou la pause. L’admin garde l’estimation par demande, y compris si la K2 est hors ligne. Le relais utilise uniquement la lecture du statut et écoute sur l’ordinateur local. Les mesures ne sont pas envoyées à Vercel ni à Firestore.
+
 ## Statistiques propriétaire
 
 Dans **Admin → Statistiques**, choisis une période avec **Du** et **Au**. Les deux dates sont incluses et chaque borne peut rester vide. Le graphique présente jusqu’aux six derniers mois de la période.

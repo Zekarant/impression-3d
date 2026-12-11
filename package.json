@@ -8,6 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "printer:bridge": "node scripts/moonraker-bridge.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:rules": "node scripts/test-firestore-rules.js"

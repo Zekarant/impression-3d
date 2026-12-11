@@ -14,6 +14,7 @@ import AdminStats from '../admin/AdminStats';
 import QueuePauseSettings from '../admin/QueuePauseSettings';
 import AdminQueue from '../admin/AdminQueue';
 import AdminHistory from '../admin/AdminHistory';
+import PrinterMonitor from '../admin/PrinterMonitor';
 import { compareQueueOrder } from '../../lib/queue-order';
 import { canManagePayment } from '../../lib/payments';
 
@@ -113,6 +114,7 @@ export default function AdminView({
         ))}
       </AdminSection>
 
+      <PrinterMonitor />
       <AdminSection
         title="En impression"
         icon={Loader}

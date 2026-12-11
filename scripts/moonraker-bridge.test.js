@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMoonrakerBridge } from './moonraker-bridge.js';
@@ -69,34 +70,47 @@ describe('relais Moonraker local', () => {
     await expect(unauthorized.json()).resolves.toEqual({ error: 'moonraker-auth' });
   });
 
-  it('protège la webcam par le code local et le contrôle d’origine', async () => {
-    const type = 'multipart/x-mixed-replace; boundary=frame';
-    const fetchPrinter = vi.fn().mockResolvedValue(new Response('image de test', { headers: { 'content-type': type } }));
-    const base = await bridge({ cameraCode: 'test-local', fetchPrinter });
-    const request = headers => fetch(`${base}/camera`, { headers });
+  it('protège la webcam par le code local et transmet la négociation WebRTC à la K2', async () => {
+    const answer = { type: 'answer', sdp: 'v=0\r\na=candidate:1 1 UDP 1 192.168.1.114 5000 typ host\r\n' };
+    const fetchPrinter = vi.fn().mockResolvedValue(new Response(Buffer.from(JSON.stringify(answer)).toString('base64')));
+    const base = await bridge({ cameraCode: 'test-local', fetchPrinter, findLocalAddress: async () => '192.168.1.89' });
+    const offer = { type: 'offer', sdp: 'v=0\r\na=candidate:3090 1 udp 2113937151 c98be017-f751-4e33-962a-b8533634dfa2.local 64240 typ host\r\n' };
+    const request = headers => fetch(`${base}/camera`, {
+      method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(offer),
+    });
     expect((await request({ origin })).status).toBe(401);
     expect((await request({ origin, authorization: 'Bearer test-faux!' })).status).toBe(401);
     expect((await request({ origin: 'https://other.example', authorization: 'Bearer test-local' })).status).toBe(403);
+    expect((await fetch(`${base}/camera`, { headers: { origin, authorization: 'Bearer test-local' } })).status).toBe(405);
     expect(fetchPrinter).not.toHaveBeenCalled();
+
     const response = await request({ origin, authorization: 'Bearer test-local' });
     expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toBe(type);
     expect(response.headers.get('cache-control')).toBe('no-store');
-    await expect(response.text()).resolves.toBe('image de test');
-    expect(fetchPrinter).toHaveBeenCalledWith(
-      new URL('/webcam/?action=stream', printerUrl),
-      expect.objectContaining({ redirect: 'error', headers: { Accept: 'multipart/x-mixed-replace' } }),
-    );
+    await expect(response.json()).resolves.toEqual(answer);
+    const [url, init] = fetchPrinter.mock.calls[0];
+    expect(url).toEqual(new URL('http://printer.local:8000/call/webrtc_local'));
+    expect(init).toMatchObject({ method: 'POST', redirect: 'error' });
+    const sent = JSON.parse(Buffer.from(init.body, 'base64').toString('utf8'));
+    expect(sent.type).toBe('offer');
+    expect(sent.sdp).toContain('udp 2113937151 192.168.1.89 64240 typ host');
+    expect(sent.sdp).not.toContain('.local');
   });
 
-  it('autorise l’en-tête du précontrôle caméra et refuse une réponse non vidéo', async () => {
-    const fetchPrinter = vi.fn().mockResolvedValue(Response.json({ page: 'configuration' }));
-    const base = await bridge({ cameraCode: 'test-local', fetchPrinter });
+  it('autorise le précontrôle caméra et refuse une offre ou une réponse invalide', async () => {
+    const fetchPrinter = vi.fn().mockResolvedValue(new Response('<html>configuration</html>'));
+    const base = await bridge({ cameraCode: 'test-local', fetchPrinter, findLocalAddress: async () => '192.168.1.89' });
     const preflight = await fetch(`${base}/camera`, { method: 'OPTIONS', headers: {
-      origin, 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization',
+      origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'authorization,content-type',
     } });
-    expect(preflight.headers.get('access-control-allow-headers')).toBe('Authorization');
-    const response = await fetch(`${base}/camera`, { headers: { origin, authorization: 'Bearer test-local' } });
-    expect(response.status).toBe(415);
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-methods')).toBe('POST');
+    expect(preflight.headers.get('access-control-allow-headers')).toBe('Authorization, Content-Type');
+    const post = body => fetch(`${base}/camera`, {
+      method: 'POST', headers: { origin, authorization: 'Bearer test-local', 'content-type': 'application/json' }, body,
+    });
+    expect((await post('{"type":"answer","sdp":"v=0"}')).status).toBe(400);
+    expect(fetchPrinter).not.toHaveBeenCalled();
+    expect((await post('{"type":"offer","sdp":"v=0"}')).status).toBe(502);
   });
 });

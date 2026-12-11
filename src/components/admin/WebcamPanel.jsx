@@ -1,21 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Video } from 'lucide-react';
-import { watchWebcam } from '../../lib/webcam';
+import { connectWebcam } from '../../lib/webcam';
+
+// Le code change à chaque lancement du relais : on le garde seulement le temps de l’onglet du navigateur.
+const CODE_KEY = 'k2-webcam-code';
+const savedCode = () => {
+  try { return sessionStorage.getItem(CODE_KEY) ?? ''; } catch { return ''; }
+};
+const saveCode = value => {
+  try {
+    if (value) sessionStorage.setItem(CODE_KEY, value);
+    else sessionStorage.removeItem(CODE_KEY);
+  } catch {
+    // Stockage indisponible : il faudra ressaisir le code.
+  }
+};
 
 export default function WebcamPanel() {
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(savedCode);
   const [state, setState] = useState('idle');
   const [message, setMessage] = useState('');
   const connection = useRef(null);
-  const image = useRef(null);
-  const objectUrl = useRef(null);
+  const peer = useRef(null);
+  const video = useRef(null);
 
   const release = useCallback(() => {
     connection.current?.abort();
     connection.current = null;
-    image.current?.removeAttribute('src');
-    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
-    objectUrl.current = null;
+    peer.current?.close();
+    peer.current = null;
+    if (video.current) video.current.srcObject = null;
   }, []);
 
   useEffect(() => {
@@ -38,21 +52,32 @@ export default function WebcamPanel() {
     setState('connecting');
     const controller = new AbortController();
     connection.current = controller;
+    saveCode(code.trim());
     try {
-      await watchWebcam(code.trim(), controller, frame => {
-        if (connection.current !== controller || !image.current) return;
-        const previous = objectUrl.current;
-        objectUrl.current = URL.createObjectURL(frame);
-        image.current.src = objectUrl.current;
-        if (previous) URL.revokeObjectURL(previous);
-        setState('live');
+      peer.current = await connectWebcam(code.trim(), {
+        signal: controller.signal,
+        onStream: stream => {
+          if (connection.current === controller && video.current) video.current.srcObject = stream;
+        },
+        onLost: () => {
+          if (connection.current !== controller) return;
+          release();
+          setState('idle');
+          setMessage('Le direct s’est interrompu.');
+        },
       });
+      if (connection.current === controller) setState('live');
     } catch (error) {
       if (connection.current !== controller) return;
-      const reason = controller.signal.aborted ? controller.signal.reason : error;
       release();
       setState('idle');
-      setMessage(reason instanceof TypeError ? 'Relais local inaccessible. Vérifie qu’il est lancé et que le site est autorisé à y accéder.' : reason.message);
+      if (error?.status === 401) {
+        saveCode('');
+        setCode('');
+      }
+      setMessage(error instanceof TypeError
+        ? 'Relais local inaccessible. Vérifie qu’il est lancé et que le site est autorisé à y accéder.'
+        : error.message);
     }
   };
 
@@ -61,7 +86,7 @@ export default function WebcamPanel() {
       <h4 className="flex items-center gap-2 font-semibold text-zinc-900">
         <Video size={17} className="text-violet-700" aria-hidden="true" /> Webcam de la K2
       </h4>
-      <p className="mt-1 text-sm text-zinc-600">Le flux passe par le relais local et nécessite le code affiché dans son terminal.</p>
+      <p className="mt-1 text-sm text-zinc-600">Le relais local ouvre le direct avec le code affiché dans son terminal. La vidéo vient ensuite directement de la K2.</p>
       {state === 'idle' ? (
         <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={start}>
           <label className="w-full max-w-64 text-sm font-medium">
@@ -77,7 +102,8 @@ export default function WebcamPanel() {
           <button type="button" className="btn btn-ghost" onClick={() => { release(); setState('idle'); }}>Fermer le direct</button>
         </div>
       )}
-      <img ref={image} hidden={state !== 'live'} alt="Vue en direct de l’intérieur de la Creality K2"
+      <video ref={video} hidden={state !== 'live'} autoPlay muted playsInline
+        aria-label="Vue en direct de l’intérieur de la Creality K2"
         className="mt-2 max-h-[28rem] w-full rounded-xl bg-zinc-950 object-contain" />
       {message && <p role="alert" className="mt-2 text-sm text-rose-700">{message}</p>}
     </div>

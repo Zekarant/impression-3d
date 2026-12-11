@@ -2,90 +2,88 @@ import { BRIDGE_HOST, BRIDGE_PORT } from './moonraker.js';
 
 export const CAMERA_PATH = '/camera';
 const CAMERA_URL = `http://${BRIDGE_HOST}:${BRIDGE_PORT}${CAMERA_PATH}`;
-const FRAME_LIMIT = 4 * 1024 * 1024;
-const HEADER_END = new Uint8Array([13, 10, 13, 10]);
+const GATHERING_LIMIT = 2500;
+const CONNECTION_LIMIT = 15000;
 
-function findBytes(bytes, pattern, start = 0) {
-  for (let i = start; i <= bytes.length - pattern.length; i++) {
-    if (pattern.every((byte, j) => bytes[i + j] === byte)) return i;
-  }
-  return -1;
-}
-
-export async function* mjpegFrames(body, contentType) {
-  const [, quoted, bare] = contentType?.match(/\bboundary=(?:"([^"]+)"|([^;\s]+))/i) ?? [];
-  const boundary = quoted ?? bare;
-  if (!body || !/^multipart\/x-mixed-replace\b/i.test(contentType) || !boundary || boundary.length > 74) {
-    throw new Error('Format caméra incompatible.');
-  }
-  const marker = new TextEncoder().encode(boundary.startsWith('--') ? boundary : `--${boundary}`);
-  const delimiter = new Uint8Array(marker.length + 2);
-  delimiter.set([13, 10]);
-  delimiter.set(marker, 2);
-  const reader = body.getReader();
-  let pending = new Uint8Array(0);
-  let synced = false;
-  let search = 0;
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) return;
-      const data = new Uint8Array(pending.length + value.length);
-      data.set(pending);
-      data.set(value, pending.length);
-      pending = data;
-      if (!synced) {
-        const first = findBytes(pending, marker);
-        if (first < 0) {
-          pending = pending.slice(-(marker.length - 1));
-          continue;
-        }
-        pending = pending.subarray(first + marker.length);
-        synced = true;
-      }
-
-      let end;
-      while ((end = findBytes(pending, delimiter, search)) >= 0) {
-        const start = findBytes(pending, HEADER_END);
-        const frame = start < 0 ? null : pending.subarray(start + HEADER_END.length, end);
-        pending = pending.subarray(end + delimiter.length);
-        search = 0;
-        if (frame?.length >= 4 && frame.length <= FRAME_LIMIT &&
-            frame[0] === 255 && frame[1] === 216 && frame.at(-2) === 255 && frame.at(-1) === 217) {
-          yield new Blob([frame], { type: 'image/jpeg' });
-        }
-      }
-      if (pending.length > FRAME_LIMIT + 8192) throw new Error('Image de la caméra trop volumineuse.');
-      search = Math.max(0, pending.length - delimiter.length + 1);
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
+export class WebcamError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.name = 'WebcamError';
+    this.status = status;
   }
 }
 
-export async function watchWebcam(code, controller, onFrame, fetchCamera = fetch) {
-  let idleTimer;
-  const resetTimer = () => {
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => controller.abort(new Error('La caméra ne répond plus.')), 17000);
-  };
-  resetTimer();
+// La K2 ne gère pas l'échange progressif des candidats : on attend qu'ils soient tous dans l'offre.
+function gatherCandidates(peer, signal) {
+  if (peer.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise(resolve => {
+    const done = () => {
+      clearTimeout(timer);
+      peer.removeEventListener('icegatheringstatechange', check);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const check = () => peer.iceGatheringState === 'complete' && done();
+    const timer = setTimeout(done, GATHERING_LIMIT);
+    peer.addEventListener('icegatheringstatechange', check);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+async function exchange(code, offer, signal, fetchCamera) {
+  const response = await fetchCamera(CAMERA_URL, {
+    method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store', redirect: 'error',
+    targetAddressSpace: 'loopback', signal,
+    headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: offer.type, sdp: offer.sdp }),
+  });
+  if (response.status === 401) throw new WebcamError('Code webcam incorrect. Relis le code dans le terminal du relais.', 401);
+  if (!response.ok) {
+    throw new WebcamError('Caméra indisponible : la K2 ne répond pas à la demande de direct. La cause exacte s’affiche dans le terminal du relais.', response.status);
+  }
+  const answer = await response.json();
+  if (answer?.type !== 'answer' || typeof answer.sdp !== 'string') throw new WebcamError('Réponse de la caméra illisible.');
+  return answer;
+}
+
+/**
+ * Ouvre le direct WebRTC de la K2. La négociation passe par le relais local,
+ * la vidéo arrive ensuite directement de l'imprimante.
+ * Retourne la connexion ; l'appelant la ferme avec peer.close().
+ */
+export async function connectWebcam(code, { signal, onStream, onLost, fetchCamera = fetch, createPeer = () => new RTCPeerConnection() }) {
+  const peer = createPeer();
+  const close = () => peer.close();
+  signal.addEventListener('abort', close, { once: true });
+  let timer;
   try {
-    const response = await fetchCamera(CAMERA_URL, {
-      mode: 'cors', credentials: 'omit', cache: 'no-store', redirect: 'error',
-      targetAddressSpace: 'loopback', signal: controller.signal,
-      headers: { Authorization: `Bearer ${code}` },
+    peer.addTransceiver('video', { direction: 'recvonly' });
+    peer.addEventListener('track', event => onStream(event.streams[0] ?? new MediaStream([event.track])));
+    await peer.setLocalDescription(await peer.createOffer());
+    await gatherCandidates(peer, signal);
+    signal.throwIfAborted();
+    const answer = await exchange(code, peer.localDescription, signal, fetchCamera);
+    await peer.setRemoteDescription(answer);
+
+    await new Promise((resolve, reject) => {
+      const check = () => {
+        if (peer.connectionState === 'connected') resolve();
+        if (peer.connectionState === 'failed') reject(new WebcamError('La K2 n’a pas pu envoyer la vidéo à ce PC. Vérifie qu’il est sur le même réseau.'));
+      };
+      timer = setTimeout(() => reject(new WebcamError('La caméra ne répond pas.')), CONNECTION_LIMIT);
+      peer.addEventListener('connectionstatechange', check);
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      check();
     });
-    if (response.status === 401) throw new Error('Code webcam incorrect. Relis le code dans le terminal du relais.');
-    if (response.status === 415) throw new Error('La caméra ne fournit pas de flux MJPEG à cette adresse.');
-    if (!response.ok) throw new Error('Caméra indisponible. Vérifie le relais et le flux MJPEG.');
-    for await (const frame of mjpegFrames(response.body, response.headers.get('content-type'))) {
-      resetTimer();
-      onFrame(frame);
-    }
-    throw new Error('Le direct s’est interrompu.');
+    peer.addEventListener('connectionstatechange', () => {
+      if (['failed', 'disconnected', 'closed'].includes(peer.connectionState) && !signal.aborted) onLost?.();
+    });
+    return peer;
+  } catch (error) {
+    close();
+    throw error;
   } finally {
-    clearTimeout(idleTimer);
+    clearTimeout(timer);
+    signal.removeEventListener('abort', close);
   }
 }

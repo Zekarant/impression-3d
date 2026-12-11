@@ -104,16 +104,16 @@ La carte affiche le fichier et le pourcentage remontés par Moonraker pendant l�
 
 ### Webcam
 
-Redémarre le relais et copie le **code webcam** affiché dans le terminal. Dans **Admin → Suivi de la K2 → Webcam de la K2**, saisis ce code puis clique sur **Afficher le direct**. Le code est renouvelé au redémarrage du relais. Le navigateur coupe le flux quand l’onglet est masqué ou quand tu quittes l’admin.
+Redémarre le relais et copie le **code webcam** affiché dans le terminal. Dans **Admin → Suivi de la K2 → Webcam de la K2**, saisis ce code puis clique sur **Afficher le direct**. Le code est renouvelé au redémarrage du relais. L’admin le garde tant que l’onglet du navigateur reste ouvert. Le navigateur coupe le direct quand l’onglet est masqué ou quand tu quittes l’admin.
 
-Le relais attend un **flux MJPEG**. Par défaut, il utilise `/webcam/?action=stream` sur l’adresse locale passée à la commande. Si ta K2 fournit uniquement du WebRTC, il faut une source MJPEG, par exemple [le flux MJPEG de go2rtc décrit dans la documentation K2](https://bbraeu.github.io/Creality-Helper-Script-Wiki-K2/configurations/configure-camera/). Si ton flux utilise une autre adresse, définis-la avant de démarrer le relais.
+La K2 diffuse sa caméra en **WebRTC** (vidéo H.264). Le relais transmet seulement la négociation à `http://ADRESSE-DE-LA-K2:8000/call/webrtc_local`, puis la vidéo va directement de l’imprimante au navigateur. Le PC qui affiche l’admin doit donc être sur le même réseau que la K2. Si ta caméra utilise une autre adresse, définis-la avant de démarrer le relais.
 
 ```powershell
-$env:K2_CAMERA_URL = 'http://192.168.1.42:4408/go2rtc/api/stream.mjpeg?src=k2plus_mjpeg'
+$env:K2_WEBRTC_URL = 'http://192.168.1.42:8000/call/webrtc_local'
 npm.cmd run printer:bridge -- http://192.168.1.42:4408
 ```
 
-Le flux et le code restent locaux. Le navigateur envoie le code au relais dans un en-tête d’autorisation, et le relais réserve le flux à l’origine du site configurée.
+Chrome masque l’adresse locale du PC dans la négociation. Le relais la remplace par l’adresse du PC sur le réseau de la K2, sinon l’imprimante ne saurait pas où envoyer la vidéo. Le navigateur envoie le code au relais dans un en-tête d’autorisation, et le relais réserve la caméra à l’origine du site configurée. Le terminal du relais affiche chaque étape et la cause d’un échec.
 
 ## Promotions
 

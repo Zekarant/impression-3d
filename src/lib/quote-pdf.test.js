@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canDownloadQuote, quoteGcodeLines, quotePriceLines } from './quote-details';
-import { createQuotePdf, quotePdfFilename } from './quote-pdf';
+import { createQuotePdf, createReceiptPdf, quotePdfFilename, receiptPdfFilename } from './quote-pdf';
 
 const request = {
   id: 'req_4gq2',
@@ -64,5 +64,18 @@ describe('devis PDF', () => {
     expect(createQuotePdf({ ...request, estimate: { ...request.estimate, breakdown } }).getNumberOfPages()).toBeGreaterThan(1);
     expect(quotePdfFilename({ id: '../réf_12' })).toBe('devis-impression-3d-rf_12.pdf');
     expect(quotePdfFilename(request)).toBe('devis-impression-3d-req_4gq2.pdf');
+  });
+});
+
+describe('reçu PDF', () => {
+  it('génère un reçu pour un paiement enregistré et pour un paiement historique', () => {
+    const paid = { ...request, paid: true, paidAmount: 3.5, paymentMethod: 'transfer', paidAt: 100 };
+    expect(createReceiptPdf(paid).output().slice(0, 5)).toBe('%PDF-');
+    expect(createReceiptPdf({ ...request, paid: true }).getNumberOfPages()).toBe(1);
+    expect(receiptPdfFilename(paid)).toBe('recu-impression-3d-req_4gq2.pdf');
+  });
+
+  it('refuse un reçu sans paiement enregistré, même si un montant est présent', () => {
+    expect(() => createReceiptPdf({ ...request, paid: false, paidAmount: 3.5 })).toThrow('Reçu indisponible');
   });
 });

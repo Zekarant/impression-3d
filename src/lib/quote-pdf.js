@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import { materialName } from '../constants/materials.js';
 import { canDownloadQuote, quoteGcodeLines, quoteMeasures, quotePriceLines } from './quote-details.js';
 import { formatDate, formatEuros } from './utils.js';
+import { paidAmount, paymentMethodLabel } from './payments.js';
 
 const MARGIN = 17;
 const INK = '#21192f';
@@ -17,17 +18,19 @@ const pdfText = value => String(value ?? '').normalize('NFC').replace(/\s+/gu, '
   .replace(/[−–—]/gu, '-')
   .replace(/[^\x20-\x7e\xa0-\xffŒœŸ€‘’“”…]/gu, '?');
 
-export function quotePdfFilename(request) {
+function pdfFilename(request, prefix) {
   const ref = String(request.id ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60);
-  return ref ? `devis-impression-3d-${ref}.pdf` : 'devis-impression-3d.pdf';
+  return `${prefix}-impression-3d${ref ? `-${ref}` : ''}.pdf`;
 }
 
-export function createQuotePdf(request) {
-  const quote = request.estimate;
-  if (!canDownloadQuote(quote)) throw new TypeError('Devis indisponible');
+export const quotePdfFilename = request => pdfFilename(request, 'devis');
+export const receiptPdfFilename = request => pdfFilename(request, 'recu');
 
+function createRequestPdf(request, { receipt = false, total }) {
+  const title = receipt ? 'Reçu de paiement' : 'Devis';
+  const documentTitle = receipt ? 'Reçu de paiement · Impression 3D' : 'Devis d’impression 3D';
   const pdf = new jsPDF({ format: 'a4', unit: 'mm', compress: true, putOnlyUsedFonts: true });
-  pdf.setProperties({ title: 'Devis d’impression 3D', creator: 'Impression 3D' });
+  pdf.setProperties({ title: documentTitle, creator: 'Impression 3D' });
   const width = pdf.internal.pageSize.getWidth();
   const height = pdf.internal.pageSize.getHeight();
   const right = width - MARGIN;
@@ -46,7 +49,7 @@ export function createQuotePdf(request) {
     style(10, VIOLET, 'bold');
     pdf.text('IMPRESSION 3D', MARGIN, 16);
     style(firstPage ? 29 : 16, INK, 'bold');
-    pdf.text('Devis', MARGIN, firstPage ? 31 : 25);
+    pdf.text(title, MARGIN, firstPage ? 31 : 25);
     y = firstPage ? 44 : 37;
   }
 
@@ -107,45 +110,66 @@ export function createQuotePdf(request) {
   paragraph(request.partName || 'Pièce à imprimer', 18, INK, 'bold', 8);
   const client = [request.firstName, request.lastName].filter(Boolean).join(' ');
   if (client) paragraph(client, 11, INK);
-  paragraph([`Quantité : ${request.quantity ?? 1}`, materialName(request.material)].filter(Boolean).join(' · '));
+  if (!receipt) paragraph([`Quantité : ${request.quantity ?? 1}`, materialName(request.material)].filter(Boolean).join(' · '));
   if (request.id) paragraph(`Référence : ${request.id}`);
-  if (Number.isFinite(request.quotedAt) && request.quotedAt > 0) {
-    paragraph(`Émis le ${formatDate(request.quotedAt, { day: 'numeric', month: 'long', year: 'numeric' })}`);
+  const date = receipt ? request.paidAt : request.quotedAt;
+  if (Number.isFinite(date) && date > 0) {
+    paragraph(`${receipt ? 'Payé le' : 'Émis le'} ${formatDate(date, { day: 'numeric', month: 'long', year: 'numeric' })}`);
   }
   y += 6;
 
-  const prices = quotePriceLines(quote).map(row => ({
-    ...row,
-    value: `${row.signed && row.amount > 0 ? '+' : ''}${formatEuros(row.amount)}`,
-  }));
-  const { weight, duration } = quoteMeasures(quote);
-  if (!quote.breakdown && (weight || duration)) {
-    paragraph([weight && `Filament : ${weight}`, duration && `Temps machine : ${duration}`].filter(Boolean).join(' · '));
-    y += 3;
+  if (receipt) {
+    paragraph(`Mode de paiement : ${paymentMethodLabel(request.paymentMethod) ?? 'Non renseigné'}`, 11, INK);
+    y += 5;
+  } else {
+    const quote = request.estimate;
+    const prices = quotePriceLines(quote).map(row => ({
+      ...row,
+      value: `${row.signed && row.amount > 0 ? '+' : ''}${formatEuros(row.amount)}`,
+    }));
+    const { weight, duration } = quoteMeasures(quote);
+    if (!quote.breakdown && (weight || duration)) {
+      paragraph([weight && `Filament : ${weight}`, duration && `Temps machine : ${duration}`].filter(Boolean).join(' · '));
+      y += 3;
+    }
+    table('Détail du devis', 'Montant', prices);
+    const gcode = quoteGcodeLines(quote.gcode, Boolean(quote.breakdown?.filaments?.length));
+    table('Mesures du G-code', 'Poids', gcode);
   }
-  table('Détail du devis', 'Montant', prices);
-
-  const gcode = quoteGcodeLines(quote.gcode, Boolean(quote.breakdown?.filaments?.length));
-  table('Mesures du G-code', 'Poids', gcode);
 
   reserve(20);
   pdf.setFillColor(VIOLET).roundedRect(MARGIN, y, contentWidth, 19, 2.5, 2.5, 'F');
   style(12, '#ffffff', 'bold');
-  pdf.text('Total du devis', MARGIN + 5, y + 11.7);
+  pdf.text(receipt ? 'Montant encaissé' : 'Total du devis', MARGIN + 5, y + 11.7);
   style(19, '#ffffff', 'bold');
-  pdf.text(pdfText(formatEuros(quote.total)), right - 5, y + 12.2, { align: 'right' });
+  pdf.text(pdfText(formatEuros(total)), right - 5, y + 12.2, { align: 'right' });
 
   const pages = pdf.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
     pdf.setPage(page);
     pdf.setDrawColor(RULE).setLineWidth(0.2).line(MARGIN, height - 17, right, height - 17);
     style(9, MUTED);
-    pdf.text('Devis d’impression 3D', MARGIN, height - 11);
+    pdf.text(documentTitle, MARGIN, height - 11);
     pdf.text(`${page} / ${pages}`, right, height - 11, { align: 'right' });
   }
   return pdf;
 }
 
+export function createQuotePdf(request) {
+  if (!canDownloadQuote(request.estimate)) throw new TypeError('Devis indisponible');
+  return createRequestPdf(request, { total: request.estimate.total });
+}
+
+export function createReceiptPdf(request) {
+  const total = paidAmount(request);
+  if (total === null) throw new TypeError('Reçu indisponible');
+  return createRequestPdf(request, { receipt: true, total });
+}
+
 export function downloadQuotePdf(request) {
   createQuotePdf(request).save(quotePdfFilename(request));
+}
+
+export function downloadReceiptPdf(request) {
+  createReceiptPdf(request).save(receiptPdfFilename(request));
 }

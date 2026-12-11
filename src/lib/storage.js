@@ -33,6 +33,7 @@ import { assertQueueCanStart, publicQueueFields } from './schedule';
 import { assertQueueMoveRequest, compareQueueOrder } from './queue-order';
 import { assertRequestVersion, requestEditPatch } from './request-edits';
 import { buildPrintOutcome } from './print-outcome';
+import { assertPaymentVersion } from './payments';
 
 const LOCAL_KEY = 'creality_k2_queue_v1';
 export const MAX_MESSAGE_LENGTH = 1000;
@@ -98,8 +99,12 @@ const localBackend = (() => {
     addRequest: (req) => mutate((s) => ({ ...s, requests: [...s.requests, req] })),
     updateRequest: (id, patch, expected) => mutate((s) => {
       const current = s.requests.find(r => r.id === id);
-      if (!current) return s;
+      if (!current) {
+        if ('paid' in patch) throw new Error('Demande introuvable.');
+        return s;
+      }
       assertRequestVersion(current, expected);
+      if ('paid' in patch) assertPaymentVersion(current, expected);
       if (patch.status === 'printing' && current.status !== 'printing') assertQueueCanStart(s.queuePausedUntil, Date.now());
       const refunds = isFilamentRefund(current, patch)
         ? new Map(computeRefunds(current.filamentUsed, s.spools).map(refund => [refund.id, refund]))
@@ -403,6 +408,7 @@ const firestoreBackend = {
   updateRequest(id, patch, expected) {
     const validate = async (current, transaction) => {
       assertRequestVersion(current, expected);
+      if ('paid' in patch) assertPaymentVersion(current, expected);
       if (patch.status === 'printing' && current.status !== 'printing') {
         const config = await transaction.get(doc(db, 'config', 'public'));
         assertQueueCanStart(config.data()?.queuePausedUntil, Date.now());

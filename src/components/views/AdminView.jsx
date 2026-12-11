@@ -15,6 +15,7 @@ import QueuePauseSettings from '../admin/QueuePauseSettings';
 import AdminQueue from '../admin/AdminQueue';
 import AdminHistory from '../admin/AdminHistory';
 import { compareQueueOrder } from '../../lib/queue-order';
+import { canManagePayment } from '../../lib/payments';
 
 const DAY = 86_400_000;
 const fmtAge = (ms) => (ms < 3_600_000 ? 'moins d\'une heure'
@@ -23,14 +24,10 @@ const fmtAge = (ms) => (ms < 3_600_000 ? 'moins d\'une heure'
 export default function AdminView({
   requests, queuePositions, schedule = {}, members = [],
   spools = [], onAddSpool, onUpdateSpool, onDeleteSpool,
-  onUpdate, onQuote, onRemind, onDelete, onReorder, onReject, onDiscussion, onPrintFailure,
+  onUpdate, onQuote, onPayment, onRemind, onDelete, onReorder, onReject, onDiscussion, onPrintFailure,
   pausedUntil, onQueuePause,
 }) {
   const [now] = useState(() => Date.now()); // âge des devis, figé au montage de la vue
-
-  // Paiement : suivi à la main (espèces, virement…), seulement quand un prix existe.
-  const canPay = (req) => req.estimate?.total > 0;
-  const togglePaid = (req) => onUpdate(req.id, { paid: !req.paid });
 
   const pending   = requests.filter(r => r.status === 'pending');
   const quoted    = requests.filter(r => r.status === 'quoted');
@@ -152,7 +149,7 @@ export default function AdminView({
             <AdminActions
               primary={[
                 { label: 'CLORE LA DEMANDE', icon: Check, color: 'green', onClick: () => onUpdate(req.id, { status: 'picked_up' }) },
-                ...(canPay(req) ? [{ label: req.paid ? 'PAYÉ ✓' : 'MARQUER PAYÉ', icon: Euro, color: req.paid ? 'blue' : 'green', onClick: () => togglePaid(req) }] : []),
+                ...(canManagePayment(req) ? [{ label: req.paid ? 'GÉRER LE PAIEMENT' : 'MARQUER COMME PAYÉ', icon: Euro, color: req.paid ? 'blue' : 'green', onClick: () => onPayment(req) }] : []),
               ]}
               secondary={[
                 { label: 'Remettre en file', icon: ChevronUp, onClick: () => onUpdate(req.id, { status: 'accepted' }) },
@@ -173,7 +170,7 @@ export default function AdminView({
 
       <AdminMembers members={members} />
 
-      <AdminHistory requests={requests} onUpdate={onUpdate} onDelete={onDelete} onDiscussion={onDiscussion} />
+      <AdminHistory requests={requests} onPayment={onPayment} onDelete={onDelete} onDiscussion={onDiscussion} />
     </div>
   );
 }

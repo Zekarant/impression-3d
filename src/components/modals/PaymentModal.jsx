@@ -1,0 +1,57 @@
+import { useState } from 'react';
+import { Euro } from 'lucide-react';
+import { PAYMENT_METHODS, paidAmount, paymentMethodLabel } from '../../lib/payments';
+import { formatEuros } from '../../lib/utils';
+import Modal from '../ui/Modal';
+import Field from '../ui/Field';
+
+export default function PaymentModal({ request, onSave, onClose }) {
+  const [method, setMethod] = useState(paymentMethodLabel(request.paymentMethod) ? request.paymentMethod : '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const amount = paidAmount(request) ?? request.estimate?.total;
+
+  const save = async (nextMethod) => {
+    setSaving(true);
+    setError('');
+    try {
+      await onSave(nextMethod);
+    } catch (e) {
+      setError(e.code === 'request-changed' ? e.message : 'Le paiement n’a pas pu être enregistré. Réessaie.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal onClose={saving ? undefined : onClose} labelledBy="payment-title">
+      <h3 id="payment-title" className="flex items-center gap-2 text-xl font-bold text-zinc-900">
+        <Euro size={20} className="text-violet-700" aria-hidden="true" />
+        {request.paid ? 'Gérer le paiement' : 'Enregistrer le paiement'}
+      </h3>
+      <div className="my-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-violet-50 p-3 text-violet-950">
+        <span className="min-w-0 break-words [overflow-wrap:anywhere]">{request.partName}</span>
+        <strong className="whitespace-nowrap">{formatEuros(amount)}</strong>
+      </div>
+      <form onSubmit={event => { event.preventDefault(); if (!saving && method) void save(method); }} className="space-y-4">
+        <Field label="Mode de paiement" htmlFor="payment-method">
+          <select id="payment-method" className="field" disabled={saving} value={method} required
+            onChange={event => setMethod(event.target.value)}>
+            <option value="" disabled>Choisir un mode</option>
+            {Object.entries(PAYMENT_METHODS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </Field>
+        {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>Fermer</button>
+          <button type="submit" className="btn btn-primary" disabled={saving || !method}>
+            {saving ? 'Enregistrement…' : request.paid ? 'Enregistrer' : 'Marquer comme payé'}
+          </button>
+        </div>
+        {request.paid && <button type="button" className="atelier-link min-h-11 text-sm" disabled={saving} onClick={() => save(null)}>
+          Annuler le paiement
+        </button>}
+      </form>
+    </Modal>
+  );
+}

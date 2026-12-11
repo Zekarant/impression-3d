@@ -31,10 +31,12 @@ import RejectModal from './components/modals/RejectModal';
 import SettingsModal from './components/modals/SettingsModal';
 import CompleteModal from './components/modals/CompleteModal';
 import QuoteModal from './components/modals/QuoteModal';
+import PaymentModal from './components/modals/PaymentModal';
 import RequestDiscussionModal from './components/modals/RequestDiscussionModal';
 import EditRequestModal from './components/modals/EditRequestModal';
 import { formatEuros } from './lib/utils';
 import { needsNewQuote } from './lib/request-edits';
+import { paymentPatch } from './lib/payments';
 
 export default function PrintQueueApp() {
   const auth = useAuth();
@@ -79,6 +81,7 @@ export default function PrintQueueApp() {
   const [showSettings, setShowSettings] = useState(false);
   const [printOutcome, setPrintOutcome] = useState(null);
   const [quoteSource, setQuoteSource] = useState(null);
+  const [paymentSource, setPaymentSource] = useState(null);
   const [editSource, setEditSource] = useState(null);
   const [cancellingId, setCancellingId] = useState(null);
   const [discussion, setDiscussion] = useState(null);
@@ -178,9 +181,7 @@ export default function PrintQueueApp() {
   const handleUpdate = async (id, rawPatch) => {
     const req = data.requests.find(r => r.id === id);
     // Horodatage de fin (statistiques) : posé à « Terminé », effacé si on revient en arrière.
-    const patch = 'paid' in rawPatch
-      ? { ...rawPatch, paidAt: rawPatch.paid ? Date.now() : null } // suivi du paiement
-      : rawPatch.status === 'completed'
+    const patch = rawPatch.status === 'completed'
       ? { ...rawPatch, completedAt: Date.now() }
       : req?.completedAt && rawPatch.status && rawPatch.status !== 'picked_up'
         ? { ...rawPatch, completedAt: null }
@@ -207,6 +208,13 @@ export default function PrintQueueApp() {
       console.error('Échec de la mise à jour:', e);
       showToast(['request-changed', 'queue-paused'].includes(e.code) ? e.message : 'Impossible de modifier la demande. Réessaie.', 'error');
     }
+  };
+
+  const savePayment = async (method) => {
+    const patch = paymentPatch(paymentSource, method);
+    await updateRequest(paymentSource.id, patch, paymentSource);
+    setPaymentSource(null);
+    showToast(patch.paid ? 'Paiement enregistré' : 'Paiement annulé');
   };
 
   // `quote` : devis { total, grams, hours, source: 'quote', … } ou null (validation sans prix).
@@ -382,6 +390,7 @@ export default function PrintQueueApp() {
             onDeleteSpool={deleteSpool}
             onUpdate={handleUpdate}
             onQuote={(id) => setQuoteSource(data.requests.find(req => req.id === id) ?? null)}
+            onPayment={setPaymentSource}
             onPrintFailure={(request) => setPrintOutcome({ request, failed: true })}
             onDiscussion={auth.enabled ? (id) => setDiscussion({ id, role: 'owner' }) : undefined}
             onRemind={(id) => {
@@ -453,6 +462,9 @@ export default function PrintQueueApp() {
           onSkip={() => acceptRequest(null)}
           onClose={() => setQuoteSource(null)}
         />
+      )}
+      {paymentSource && isAdmin && (
+        <PaymentModal request={paymentSource} onSave={savePayment} onClose={() => setPaymentSource(null)} />
       )}
 
       {printOutcome && isAdmin && (

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronRight, Download, Euro, Trash2 } from 'lucide-react';
 import { buildHistoryReport, serializeHistoryCsv } from '../../lib/history-export';
 import { formatEuros } from '../../lib/utils';
+import { canManagePayment } from '../../lib/payments';
 import Field from '../ui/Field';
 import AdminCard from './AdminCard';
 
@@ -17,7 +18,7 @@ function downloadHistory(rows) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function AdminHistory({ requests, onUpdate, onDelete, onDiscussion }) {
+export default function AdminHistory({ requests, onPayment, onDelete, onDiscussion }) {
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -75,11 +76,11 @@ export default function AdminHistory({ requests, onUpdate, onDelete, onDiscussio
             )}
           </div>
           {!report.invalidRange && !report.rows.length && <p className="px-2 text-sm text-stone-600">Aucune demande sur cette période.</p>}
-          {report.rows.map(({ request, amount, completedOn }) => (
+          {report.rows.map(({ request, completedOn }) => (
             <AdminCard key={request.id} req={request} onDiscussion={onDiscussion} compact showCompletionDate={Boolean(completedOn)}>
-              {amount > 0 && (
-                <button type="button" onClick={() => onUpdate(request.id, { paid: !request.paid })} className="btn-icon mr-2"
-                  aria-label={request.paid ? 'Annuler le paiement' : 'Marquer payé'} title={request.paid ? 'Annuler le paiement' : 'Marquer payé'}>
+              {canManagePayment(request) && (
+                <button type="button" onClick={() => onPayment(request)} className="btn-icon mr-2"
+                  aria-label={request.paid ? 'Gérer le paiement' : 'Marquer comme payé'} title={request.paid ? 'Gérer le paiement' : 'Marquer comme payé'}>
                   <Euro className="size-4" aria-hidden="true" />
                 </button>
               )}

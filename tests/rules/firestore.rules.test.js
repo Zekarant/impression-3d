@@ -258,6 +258,16 @@ describe('requests', () => {
     await assertSucceeds(deleteDoc(doc(admin(), 'requests', 'r1')));
   });
 
+  it('réserve la modification du paiement au propriétaire et sa lecture au demandeur', async () => {
+    await seedRequest({ status: 'completed', estimate: { source: 'quote', total: 5.63 } });
+    const payment = { paid: true, paidAmount: 5.63, paidAt: 100, paymentMethod: 'cash' };
+    await assertFails(updateDoc(doc(ada(), 'requests', 'r1'), payment));
+    await assertSucceeds(updateDoc(doc(admin(), 'requests', 'r1'), payment));
+    expect((await assertSucceeds(getDoc(doc(ada(), 'requests', 'r1')))).data()).toMatchObject(payment);
+    await assertFails(getDoc(doc(bob(), 'requests', 'r1')));
+    await assertFails(getDoc(doc(anon(), 'requests', 'r1')));
+  });
+
   it('le propriétaire peut aussi créer (ex. migration)', async () => {
     await assertSucceeds(setDoc(doc(admin(), 'requests', 'r9'), newRequest({ id: 'r9', status: 'accepted', ownerUid: 'autre' })));
   });

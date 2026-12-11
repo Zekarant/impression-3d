@@ -5,13 +5,14 @@ import { materialName } from '../../constants/materials';
 import { formatDate, formatDateTime, formatEuros, cls } from '../../lib/utils';
 import { canEditRequest } from '../../lib/request-edits';
 import { canDownloadQuote } from '../../lib/quote-details';
+import { paidAmount, paymentMethodLabel } from '../../lib/payments';
 import Field from '../ui/Field';
 import EmptyState from '../ui/EmptyState';
 import SectionHeader from '../ui/SectionHeader';
 import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
 import QuoteDetails from '../request/QuoteDetails';
-import QuotePdfButton from '../request/QuotePdfButton';
+import RequestPdfButton from '../request/RequestPdfButton';
 import QueuePauseNotice from '../request/QueuePauseNotice';
 import FileAttachment from '../request/FileAttachment';
 import CompletionPhoto from '../request/CompletionPhoto';
@@ -113,10 +114,12 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote,
   const showCancelLink = Boolean(onCancel) && (isPending || req.status === 'accepted');
   const quoteTitle = isQuoted ? 'Devis à valider' : isPending || req.status === 'cancelled' || req.status === 'rejected' ? 'Devis proposé' : 'Prix convenu';
   const isMulti = req.colorType === 'multi' && Array.isArray(req.colors) && req.colors.length > 0;
-  const showPayment = (isReady || isPickedUp) && req.estimate?.total > 0;
+  const received = paidAmount(req);
+  const paymentMethod = paymentMethodLabel(req.paymentMethod);
+  const showPayment = (isReady || isPickedUp) && (received !== null || req.estimate?.total > 0);
   const paymentText = showPayment && (
     <p className={cls('text-sm font-mono', req.paid ? 'text-emerald-700' : 'text-amber-700')}>
-      {req.paid ? `Payé · ${formatEuros(req.estimate.total)}` : `À régler · ${formatEuros(req.estimate.total)}`}
+      {req.paid ? ['Payé', formatEuros(received), paymentMethod].filter(Boolean).join(' · ') : `À régler · ${formatEuros(req.estimate.total)}`}
     </p>
   );
 
@@ -187,7 +190,7 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote,
         {isQuoted && (hasQuote
           ? <QuoteDetails quote={req.estimate} title={quoteTitle}>
               {quoteActions}
-              {canDownloadQuote(req.estimate) && <QuotePdfButton request={req} />}
+              {canDownloadQuote(req.estimate) && <RequestPdfButton request={req} />}
             </QuoteDetails>
           : <InfoBlock tone="amber" label={quoteTitle}>Le devis est en attente de confirmation.</InfoBlock>)}
 
@@ -224,7 +227,7 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote,
 
         {hasTotal && (!isQuoted || !hasQuote) && (hasQuote ? (
             <QuoteDetails quote={req.estimate} title={quoteTitle}>
-              {canDownloadQuote(req.estimate) && <QuotePdfButton request={req} />}
+              {canDownloadQuote(req.estimate) && <RequestPdfButton request={req} />}
               {showCancelLink && (
                 <div className="text-xs text-zinc-500 mt-2">
                   Tu peux encore annuler ta demande tant que l'impression n'a pas commencé.
@@ -243,6 +246,7 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote,
         )}
 
         {isPickedUp && paymentText && <div className="mt-2">{paymentText}</div>}
+        {received !== null && <RequestPdfButton request={req} receipt />}
         {(isReady || isPickedUp) && req.hasCompletionPhoto && <CompletionPhoto requestId={req.id} />}
 
         {(showCancelLink || (onEdit && canEditRequest(req.status))) && (

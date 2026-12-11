@@ -2,6 +2,7 @@ import { User, Layers, Link2, ExternalLink, Euro, CalendarClock, Weight, Check, 
 import { formatDateTime, formatEuros } from '../../lib/utils';
 import { materialName } from '../../constants/materials';
 import { formatFilamentUsed } from '../../lib/spools';
+import { paymentMethodLabel } from '../../lib/payments';
 import ColorSwatches from '../request/ColorSwatches';
 import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
@@ -44,7 +45,9 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
             {req.estimate?.total !== undefined && req.estimate?.total !== null && (
               <span className="inline-flex items-center gap-1 font-mono text-violet-700">
                 <Euro className="w-3 h-3" /> {formatEuros(req.estimate.total)}
-                {req.paid && <span className="text-emerald-700 inline-flex items-center gap-0.5"><Check className="w-3 h-3" />payé</span>}
+                {req.paid && <span className="text-emerald-700 inline-flex items-center gap-0.5">
+                  <Check className="w-3 h-3" /> {paymentMethodLabel(req.paymentMethod) ?? 'payé'}
+                </span>}
               </span>
             )}
           </div>

@@ -54,13 +54,14 @@ service cloud.firestore {
 
     // Annulation par l'auteur : uniquement tant que l'impression n'a pas commencé
     // (« pending » ou « accepted » : le prix annoncé à la validation peut être refusé),
-    // et seul le champ `status` change, vers « cancelled ». Vérifié côté serveur :
+    // et seul le statut change vers « cancelled », avec son entrée d’audit.
+    // Vérifié côté serveur :
     // si l'impression a été lancée entre-temps, l'annulation est refusée.
     function isOwnerCancel() {
       return signedIn()
         && resource.data.ownerUid == request.auth.uid
         && resource.data.status in ['pending', 'quoted', 'accepted']
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'lastStatusChangeId'])
         && request.resource.data.status == 'cancelled';
     }
 
@@ -69,7 +70,7 @@ service cloud.firestore {
       return signedIn()
         && resource.data.ownerUid == request.auth.uid
         && resource.data.status == 'quoted'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'lastStatusChangeId'])
         && request.resource.data.status == 'accepted';
     }
 
@@ -101,7 +102,7 @@ service cloud.firestore {
       return signedIn() && before.ownerUid == request.auth.uid
         && before.status in ['pending', 'quoted', 'accepted']
         && fields.hasOnly(['file', 'link', 'quantity', 'colorType', 'color', 'colors',
-          'editVersion', 'estimate', 'volumeCm3', 'quotedAt', 'status'])
+          'editVersion', 'estimate', 'volumeCm3', 'quotedAt', 'status', 'lastStatusChangeId'])
         && (repricing || fields.hasAny(['color']))
         && after.editVersion is int && after.editVersion == before.get('editVersion', 0) + 1
         && (!fields.hasAny(['file']) || validRequestFile(after.get('file', null)))
@@ -126,6 +127,46 @@ service cloud.firestore {
 
     function messagePath(id, messageId) {
       return /databases/$(database)/documents/requests/$(id)/messages/$(messageId);
+    }
+
+    function statusEntryPath(id, entryId) {
+      return /databases/$(database)/documents/requests/$(id)/statusHistory/$(entryId);
+    }
+
+    function validStatusEntry(entry, previous, next) {
+      return signedIn() && entry is map
+        && entry.keys().hasOnly(['from', 'to', 'actorUid', 'actorEmail', 'actorRole', 'changedAt'])
+        && entry.from == previous && entry.to == next
+        && next in ['pending', 'quoted', 'accepted', 'printing', 'completed', 'picked_up', 'rejected', 'cancelled']
+        && entry.changedAt == request.time
+        && entry.actorUid == request.auth.uid
+        && entry.actorEmail == request.auth.token.get('email', null)
+        && entry.actorRole == (isAdmin() ? 'admin' : 'requester');
+    }
+
+    // La demande et son événement sont écrits ensemble. Sans changement de statut,
+    // ni le pointeur ni une entrée du journal ne peuvent être modifiés.
+    function hasStatusAudit(id) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let previous = before.get('lastStatusChangeId', null);
+      let entryId = after.get('lastStatusChangeId', null);
+      return before.status == after.status
+        ? entryId == previous
+        : (entryId is string && entryId.matches('^[A-Za-z0-9_-]{1,64}$')
+          && entryId != previous
+          && !exists(statusEntryPath(id, entryId))
+          && validStatusEntry(getAfter(statusEntryPath(id, entryId)).data, before.status, after.status));
+    }
+
+    function createsStatusAudit(id, entryId) {
+      let before = get(requestPath(id)).data;
+      let after = getAfter(requestPath(id)).data;
+      return signedIn() && before is map && after is map
+        && (isAdmin() || before.ownerUid == request.auth.uid)
+        && before.status != after.status
+        && after.get('lastStatusChangeId', null) == entryId
+        && validStatusEntry(request.resource.data, before.status, after.status);
     }
 
     function ownsRequest(id) {
@@ -201,10 +242,17 @@ service cloud.firestore {
       allow read: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
       allow create: if isAdmin() || (signedIn() && isValidNewRequest(requestId)
         && matchesQueueEntry(getAfter(queuePath(requestId)).data, request.resource.data));
-      allow update: if isAdmin() || ((isOwnerCancel() || isQuoteAccept() || isOwnerEdit())
+      allow update: if (isAdmin() || ((isOwnerCancel() || isQuoteAccept() || isOwnerEdit())
         && matchesQueueEntry(getAfter(queuePath(requestId)).data, request.resource.data))
-        || isRequesterMessageUpdate(requestId);
+        || isRequesterMessageUpdate(requestId))
+        && hasStatusAudit(requestId);
       allow delete: if isAdmin();
+
+      match /statusHistory/{entryId} {
+        allow read: if isAdmin();
+        allow create: if createsStatusAudit(requestId, entryId);
+        allow delete: if isAdmin() && !exists(requestPath(requestId));
+      }
 
       match /photos/{photoId} {
         function sharedCompletionPhoto(original) {

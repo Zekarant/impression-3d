@@ -121,6 +121,12 @@ Dans **Paramètres → Promotions**, ajoute autant de périodes que nécessaire 
 
 Les offres actives s’affichent sur l’accueil, dans **Tarifs** et dans **Nouvelle demande**. Lorsqu’une remise s’applique, le prix initial est barré à côté du montant remisé. Dans **Tarifs**, ajuste le nombre d’exemplaires pour voir le prix d’un lot.
 
+## Journal d’audit des statuts
+
+Dans **Admin**, ouvre **Historique des statuts** sur une demande. Le journal affiche le statut précédent, le nouveau statut, le compte qui a effectué le changement et l’heure du serveur. L’accès au journal est réservé à l’admin. Le mode local indique le rôle propriétaire et utilise l’heure de l’ordinateur.
+
+Le journal commence aux prochains changements effectués après la mise en service. Les changements passés ne sont pas reconstruits. Publie les nouvelles règles Firestore et le site dans la même mise en production, puis recharge les onglets ouverts. Les règles exigent que le changement de statut et son entrée de journal soient enregistrés ensemble.
+
 ## Statistiques propriétaire
 
 Dans **Admin → Statistiques**, choisis une période avec **Du** et **Au**. Les deux dates sont incluses et chaque borne peut rester vide. Le graphique présente jusqu’aux six derniers mois de la période.

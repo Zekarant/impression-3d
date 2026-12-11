@@ -13,10 +13,14 @@ import { storage } from '../../src/lib/storage';
 import { computeSchedule, publicQueueFields } from '../../src/lib/schedule';
 import { planQueueMove } from '../../src/lib/queue-order';
 
-const stockContext = vi.hoisted(() => ({ db: null }));
+const stockContext = vi.hoisted(() => ({ db: null, actors: new WeakMap() }));
 vi.mock('../../src/firebase/config', () => ({
   get db() { return stockContext.db; },
+  auth: { get currentUser() { return stockContext.actors.get(stockContext.db); } },
   isFirebaseEnabled: true,
+}));
+vi.mock('../../src/constants/admin', () => ({
+  isAdminEmail: email => email === 'colin42660@gmail.com',
 }));
 
 const ADMIN_EMAIL = 'colin42660@gmail.com'; // doit correspondre à isAdmin() dans firestore.rules
@@ -39,8 +43,11 @@ beforeEach(async () => { await env.clearFirestore(); });
 
 // ----- Contextes -----
 const anon = () => env.unauthenticatedContext().firestore();
-const user = (uid, email = `${uid}@example.com`) =>
-  env.authenticatedContext(uid, { email, email_verified: true }).firestore();
+const user = (uid, email = `${uid}@example.com`) => {
+  const db = env.authenticatedContext(uid, { email, email_verified: true }).firestore();
+  stockContext.actors.set(db, { uid, email, emailVerified: true });
+  return db;
+};
 const ada = () => user('uid_ada', 'ada@example.com');
 const bob = () => user('uid_bob', 'bob@example.com');
 const admin = () => user('uid_admin', ADMIN_EMAIL);
@@ -68,9 +75,21 @@ function writeRequest(db, request, id = request.id) {
   return batch.commit();
 }
 
-async function changeRequest(db, id, patch) {
+const historyRef = (db, id) => collection(db, 'requests', id, 'statusHistory');
+
+async function changeRequest(db, id, patch, auditOverrides = {}) {
   const current = (await getDoc(doc(admin(), 'requests', id))).data();
   const batch = writeBatch(db);
+  const actor = stockContext.actors.get(db);
+  if (actor && patch.status && patch.status !== current.status) {
+    const entry = doc(historyRef(db, id));
+    batch.set(entry, {
+      from: current.status, to: patch.status, actorUid: actor.uid, actorEmail: actor.email,
+      actorRole: actor.email === ADMIN_EMAIL ? 'admin' : 'requester', changedAt: serverTimestamp(),
+      ...auditOverrides,
+    });
+    patch = { ...patch, lastStatusChangeId: entry.id };
+  }
   batch.update(doc(db, 'requests', id), patch);
   batch.set(doc(db, 'publicQueue', id), publicQueueFields({ ...current, ...patch }));
   return batch.commit();
@@ -243,7 +262,7 @@ describe('requests', () => {
 
     it('le propriétaire envoie le devis (pending → quoted)', async () => {
       await seedRequest();
-      await assertSucceeds(updateDoc(ref(admin()), { status: 'quoted', estimate: quote }));
+      await assertSucceeds(changeRequest(admin(), 'r1', { status: 'quoted', estimate: quote }));
     });
 
     it('l\'auteur ne peut pas s\'auto-envoyer un devis', async () => {
@@ -254,7 +273,7 @@ describe('requests', () => {
 
   it('le propriétaire modifie et supprime', async () => {
     await seedRequest();
-    await assertSucceeds(updateDoc(doc(admin(), 'requests', 'r1'), { status: 'accepted', ownerNotes: 'ok' }));
+    await assertSucceeds(changeRequest(admin(), 'r1', { status: 'accepted', ownerNotes: 'ok' }));
     await assertSucceeds(deleteDoc(doc(admin(), 'requests', 'r1')));
   });
 
@@ -270,6 +289,56 @@ describe('requests', () => {
 
   it('le propriétaire peut aussi créer (ex. migration)', async () => {
     await assertSucceeds(setDoc(doc(admin(), 'requests', 'r9'), newRequest({ id: 'r9', status: 'accepted', ownerUid: 'autre' })));
+  });
+});
+
+describe('journal d’audit des statuts', () => {
+  it('enregistre les actions du propriétaire et du demandeur avec le compte réel et l’heure serveur', async () => {
+    const request = newRequest();
+    await seedRequest(request);
+    stockContext.db = admin();
+    await storage.updateRequest(request.id, { status: 'quoted', estimate: { total: 5.63 } });
+    stockContext.db = ada();
+    await storage.updateRequest(request.id, { status: 'accepted' });
+    stockContext.db = admin();
+    await storage.updateRequest(request.id, { urgent: true });
+
+    const history = historyRef(admin(), request.id);
+    const entries = (await getDocs(query(history, orderBy('changedAt')))).docs;
+    expect(entries.map(entry => entry.data())).toMatchObject([
+      { from: 'pending', to: 'quoted', actorUid: 'uid_admin', actorEmail: ADMIN_EMAIL, actorRole: 'admin' },
+      { from: 'quoted', to: 'accepted', actorUid: 'uid_ada', actorEmail: 'ada@example.com', actorRole: 'requester' },
+    ]);
+    expect(entries.every(entry => entry.data().changedAt.toMillis() > 0)).toBe(true);
+    const published = (await getDoc(doc(anon(), 'publicQueue', request.id))).data();
+    expect(published).not.toHaveProperty('lastStatusChangeId');
+    expect(published.status).toBe('accepted');
+
+    for (const viewer of [ada(), bob(), anon()]) {
+      await assertFails(getDocs(historyRef(viewer, request.id)));
+      await assertFails(getDoc(doc(historyRef(viewer, request.id), entries[0].id)));
+    }
+    await assertFails(updateDoc(entries[0].ref, { actorRole: 'requester' }));
+    await assertFails(deleteDoc(entries[0].ref));
+
+    await storage.deleteRequest(request.id);
+    expect((await getDocs(history)).empty).toBe(true);
+  });
+
+  it('bloque une modification de statut sans entrée et les entrées incohérentes', async () => {
+    await seedRequest();
+    await assertFails(updateDoc(doc(admin(), 'requests', 'r1'), { status: 'quoted' }));
+    await assertFails(changeRequest(ada(), 'r1', { status: 'cancelled' }, { actorRole: 'admin' }));
+    await assertFails(changeRequest(ada(), 'r1', { status: 'cancelled' }, { actorUid: 'uid_bob' }));
+    await assertFails(changeRequest(ada(), 'r1', { status: 'cancelled' }, { actorEmail: 'bob@example.com' }));
+    await assertFails(changeRequest(ada(), 'r1', { status: 'cancelled' }, { from: 'accepted' }));
+    await assertFails(changeRequest(ada(), 'r1', { status: 'cancelled' }, { changedAt: 1 }));
+    await assertFails(setDoc(doc(historyRef(admin(), 'r1')), {
+      from: 'pending', to: 'quoted', actorUid: 'uid_admin', actorEmail: ADMIN_EMAIL,
+      actorRole: 'admin', changedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(admin(), 'requests', 'r1'), { lastStatusChangeId: 'entry' }));
+    expect((await getDoc(doc(admin(), 'requests', 'r1'))).data().status).toBe('pending');
   });
 });
 
@@ -299,6 +368,8 @@ describe('échecs d’impression', () => {
     const publicEntry = (await getDoc(doc(anon(), 'publicQueue', request.id))).data();
     expect(publicEntry).toMatchObject({ status: 'accepted', printStartedAt: null, durationHours: 2 });
     expect(publicEntry).not.toHaveProperty('failedAttempts');
+    const journal = await getDocs(historyRef(admin(), request.id));
+    expect(journal.docs.map(entry => entry.data())).toMatchObject([{ from: 'printing', to: 'accepted' }]);
   });
 
   it('un auteur ne peut pas déclarer un échec sur sa propre demande', async () => {

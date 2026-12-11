@@ -1,4 +1,5 @@
-import { User, Layers, Link2, ExternalLink, Euro, CalendarClock, Weight, Check, MessageSquare } from 'lucide-react';
+import { useState } from 'react';
+import { User, Layers, Link2, ExternalLink, Euro, CalendarClock, Weight, Check, MessageSquare, History } from 'lucide-react';
 import { formatDateTime, formatEuros } from '../../lib/utils';
 import { materialName } from '../../constants/materials';
 import { formatFilamentUsed } from '../../lib/spools';
@@ -9,8 +10,10 @@ import PrintProgress from '../request/PrintProgress';
 import FileAttachment from '../request/FileAttachment';
 import UrgentBadge from '../request/UrgentBadge';
 import CompletionPhoto from '../request/CompletionPhoto';
+import StatusAuditModal from '../modals/StatusAuditModal';
 
 export default function AdminCard({ req, position, scheduleEntry, compact, children, onDiscussion, showCompletionDate }) {
+  const [showAudit, setShowAudit] = useState(false);
   return (
     <div className="card p-3">
       <div className="flex flex-wrap items-start gap-3">
@@ -105,13 +108,19 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
               )}
             </div>
           )}
-          {onDiscussion && (
-            <button type="button" onClick={() => onDiscussion(req.id)} className="atelier-link mt-2 text-sm">
-              <MessageSquare size={15} aria-hidden="true" />
-              {req.lastMessage?.role === 'requester' ? 'Lire la réponse'
-                : req.lastMessage ? 'Voir la discussion' : 'Demander une précision'}
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+            {onDiscussion && (
+              <button type="button" onClick={() => onDiscussion(req.id)} className="atelier-link text-sm">
+                <MessageSquare size={15} aria-hidden="true" />
+                {req.lastMessage?.role === 'requester' ? 'Lire la réponse'
+                  : req.lastMessage ? 'Voir la discussion' : 'Demander une précision'}
+              </button>
+            )}
+            <button type="button" onClick={() => setShowAudit(true)} className="atelier-link text-sm">
+              <History size={15} aria-hidden="true" /> Historique des statuts
             </button>
-          )}
+          </div>
+          {showAudit && <StatusAuditModal request={req} onClose={() => setShowAudit(false)} />}
         </div>
         <div className="shrink-0">{children}</div>
       </div>

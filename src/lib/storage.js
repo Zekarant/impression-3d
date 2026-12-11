@@ -26,7 +26,8 @@ import {
   collection, doc, onSnapshot, query, orderBy, where, limit, setDoc, getDoc,
   writeBatch, serverTimestamp, getDocFromServer, getDocsFromServer, runTransaction,
 } from 'firebase/firestore';
-import { db, isFirebaseEnabled } from '../firebase/config';
+import { auth, db, isFirebaseEnabled } from '../firebase/config';
+import { isAdminEmail } from '../constants/admin';
 import { availableSpoolColors, combineSpoolStock, computeRefunds } from './spools';
 import { uid } from './utils';
 import { assertQueueCanStart, publicQueueFields } from './schedule';
@@ -34,6 +35,7 @@ import { assertQueueMoveRequest, compareQueueOrder } from './queue-order';
 import { assertRequestVersion, requestEditPatch } from './request-edits';
 import { buildPrintOutcome } from './print-outcome';
 import { assertPaymentVersion } from './payments';
+import { applyLocalStatusChange, statusAuditEntry } from './status-audit';
 
 const LOCAL_KEY = 'creality_k2_queue_v1';
 export const MAX_MESSAGE_LENGTH = 1000;
@@ -111,11 +113,14 @@ const localBackend = (() => {
         : null;
       return {
         ...s,
-        requests: s.requests.map(r => r.id === id ? { ...r, ...patch } : r),
+        requests: s.requests.map(r => r.id === id ? applyLocalStatusChange(r, patch, uid(), Date.now()) : r),
         spools: refunds ? s.spools.map(spool => ({ ...spool, ...refunds.get(spool.id) })) : s.spools,
       };
     }),
     deleteRequest: (id) => mutate((s) => ({ ...s, requests: s.requests.filter((r) => r.id !== id) })),
+    subscribeStatusHistory(id, onChange) {
+      return this.subscribe({}, state => onChange(state.requests.find(r => r.id === id)?.statusHistory ?? []));
+    },
     swapRequests: (idA, idB) => mutate((s) => {
       const requests = [...s.requests];
       const a = requests.findIndex((r) => r.id === idA);
@@ -154,7 +159,7 @@ const localBackend = (() => {
         return {
           ...s,
           spools: [...stock.values()],
-          requests: s.requests.map(r => r.id === expected.id ? { ...r, ...requestPatch } : r),
+          requests: s.requests.map(r => r.id === expected.id ? applyLocalStatusChange(r, requestPatch, uid(), Date.now()) : r),
         };
       });
       return outcome;
@@ -219,6 +224,7 @@ const requestRef = (id) => doc(db, 'requests', id);
 const publicQueueRef = (id) => doc(db, 'publicQueue', id);
 const photoRef = (id) => doc(db, 'requests', id, 'photos', 'completion');
 const messagesRef = (id) => collection(db, 'requests', id, 'messages');
+const statusHistoryRef = (id) => collection(db, 'requests', id, 'statusHistory');
 
 function writeCloudRequest(transaction, id, current, patch, photo) {
   let next = patch;
@@ -228,6 +234,18 @@ function writeCloudRequest(transaction, id, current, patch, photo) {
   } else if (current.hasCompletionPhoto && patch.status && !['completed', 'picked_up'].includes(patch.status)) {
     transaction.delete(photoRef(id));
     next = { ...patch, hasCompletionPhoto: false };
+  }
+  if (next.status && next.status !== current.status) {
+    const user = auth.currentUser;
+    if (!user) throw new Error('Connecte-toi pour modifier le statut.');
+    const audit = doc(statusHistoryRef(id));
+    const actor = {
+      uid: user.uid,
+      email: user.email ?? null,
+      role: user.emailVerified && isAdminEmail(user.email) ? 'admin' : 'requester',
+    };
+    transaction.set(audit, statusAuditEntry(current, next, actor, serverTimestamp()));
+    next = { ...next, lastStatusChangeId: audit.id };
   }
   transaction.update(requestRef(id), next);
   transaction.set(publicQueueRef(id), publicQueueFields({ ...current, ...next }));
@@ -244,13 +262,27 @@ function changeCloudRequest(id, apply, photo) {
   });
 }
 
-async function deleteMessages(id) {
-  const page = query(messagesRef(id), limit(BATCH_LIMIT));
+async function reportRequestConflict(id, expected, operation) {
+  try {
+    return await operation;
+  } catch (error) {
+    if (expected && error.code === 'permission-denied') {
+      // Si un autre onglet a déjà validé la transition, les règles peuvent
+      // refuser l’entrée devenue obsolète avant le contrôle de version.
+      const current = await getDocFromServer(requestRef(id)).then(snapshot => snapshot.data(), () => null);
+      if (current) assertRequestVersion(current, expected);
+    }
+    throw error;
+  }
+}
+
+async function deleteRequestEntries(ref) {
+  const page = query(ref, limit(BATCH_LIMIT));
   while (true) {
     const snapshot = await getDocsFromServer(page);
     if (snapshot.empty) return;
     const batch = writeBatch(db);
-    snapshot.docs.forEach(message => batch.delete(message.ref));
+    snapshot.docs.forEach(entry => batch.delete(entry.ref));
     await batch.commit();
     if (snapshot.size < BATCH_LIMIT) return;
   }
@@ -415,7 +447,7 @@ const firestoreBackend = {
       }
     };
     if (isFilamentRefund(expected, patch)) {
-      return transactStock(async (transaction, spools) => {
+      return reportRequestConflict(id, expected, transactStock(async (transaction, spools) => {
         const ref = requestRef(id);
         const current = (await transaction.get(ref)).data();
         if (!current) throw new Error('Demande introuvable.');
@@ -427,26 +459,27 @@ const firestoreBackend = {
         }
         writeCloudRequest(transaction, id, current, patch);
         return { changed: refunds.length > 0 };
-      });
+      }));
     }
-    return changeCloudRequest(id, async (current, transaction) => {
+    return reportRequestConflict(id, patch.status ? expected : null, changeCloudRequest(id, async (current, transaction) => {
       await validate(current, transaction);
       return patch;
-    });
+    }));
   },
 
   editRequest(expected, changes) {
-    return changeCloudRequest(expected.id, current => requestEditPatch(current, expected, changes));
+    return reportRequestConflict(expected.id, expected,
+      changeCloudRequest(expected.id, current => requestEditPatch(current, expected, changes)));
   },
 
   recordPrintOutcome(expected, rows, failed, photo) {
     const now = Date.now();
     if (!failed && rows === null) {
-      return changeCloudRequest(expected.id, current =>
+      return reportRequestConflict(expected.id, expected, changeCloudRequest(expected.id, current =>
         buildPrintOutcome(current, expected, null, now, new Map(), false).requestPatch,
-      photo).then(() => ({ used: [], lowSpools: [] }));
+      photo)).then(() => ({ used: [], lowSpools: [] }));
     }
-    return transactStock(async (transaction, spools) => {
+    return reportRequestConflict(expected.id, expected, transactStock(async (transaction, spools) => {
       const ref = requestRef(expected.id);
       const current = (await transaction.get(ref)).data();
       if (!current) throw new Error('Demande introuvable.');
@@ -457,7 +490,7 @@ const firestoreBackend = {
       }
       writeCloudRequest(transaction, expected.id, current, requestPatch, failed ? null : photo);
       return { changed: patches.length > 0, result };
-    });
+    }));
   },
 
   async deleteRequest(id) {
@@ -467,10 +500,19 @@ const firestoreBackend = {
     batch.delete(photoRef(id));
     await batch.commit();
     try {
-      await deleteMessages(id);
+      await Promise.all([deleteRequestEntries(messagesRef(id)), deleteRequestEntries(statusHistoryRef(id))]);
     } catch (error) {
-      console.warn('Nettoyage du fil privé de la demande impossible :', error);
+      console.warn('Nettoyage des entrées privées de la demande impossible :', error);
     }
+  },
+
+  subscribeStatusHistory(id, onChange, onError) {
+    return onSnapshot(query(statusHistoryRef(id), orderBy('changedAt', 'desc')), (snapshot) => {
+      onChange(snapshot.docs.map(entry => {
+        const { changedAt, ...data } = entry.data();
+        return { ...data, id: entry.id, changedAt: changedAt?.toMillis() ?? null };
+      }));
+    }, onError);
   },
 
   subscribeMessages(id, onChange, onError) {

@@ -1,6 +1,8 @@
 import { useEffect, useId, useState } from 'react';
 import { Star } from 'lucide-react';
 import { MAX_FEEDBACK_LENGTH } from '../../lib/feedback';
+import { buildGalleryText, galleryPhotosFromCompletion, MAX_GALLERY_DESCRIPTION, MAX_GALLERY_TITLE } from '../../lib/gallery';
+import { loadCompletionPhoto } from '../../lib/completion-photo';
 import { storage } from '../../lib/storage';
 import { notifyRequestEvent } from '../../lib/webhook';
 import { auth } from '../../firebase/config';
@@ -17,6 +19,10 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [shareConsent, setShareConsent] = useState(false);
+  const [photoConsent, setPhotoConsent] = useState(false);
+  const [galleryDraft, setGalleryDraft] = useState(null);
+  const [galleryState, setGalleryState] = useState('idle'); // idle | saving | added | error | { message }
+  const hasPhoto = request.hasCompletionPhoto === true;
   const [loadError, setLoadError] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -38,6 +44,7 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
     setRating(feedback.rating);
     setComment(feedback.comment);
     setShareConsent(feedback.shareConsent);
+    setPhotoConsent(feedback.photoConsent);
     setSaved(false);
     setSaveError(false);
     setEditing(true);
@@ -49,7 +56,7 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
     setSaving(true);
     setSaveError(false);
     try {
-      const written = await storage.saveFeedback(request.id, rating, comment, shareConsent);
+      const written = await storage.saveFeedback(request.id, rating, comment, shareConsent, hasPhoto && photoConsent);
       setFeedback({ ...written, updatedAt: Date.now() });
       auth?.currentUser?.getIdToken()
         .then(token => notifyRequestEvent(token, request.id, 'feedback'))
@@ -60,6 +67,24 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
       setSaveError(true);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const canAddToGallery = canPublish && hasPhoto && feedback?.photoConsent === true;
+
+  const addToGallery = async event => {
+    event.preventDefault();
+    if (!canAddToGallery || galleryState === 'saving') return;
+    setGalleryState('saving');
+    try {
+      const text = buildGalleryText(galleryDraft.title, galleryDraft.description);
+      const photos = await galleryPhotosFromCompletion(await loadCompletionPhoto(request.id));
+      await storage.addGalleryItem(text, photos);
+      setGalleryDraft(null);
+      setGalleryState('added');
+    } catch (error) {
+      console.error('Ajout à la galerie impossible :', error);
+      setGalleryState(error instanceof RangeError ? { message: error.message } : 'error');
     }
   };
 
@@ -116,6 +141,13 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
               onChange={event => setShareConsent(event.target.checked)} />
             <span>J’accepte que mon commentaire soit aussi affiché sans mon nom sur la page d’accueil.</span>
           </label>
+          {hasPhoto && (
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-0.5 size-4 accent-violet-700" checked={photoConsent} disabled={saving}
+                onChange={event => setPhotoConsent(event.target.checked)} />
+              <span>J’accepte que la photo de ma pièce soit ajoutée à la galerie du site, sans mon nom.</span>
+            </label>
+          )}
           {saveError && <p role="alert" className="text-sm text-rose-700">Le retour n’a pas pu être enregistré. Réessaie.</p>}
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>Fermer</button>
@@ -142,6 +174,34 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
             {feedback.shareConsent ? ', commentaire compris.' : ' (note seule : affichage du commentaire non accepté).'}
             {canPublish && !feedback.published && request.reviewHidden && ' Masqué par toi : il ne revient pas sur l’accueil si son auteur le modifie.'}
           </p>
+          {hasPhoto && (
+            <p className="mt-1 text-sm text-stone-600">
+              {feedback.photoConsent ? 'Photo de la pièce : ajout à la galerie accepté.' : 'Photo de la pièce : ajout à la galerie non accepté.'}
+            </p>
+          )}
+          {canAddToGallery && galleryDraft && (
+            <form className="mt-3 space-y-3 rounded-xl border border-stone-200 p-3" onSubmit={addToGallery}>
+              <Field label="Titre" htmlFor={`${fieldId}-gallery-title`}>
+                <input id={`${fieldId}-gallery-title`} className="field" required maxLength={MAX_GALLERY_TITLE}
+                  value={galleryDraft.title} disabled={galleryState === 'saving'}
+                  onChange={event => setGalleryDraft(draft => ({ ...draft, title: event.target.value }))} />
+              </Field>
+              <Field label="Description (facultative)" htmlFor={`${fieldId}-gallery-description`}>
+                <textarea id={`${fieldId}-gallery-description`} className="field" rows={3} maxLength={MAX_GALLERY_DESCRIPTION}
+                  value={galleryDraft.description} disabled={galleryState === 'saving'}
+                  onChange={event => setGalleryDraft(draft => ({ ...draft, description: event.target.value }))} />
+              </Field>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button type="button" className="btn btn-ghost" disabled={galleryState === 'saving'} onClick={() => setGalleryDraft(null)}>Annuler</button>
+                <button type="submit" className="btn btn-primary" disabled={galleryState === 'saving'}>
+                  {galleryState === 'saving' ? 'Ajout…' : 'Ajouter à la galerie'}
+                </button>
+              </div>
+            </form>
+          )}
+          {galleryState === 'added' && <p role="status" className="mt-2 text-sm text-emerald-800">Photo ajoutée à la galerie.</p>}
+          {galleryState === 'error' && <p role="alert" className="mt-2 text-sm text-rose-700">La photo n’a pas pu être ajoutée à la galerie. Réessaie.</p>}
+          {galleryState?.message && <p role="alert" className="mt-2 text-sm text-rose-700">{galleryState.message}</p>}
           {saved && <p role="status" className="mt-2 text-sm text-emerald-800">Retour enregistré.</p>}
           {publishError && <p role="alert" className="mt-2 text-sm text-rose-700">La publication n’a pas pu être modifiée. Réessaie.</p>}
         </>
@@ -151,6 +211,12 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
       {!editing && (
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           {!readOnly && feedback && <button type="button" className="btn btn-secondary" onClick={edit}>Modifier mon retour</button>}
+          {canAddToGallery && !galleryDraft && galleryState !== 'added' && (
+            <button type="button" className="btn btn-secondary"
+              onClick={() => { setGalleryState('idle'); setGalleryDraft({ title: request.partName ?? '', description: '' }); }}>
+              Ajouter la photo à la galerie
+            </button>
+          )}
           {canPublish && feedback && (
             <button type="button" className={feedback.published ? 'btn btn-secondary' : 'btn btn-primary'} disabled={publishing} onClick={togglePublished}>
               {publishing ? 'Mise à jour…' : feedback.published ? 'Masquer de l’accueil' : 'Afficher sur l’accueil'}

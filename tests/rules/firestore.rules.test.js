@@ -352,10 +352,11 @@ describe('retour privé sur impression', () => {
     expect(await storage.loadFeedback(request.id)).toBeNull();
     await assertSucceeds(storage.saveFeedback(request.id, 4, '  Très bon résultat.  '));
     expect(await storage.loadFeedback(request.id)).toMatchObject({ rating: 4, comment: 'Très bon résultat.' });
-    await assertSucceeds(storage.saveFeedback(request.id, 5, ''));
+    expect(await storage.loadFeedback(request.id)).toMatchObject({ photoConsent: false });
+    await assertSucceeds(storage.saveFeedback(request.id, 5, '', false, true));
     stockContext.db = admin();
     const saved = await storage.loadFeedback(request.id);
-    expect(saved).toMatchObject({ rating: 5, comment: '' });
+    expect(saved).toMatchObject({ rating: 5, comment: '', photoConsent: true });
     expect(saved.updatedAt).toBeGreaterThan(0);
     const original = (await getDoc(doc(ada(), 'requests', request.id))).data();
     expect(original).toEqual(request);
@@ -383,7 +384,7 @@ describe('retour privé sur impression', () => {
     await assertFails(setDoc(feedback(ada()), review));
     await changeRequest(admin(), 'r1', { status: 'picked_up' });
     for (const invalid of [{ rating: 0 }, { rating: 6 }, { rating: 4.5 }, { rating: '4' },
-      { comment: 123 }, { comment: 'x'.repeat(1001) }, { updatedAt: 1 }, { isPublic: true }, { shareConsent: 'oui' }]) {
+      { comment: 123 }, { comment: 'x'.repeat(1001) }, { updatedAt: 1 }, { isPublic: true }, { shareConsent: 'oui' }, { photoConsent: 1 }]) {
       await assertFails(setDoc(feedback(ada()), { ...review, ...invalid }));
     }
     await assertFails(setDoc(doc(ada(), 'requests', 'r1', 'feedback', 'other'), review));

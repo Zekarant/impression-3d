@@ -2,13 +2,17 @@ import { expect, it } from 'vitest';
 import { buildFeedback, buildPublicReview, MAX_FEEDBACK_LENGTH } from './feedback';
 
 it('garde la note et normalise le commentaire facultatif', () => {
-  expect(buildFeedback(5, '  Très propre.\nMerci !  ')).toEqual({ rating: 5, comment: 'Très propre.\nMerci !', shareConsent: false });
-  expect(buildFeedback(1, '  ')).toEqual({ rating: 1, comment: '', shareConsent: false });
+  expect(buildFeedback(5, '  Très propre.\nMerci !  ')).toEqual({ rating: 5, comment: 'Très propre.\nMerci !', shareConsent: false, photoConsent: false });
+  expect(buildFeedback(1, '  ')).toEqual({ rating: 1, comment: '', shareConsent: false, photoConsent: false });
 });
 
-it('n’enregistre le consentement que s’il est explicitement donné', () => {
+it('n’enregistre les consentements que s’ils sont explicitement donnés', () => {
   expect(buildFeedback(4, '', true).shareConsent).toBe(true);
-  for (const value of [false, 'true', 1, undefined]) expect(buildFeedback(4, '', value).shareConsent).toBe(false);
+  expect(buildFeedback(4, '', false, true).photoConsent).toBe(true);
+  for (const value of [false, 'true', 1, undefined]) {
+    expect(buildFeedback(4, '', value).shareConsent).toBe(false);
+    expect(buildFeedback(4, '', true, value).photoConsent).toBe(false);
+  }
 });
 
 it('refuse une note hors limites, une fraction ou un commentaire trop long', () => {

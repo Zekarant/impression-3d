@@ -260,10 +260,11 @@ service cloud.firestore {
           let feedback = request.resource.data;
           return signedIn() && original is map && original.ownerUid == request.auth.uid
             && original.status == 'picked_up'
-            && feedback.keys().hasOnly(['rating', 'comment', 'shareConsent', 'updatedAt'])
+            && feedback.keys().hasOnly(['rating', 'comment', 'shareConsent', 'photoConsent', 'updatedAt'])
             && feedback.rating is int && feedback.rating >= 1 && feedback.rating <= 5
             && feedback.comment is string && feedback.comment.size() <= 1000
             && feedback.get('shareConsent', false) is bool
+            && feedback.get('photoConsent', false) is bool
             && feedback.updatedAt == request.time;
         }
 

@@ -546,15 +546,15 @@ const firestoreBackend = {
       getDocFromServer(feedbackRef(id)), getDocFromServer(publicReviewRef(id)),
     ]);
     if (!snapshot.exists()) return null;
-    const { rating, comment, updatedAt, shareConsent = false } = snapshot.data();
-    return { rating, comment, shareConsent, published: review.exists(), updatedAt: updatedAt?.toMillis() ?? null };
+    const { rating, comment, updatedAt, shareConsent = false, photoConsent = false } = snapshot.data();
+    return { rating, comment, shareConsent, photoConsent, published: review.exists(), updatedAt: updatedAt?.toMillis() ?? null };
   },
 
   // L'avis public suit le retour : la note toujours, le commentaire
   // seulement avec le consentement de l'auteur. Un avis masqué par le
   // propriétaire (`reviewHidden` sur la demande) n'est pas republié.
-  async saveFeedback(id, rating, comment, shareConsent = false) {
-    const feedback = buildFeedback(rating, comment, shareConsent);
+  async saveFeedback(id, rating, comment, shareConsent = false, photoConsent = false) {
+    const feedback = buildFeedback(rating, comment, shareConsent, photoConsent);
     const hidden = (await getDocFromServer(requestRef(id))).data()?.reviewHidden === true;
     const batch = writeBatch(db);
     batch.set(feedbackRef(id), { ...feedback, updatedAt: serverTimestamp() });

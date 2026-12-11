@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest';
-import { buildGalleryText, MAX_GALLERY_DESCRIPTION, MAX_GALLERY_TITLE } from './gallery';
+import { buildGalleryText, jpegDataUrlToBlob, MAX_GALLERY_DESCRIPTION, MAX_GALLERY_TITLE } from './gallery';
+
+it('reconvertit une photo JPEG enregistrée en fichier', async () => {
+  const blob = jpegDataUrlToBlob(`data:image/jpeg;base64,${btoa('\xff\xd8\xff\xe0abc')}`);
+  expect(blob.type).toBe('image/jpeg');
+  expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual([0xff, 0xd8, 0xff, 0xe0, 97, 98, 99]);
+  for (const value of ['data:image/png;base64,AAAA', '', null]) expect(() => jpegDataUrlToBlob(value)).toThrow();
+});
 
 it('normalise le titre et la description facultative', () => {
   expect(buildGalleryText('  Support casque ', '  PETG noir\n0,2 mm  ')).toEqual({ title: 'Support casque', description: 'PETG noir\n0,2 mm' });

@@ -1,4 +1,4 @@
-import { preparePhoto } from './completion-photo';
+import { JPEG_PREFIX, preparePhoto } from './completion-photo';
 
 export const MAX_GALLERY_TITLE = 120;
 export const MAX_GALLERY_DESCRIPTION = 2000;
@@ -20,4 +20,18 @@ export async function prepareGalleryPhotos(file) {
     preparePhoto(file, GALLERY_THUMB), preparePhoto(file, GALLERY_PHOTO),
   ]);
   return { thumb, image };
+}
+
+export function jpegDataUrlToBlob(dataUrl) {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith(JPEG_PREFIX)) throw new Error('Photo introuvable.');
+  const bytes = Uint8Array.from(atob(dataUrl.slice(JPEG_PREFIX.length)), char => char.charCodeAt(0));
+  return new Blob([bytes], { type: 'image/jpeg' });
+}
+
+// La photo de fin d'impression est déjà réduite (1 600 px, sans métadonnées) :
+// elle sert telle quelle de photo complète, et on n'en tire que la vignette.
+export async function galleryPhotosFromCompletion(dataUrl) {
+  const blob = jpegDataUrlToBlob(dataUrl);
+  const image = dataUrl.length <= GALLERY_PHOTO.maxLength ? dataUrl : await preparePhoto(blob, GALLERY_PHOTO);
+  return { thumb: await preparePhoto(blob, GALLERY_THUMB), image };
 }

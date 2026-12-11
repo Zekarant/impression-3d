@@ -254,6 +254,23 @@ service cloud.firestore {
         allow delete: if isAdmin() && !exists(requestPath(requestId));
       }
 
+      match /feedback/{feedbackId} {
+        function canWriteFeedback() {
+          let original = getAfter(requestPath(requestId)).data;
+          let feedback = request.resource.data;
+          return signedIn() && original is map && original.ownerUid == request.auth.uid
+            && original.status == 'picked_up'
+            && feedback.keys().hasOnly(['rating', 'comment', 'updatedAt'])
+            && feedback.rating is int && feedback.rating >= 1 && feedback.rating <= 5
+            && feedback.comment is string && feedback.comment.size() <= 1000
+            && feedback.updatedAt == request.time;
+        }
+
+        allow get: if feedbackId == 'print' && (isAdmin() || ownsRequest(requestId));
+        allow create, update: if feedbackId == 'print' && canWriteFeedback();
+        allow delete: if feedbackId == 'print' && isAdmin() && !existsAfter(requestPath(requestId));
+      }
+
       match /photos/{photoId} {
         function sharedCompletionPhoto(original) {
           return original is map && original.get('hasCompletionPhoto', false) == true

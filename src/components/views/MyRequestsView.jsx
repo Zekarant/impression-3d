@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Search, Link2, ExternalLink, Layers, CalendarClock, XCircle, ThumbsUp, ThumbsDown, Copy, PackageCheck, MessageSquare, Pencil } from 'lucide-react';
+import { Search, Link2, ExternalLink, Layers, CalendarClock, XCircle, ThumbsUp, ThumbsDown, Copy, PackageCheck, MessageSquare, Pencil, Star } from 'lucide-react';
 import { STATUSES, STATUS_TONES } from '../../constants/statuses';
 import { materialName } from '../../constants/materials';
 import { formatDate, formatDateTime, formatEuros, cls } from '../../lib/utils';
@@ -13,6 +13,7 @@ import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
 import QuoteDetails from '../request/QuoteDetails';
 import RequestPdfButton from '../request/RequestPdfButton';
+import PrintFeedbackModal from '../modals/PrintFeedbackModal';
 import PreviousPrice from '../forms/PreviousPrice';
 import QueuePauseNotice from '../request/QueuePauseNotice';
 import FileAttachment from '../request/FileAttachment';
@@ -88,6 +89,7 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
         <div className="space-y-3">
           {sorted.map((req) => (
             <MyRequestCard key={req.id} req={req} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}
+              allowFeedback={isAuthMode}
               onCancel={isAuthMode ? onCancel : undefined}
               onRespondQuote={isAuthMode ? onRespondQuote : undefined}
               onDiscussion={isAuthMode ? onDiscussion : undefined}
@@ -100,8 +102,9 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
   );
 }
 
-function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote, onRepeat, onDiscussion, onEdit }) {
+function MyRequestCard({ req, position, scheduleEntry, allowFeedback, onCancel, onRespondQuote, onRepeat, onDiscussion, onEdit }) {
   const [responding, setResponding] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
   const status = STATUSES[req.status];
   const tone = STATUS_TONES[status.tone];
   const isActive = req.status === 'accepted' || req.status === 'printing';
@@ -293,13 +296,20 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote,
           </div>
         )}
 
-        {(isReady || isPickedUp) && onRepeat && (
-          <div className="mt-4">
-            <button type="button" onClick={() => onRepeat(req)} className="btn btn-secondary">
+        {(isReady || isPickedUp) && (onRepeat || (isPickedUp && allowFeedback)) && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {isPickedUp && allowFeedback && (
+              <button type="button" onClick={() => setShowFeedback(true)} className="btn btn-primary">
+                <Star size={16} aria-hidden="true" /> Retour sur l’impression
+              </button>
+            )}
+            {onRepeat && <button type="button" onClick={() => onRepeat(req)} className="btn btn-secondary">
               <Copy className="w-4 h-4" aria-hidden="true" /> Demander à nouveau
-            </button>
+            </button>}
           </div>
         )}
+        {showFeedback && isPickedUp && allowFeedback &&
+          <PrintFeedbackModal request={req} onClose={() => setShowFeedback(false)} />}
       </div>
     </div>
   );

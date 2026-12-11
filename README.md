@@ -127,6 +127,12 @@ Dans **Admin**, ouvre **Historique des statuts** sur une demande. Le journal aff
 
 Le journal commence aux prochains changements effectués après la mise en service. Les changements passés ne sont pas reconstruits. Publie les nouvelles règles Firestore et le site dans la même mise en production, puis recharge les onglets ouverts. Les règles exigent que le changement de statut et son entrée de journal soient enregistrés ensemble.
 
+## Retour sur impression
+
+Une fois la demande marquée **Récupéré**, le demandeur connecté peut laisser ou modifier sa note sur cinq et son commentaire dans **Mes demandes → Retour sur l’impression**. Le commentaire est facultatif. Le propriétaire du site peut le lire depuis **Admin → Historique → Voir le retour**.
+
+Le retour reste privé entre le demandeur et le propriétaire du site. Il est supprimé avec la demande. Publie les règles Firestore avant de déployer cette fonctionnalité.
+
 ## Statistiques propriétaire
 
 Dans **Admin → Statistiques**, choisis une période avec **Du** et **Au**. Les deux dates sont incluses et chaque borne peut rester vide. Le graphique présente jusqu’aux six derniers mois de la période.

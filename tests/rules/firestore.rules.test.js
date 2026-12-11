@@ -342,6 +342,63 @@ describe('journal d’audit des statuts', () => {
   });
 });
 
+describe('retour privé sur impression', () => {
+  const feedback = (db, id = 'r1') => doc(db, 'requests', id, 'feedback', 'print');
+
+  it('permet au demandeur d’enregistrer et de corriger un retour après le retrait', async () => {
+    const request = newRequest({ status: 'picked_up' });
+    await assertSucceeds(writeRequest(admin(), request));
+    stockContext.db = ada();
+    expect(await storage.loadFeedback(request.id)).toBeNull();
+    await assertSucceeds(storage.saveFeedback(request.id, 4, '  Très bon résultat.  '));
+    expect(await storage.loadFeedback(request.id)).toMatchObject({ rating: 4, comment: 'Très bon résultat.' });
+    await assertSucceeds(storage.saveFeedback(request.id, 5, ''));
+    stockContext.db = admin();
+    const saved = await storage.loadFeedback(request.id);
+    expect(saved).toMatchObject({ rating: 5, comment: '' });
+    expect(saved.updatedAt).toBeGreaterThan(0);
+    const original = (await getDoc(doc(ada(), 'requests', request.id))).data();
+    expect(original).toEqual(request);
+    expect((await getDoc(doc(anon(), 'publicQueue', request.id))).data()).toEqual(publicQueueFields(request));
+  });
+
+  it('réserve la lecture à l’auteur et à l’admin, et la modification à l’auteur', async () => {
+    await seedRequest({ status: 'picked_up' });
+    const data = { rating: 4, comment: 'Retour privé', updatedAt: serverTimestamp() };
+    await assertSucceeds(setDoc(feedback(ada()), data));
+    await assertSucceeds(getDoc(feedback(admin())));
+    await assertSucceeds(getDoc(feedback(ada())));
+    for (const db of [anon(), bob(), fakeAdmin()]) {
+      await assertFails(getDoc(feedback(db)));
+      await assertFails(getDocs(collection(db, 'requests', 'r1', 'feedback')));
+    }
+    for (const db of [anon(), bob(), admin()]) await assertFails(setDoc(feedback(db), data));
+    await assertFails(deleteDoc(feedback(ada())));
+    await assertFails(deleteDoc(feedback(admin())));
+  });
+
+  it('refuse un retour avant le retrait, un second document et les données invalides', async () => {
+    await seedRequest({ status: 'completed' });
+    const review = { rating: 4, comment: '', updatedAt: serverTimestamp() };
+    await assertFails(setDoc(feedback(ada()), review));
+    await changeRequest(admin(), 'r1', { status: 'picked_up' });
+    for (const invalid of [{ rating: 0 }, { rating: 6 }, { rating: 4.5 }, { rating: '4' },
+      { comment: 123 }, { comment: 'x'.repeat(1001) }, { updatedAt: 1 }, { isPublic: true }]) {
+      await assertFails(setDoc(feedback(ada()), { ...review, ...invalid }));
+    }
+    await assertFails(setDoc(doc(ada(), 'requests', 'r1', 'feedback', 'other'), review));
+  });
+
+  it('supprime le retour avec la demande', async () => {
+    await seedRequest({ status: 'picked_up' });
+    await setDoc(feedback(ada()), { rating: 4, comment: '', updatedAt: serverTimestamp() });
+    stockContext.db = admin();
+    await assertSucceeds(storage.deleteRequest('r1'));
+    expect((await getDoc(feedback(admin()))).exists()).toBe(false);
+    await assertFails(getDoc(feedback(ada())));
+  });
+});
+
 describe('échecs d’impression', () => {
   it('décompte une seule fois et publie le retour en file sans changer la demande ni son devis', async () => {
     const request = newRequest({

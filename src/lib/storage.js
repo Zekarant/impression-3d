@@ -36,6 +36,7 @@ import { assertRequestVersion, requestEditPatch } from './request-edits';
 import { buildPrintOutcome } from './print-outcome';
 import { assertPaymentVersion } from './payments';
 import { applyLocalStatusChange, statusAuditEntry } from './status-audit';
+import { buildFeedback } from './feedback';
 
 const LOCAL_KEY = 'creality_k2_queue_v1';
 export const MAX_MESSAGE_LENGTH = 1000;
@@ -225,6 +226,7 @@ const publicQueueRef = (id) => doc(db, 'publicQueue', id);
 const photoRef = (id) => doc(db, 'requests', id, 'photos', 'completion');
 const messagesRef = (id) => collection(db, 'requests', id, 'messages');
 const statusHistoryRef = (id) => collection(db, 'requests', id, 'statusHistory');
+const feedbackRef = (id) => doc(db, 'requests', id, 'feedback', 'print');
 
 function writeCloudRequest(transaction, id, current, patch, photo) {
   let next = patch;
@@ -498,6 +500,7 @@ const firestoreBackend = {
     batch.delete(requestRef(id));
     batch.delete(publicQueueRef(id));
     batch.delete(photoRef(id));
+    batch.delete(feedbackRef(id));
     await batch.commit();
     try {
       await Promise.all([deleteRequestEntries(messagesRef(id)), deleteRequestEntries(statusHistoryRef(id))]);
@@ -513,6 +516,19 @@ const firestoreBackend = {
         return { ...data, id: entry.id, changedAt: changedAt?.toMillis() ?? null };
       }));
     }, onError);
+  },
+
+  async loadFeedback(id) {
+    const snapshot = await getDocFromServer(feedbackRef(id));
+    if (!snapshot.exists()) return null;
+    const { rating, comment, updatedAt } = snapshot.data();
+    return { rating, comment, updatedAt: updatedAt?.toMillis() ?? null };
+  },
+
+  async saveFeedback(id, rating, comment) {
+    const feedback = buildFeedback(rating, comment);
+    await setDoc(feedbackRef(id), { ...feedback, updatedAt: serverTimestamp() });
+    return feedback;
   },
 
   subscribeMessages(id, onChange, onError) {

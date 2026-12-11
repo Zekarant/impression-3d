@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { User, Layers, Link2, ExternalLink, Euro, CalendarClock, Weight, Check, MessageSquare, History } from 'lucide-react';
+import { User, Layers, Link2, ExternalLink, Euro, CalendarClock, Weight, Check, MessageSquare, History, Star } from 'lucide-react';
 import { formatDateTime, formatEuros } from '../../lib/utils';
 import { materialName } from '../../constants/materials';
 import { formatFilamentUsed } from '../../lib/spools';
@@ -11,9 +11,12 @@ import FileAttachment from '../request/FileAttachment';
 import UrgentBadge from '../request/UrgentBadge';
 import CompletionPhoto from '../request/CompletionPhoto';
 import StatusAuditModal from '../modals/StatusAuditModal';
+import PrintFeedbackModal from '../modals/PrintFeedbackModal';
+import { backendName } from '../../lib/storage';
 
 export default function AdminCard({ req, position, scheduleEntry, compact, children, onDiscussion, showCompletionDate }) {
-  const [showAudit, setShowAudit] = useState(false);
+  const [dialog, setDialog] = useState(null);
+  const canViewFeedback = req.status === 'picked_up' && backendName === 'cloud';
   return (
     <div className="card p-3">
       <div className="flex flex-wrap items-start gap-3">
@@ -116,11 +119,15 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
                   : req.lastMessage ? 'Voir la discussion' : 'Demander une précision'}
               </button>
             )}
-            <button type="button" onClick={() => setShowAudit(true)} className="atelier-link text-sm">
+            <button type="button" onClick={() => setDialog('audit')} className="atelier-link text-sm">
               <History size={15} aria-hidden="true" /> Historique des statuts
             </button>
+            {canViewFeedback && <button type="button" onClick={() => setDialog('feedback')} className="atelier-link text-sm">
+              <Star size={15} aria-hidden="true" /> Voir le retour
+            </button>}
           </div>
-          {showAudit && <StatusAuditModal request={req} onClose={() => setShowAudit(false)} />}
+          {dialog === 'audit' && <StatusAuditModal request={req} onClose={() => setDialog(null)} />}
+          {dialog === 'feedback' && canViewFeedback && <PrintFeedbackModal request={req} readOnly onClose={() => setDialog(null)} />}
         </div>
         <div className="shrink-0">{children}</div>
       </div>

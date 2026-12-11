@@ -459,6 +459,29 @@ describe('avis publiés sur l’accueil', () => {
   });
 });
 
+describe('avis masqué par le propriétaire', () => {
+  const review = (db, id = 'r1') => doc(db, 'publicReviews', id);
+
+  it('reste masqué quand son auteur le modifie, jusqu’à ce que l’admin le réaffiche', async () => {
+    await seedRequest({ status: 'picked_up' });
+    stockContext.db = ada();
+    await storage.saveFeedback('r1', 1, 'Nul', true);
+    stockContext.db = admin();
+    await assertSucceeds(storage.setReviewHidden('r1', true));
+    expect((await getDoc(review(anon()))).exists()).toBe(false);
+
+    stockContext.db = ada();
+    await assertSucceeds(storage.saveFeedback('r1', 2, 'Toujours nul', true));
+    expect((await getDoc(review(anon()))).exists()).toBe(false);
+    await assertFails(setDoc(review(ada()), { rating: 2, comment: 'Toujours nul', publishedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(ada(), 'requests', 'r1'), { reviewHidden: false }));
+
+    stockContext.db = admin();
+    await assertSucceeds(storage.setReviewHidden('r1', false));
+    expect((await getDoc(review(anon()))).data()).toMatchObject({ rating: 2, comment: 'Toujours nul' });
+  });
+});
+
 describe('galerie publique', () => {
   const JPEG = 'data:image/jpeg;base64,/9j/AAAA';
   const photos = { thumb: JPEG, image: JPEG };

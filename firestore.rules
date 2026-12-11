@@ -313,13 +313,17 @@ service cloud.firestore {
     // Avis affichés sur l'accueil : copie anonyme d'un retour, publiée
     // automatiquement par son auteur en même temps que le retour, ou par le
     // propriétaire. La note est toujours publiée ; le commentaire seulement si
-    // l'auteur l'a accepté. Le contenu doit correspondre au retour.
+    // l'auteur l'a accepté. Le contenu doit correspondre au retour. Un avis
+    // masqué par le propriétaire (`reviewHidden` sur la demande) ne peut pas
+    // être republié par son auteur.
     // L'auteur et le propriétaire peuvent le retirer.
     match /publicReviews/{requestId} {
       function canPublishReview() {
         let feedback = getAfter(/databases/$(database)/documents/requests/$(requestId)/feedback/print).data;
         let review = request.resource.data;
-        return (isAdmin() || ownsRequest(requestId)) && feedback is map
+        return (isAdmin() || (ownsRequest(requestId)
+            && getAfter(requestPath(requestId)).data.get('reviewHidden', false) != true))
+          && feedback is map
           && review.keys().hasOnly(['rating', 'comment', 'publishedAt'])
           && review.rating == feedback.rating
           && review.comment == (feedback.get('shareConsent', false) == true ? feedback.comment : '')

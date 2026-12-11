@@ -68,8 +68,8 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
     setPublishing(true);
     setPublishError(false);
     try {
-      if (feedback.published) await storage.unpublishReview(request.id);
-      else await storage.publishReview(request.id);
+      // Masquer est définitif : l'avis ne revient pas si son auteur le modifie.
+      await storage.setReviewHidden(request.id, feedback.published);
       setFeedback(current => ({ ...current, published: !current.published }));
     } catch {
       setPublishError(true);
@@ -140,6 +140,7 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
           <p className="mt-2 text-sm text-stone-600">
             {feedback.published ? 'Affiché sur l’accueil' : 'Pas affiché sur l’accueil'}
             {feedback.shareConsent ? ', commentaire compris.' : ' (note seule : affichage du commentaire non accepté).'}
+            {canPublish && !feedback.published && request.reviewHidden && ' Masqué par toi : il ne revient pas sur l’accueil si son auteur le modifie.'}
           </p>
           {saved && <p role="status" className="mt-2 text-sm text-emerald-800">Retour enregistré.</p>}
           {publishError && <p role="alert" className="mt-2 text-sm text-rose-700">La publication n’a pas pu être modifiée. Réessaie.</p>}
@@ -152,7 +153,7 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
           {!readOnly && feedback && <button type="button" className="btn btn-secondary" onClick={edit}>Modifier mon retour</button>}
           {canPublish && feedback && (
             <button type="button" className={feedback.published ? 'btn btn-secondary' : 'btn btn-primary'} disabled={publishing} onClick={togglePublished}>
-              {publishing ? 'Mise à jour…' : feedback.published ? 'Retirer de l’accueil' : 'Publier sur l’accueil'}
+              {publishing ? 'Mise à jour…' : feedback.published ? 'Masquer de l’accueil' : 'Afficher sur l’accueil'}
             </button>
           )}
           <button type="button" className="btn btn-secondary" onClick={onClose}>Fermer</button>

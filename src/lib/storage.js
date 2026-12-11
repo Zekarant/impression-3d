@@ -24,7 +24,7 @@
 //   setConfig(patch)                   pricing | queuePausedUntil | webhookUrl | lastAdminSeen | adminPin
 
 import {
-  collection, doc, onSnapshot, query, orderBy, where, limit, setDoc, getDoc, deleteDoc, updateDoc,
+  collection, doc, onSnapshot, query, orderBy, where, limit, setDoc, getDoc, updateDoc,
   writeBatch, serverTimestamp, getDocFromServer, getDocsFromServer, runTransaction,
 } from 'firebase/firestore';
 import { auth, db, isFirebaseEnabled } from '../firebase/config';
@@ -548,14 +548,16 @@ const firestoreBackend = {
   },
 
   // L'avis public suit le retour : la note toujours, le commentaire
-  // seulement avec le consentement de l'auteur.
+  // seulement avec le consentement de l'auteur. Un avis masqué par le
+  // propriétaire (`reviewHidden` sur la demande) n'est pas republié.
   async saveFeedback(id, rating, comment, shareConsent = false) {
     const feedback = buildFeedback(rating, comment, shareConsent);
+    const hidden = (await getDocFromServer(requestRef(id))).data()?.reviewHidden === true;
     const batch = writeBatch(db);
     batch.set(feedbackRef(id), { ...feedback, updatedAt: serverTimestamp() });
-    batch.set(publicReviewRef(id), { ...buildPublicReview(feedback), publishedAt: serverTimestamp() });
+    if (!hidden) batch.set(publicReviewRef(id), { ...buildPublicReview(feedback), publishedAt: serverTimestamp() });
     await batch.commit();
-    return { ...feedback, published: true };
+    return { ...feedback, published: !hidden };
   },
 
   async publishReview(id) {
@@ -564,8 +566,19 @@ const firestoreBackend = {
     await setDoc(publicReviewRef(id), { ...review, publishedAt: serverTimestamp() });
   },
 
-  unpublishReview(id) {
-    return deleteDoc(publicReviewRef(id));
+  // Propriétaire : masque un avis pour de bon (même si son auteur le modifie),
+  // ou le remet sur l'accueil.
+  async setReviewHidden(id, hidden) {
+    const batch = writeBatch(db);
+    batch.update(requestRef(id), { reviewHidden: hidden });
+    if (hidden) {
+      batch.delete(publicReviewRef(id));
+    } else {
+      const snapshot = await getDocFromServer(feedbackRef(id));
+      const review = buildPublicReview(snapshot.exists() ? snapshot.data() : null);
+      batch.set(publicReviewRef(id), { ...review, publishedAt: serverTimestamp() });
+    }
+    await batch.commit();
   },
 
   // ---- Galerie publique (vignette dans `gallery`, photo complète à part) ----

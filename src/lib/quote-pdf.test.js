@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { canDownloadQuote, quoteGcodeLines, quotePriceLines } from './quote-details';
+import { createQuotePdf, quotePdfFilename } from './quote-pdf';
+
+const request = {
+  id: 'req_4gq2',
+  partName: 'Boîtier électrique',
+  firstName: 'Élodie',
+  lastName: 'Leroux',
+  material: 'pla',
+  quantity: 3,
+  estimate: {
+    source: 'quote', total: 3.87, grams: 100, hours: 2,
+    breakdown: {
+      filaments: [
+        { label: 'Violet', material: 'pla', grams: 60, cost: 1.2, hex: '#8655bd' },
+        { label: 'Noir', material: 'petg', grams: 40, cost: 1.6, hex: '#252525' },
+      ],
+      filamentCost: 2.8, machineCost: 3, adjustment: 0,
+    },
+    promotion: { label: '1 exemplaire offert dès 3', originalTotal: 5.8, discount: 1.93 },
+    gcode: { grams: 100, perFilament: [60, 40], purgeGrams: 7 },
+  },
+};
+
+describe('devis PDF', () => {
+  it('reprend les montants, la remise et les couleurs du devis enregistré', () => {
+    const quote = request.estimate;
+    expect(quotePriceLines(quote)).toMatchObject([
+      { label: 'Violet · PLA · 60 g', amount: 1.2, hex: '#8655bd' },
+      { label: 'Noir · PETG · 40 g', amount: 1.6, hex: '#252525' },
+      { label: 'Temps machine · 2 h', amount: 3 },
+      { label: '1 exemplaire offert dès 3', amount: -1.93 },
+    ]);
+    expect(quoteGcodeLines(quote.gcode, true)).toEqual([
+      { label: 'Purge indiquée par le slicer', value: '7 g' },
+    ]);
+    const pdf = createQuotePdf(request);
+    expect(pdf.getNumberOfPages()).toBe(1);
+    expect(pdf.output().slice(0, 5)).toBe('%PDF-');
+    expect(pdf.output('blob').type).toBe('application/pdf');
+  });
+
+  it('accepte les anciens devis gratuits et les forfaits, sans inventer de prix par couleur', () => {
+    const estimate = { source: 'quote', total: 0, grams: 0, hours: 0 };
+    expect(createQuotePdf({ ...request, estimate }).getNumberOfPages()).toBe(1);
+    expect(quotePriceLines(estimate)).toEqual([]);
+    expect(quotePriceLines({ ...estimate, promotion: { label: 'Offert', originalTotal: 10, discount: 10 } }))
+      .toEqual([{ label: 'Forfait avant remise', amount: 10 }, { label: 'Offert', amount: -10 }]);
+    expect(quoteGcodeLines({ perFilament: [1, 2], filamentColors: ['#000000', '#ffffff'] }))
+      .toEqual([{ label: 'Filament 1', value: '1 g', hex: '#000000' }, { label: 'Filament 2', value: '2 g', hex: '#ffffff' }]);
+  });
+
+  it('refuse une estimation indicative', () => {
+    const estimate = { source: 'gcode', total: 3 };
+    expect(canDownloadQuote(estimate)).toBe(false);
+    expect(createQuotePdf.bind(null, { ...request, estimate })).toThrow('Devis indisponible');
+  });
+
+  it('pagine un devis long et donne un nom de téléchargement stable', () => {
+    const breakdown = { ...request.estimate.breakdown, filaments: Array.from({ length: 40 }, (_, i) => ({
+      label: `Couleur spéciale pour la pièce principale et le support ${i + 1}`, material: 'pla', grams: 12, cost: 0.3,
+    })) };
+    expect(createQuotePdf({ ...request, estimate: { ...request.estimate, breakdown } }).getNumberOfPages()).toBeGreaterThan(1);
+    expect(quotePdfFilename({ id: '../réf_12' })).toBe('devis-impression-3d-rf_12.pdf');
+    expect(quotePdfFilename(request)).toBe('devis-impression-3d-req_4gq2.pdf');
+  });
+});

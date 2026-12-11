@@ -4,12 +4,14 @@ import { STATUSES, STATUS_TONES } from '../../constants/statuses';
 import { materialName } from '../../constants/materials';
 import { formatDate, formatDateTime, formatEuros, cls } from '../../lib/utils';
 import { canEditRequest } from '../../lib/request-edits';
+import { canDownloadQuote } from '../../lib/quote-details';
 import Field from '../ui/Field';
 import EmptyState from '../ui/EmptyState';
 import SectionHeader from '../ui/SectionHeader';
 import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
 import QuoteDetails from '../request/QuoteDetails';
+import QuotePdfButton from '../request/QuotePdfButton';
 import QueuePauseNotice from '../request/QueuePauseNotice';
 import FileAttachment from '../request/FileAttachment';
 import CompletionPhoto from '../request/CompletionPhoto';
@@ -183,7 +185,10 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote,
         )}
 
         {isQuoted && (hasQuote
-          ? <QuoteDetails quote={req.estimate} title={quoteTitle}>{quoteActions}</QuoteDetails>
+          ? <QuoteDetails quote={req.estimate} title={quoteTitle}>
+              {quoteActions}
+              {canDownloadQuote(req.estimate) && <QuotePdfButton request={req} />}
+            </QuoteDetails>
           : <InfoBlock tone="amber" label={quoteTitle}>Le devis est en attente de confirmation.</InfoBlock>)}
 
         {isReady && (
@@ -219,6 +224,7 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote,
 
         {hasTotal && (!isQuoted || !hasQuote) && (hasQuote ? (
             <QuoteDetails quote={req.estimate} title={quoteTitle}>
+              {canDownloadQuote(req.estimate) && <QuotePdfButton request={req} />}
               {showCancelLink && (
                 <div className="text-xs text-zinc-500 mt-2">
                   Tu peux encore annuler ta demande tant que l'impression n'a pas commencé.

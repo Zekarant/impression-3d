@@ -428,29 +428,32 @@ describe('avis publiés sur l’accueil', () => {
     expect((await getDoc(review(anon()))).data()).toMatchObject({ rating: 5, comment: '' });
   });
 
-  it('refuse la publication par un autre que l’admin ou avec un contenu modifié', async () => {
+  it('refuse la publication par un tiers ou avec un contenu modifié', async () => {
     await seedFeedback(true);
-    for (const db of [anon(), ada(), bob(), fakeAdmin()]) await assertFails(setDoc(review(db), published));
-    for (const invalid of [{ rating: 4 }, { comment: 'Autre' }, { publishedAt: 1 }, { firstName: 'Ada' }]) {
-      await assertFails(setDoc(review(admin()), { ...published, ...invalid }));
+    for (const db of [anon(), bob(), fakeAdmin()]) await assertFails(setDoc(review(db), published));
+    for (const db of [admin(), ada()]) {
+      for (const invalid of [{ rating: 4 }, { comment: 'Autre' }, { publishedAt: 1 }, { firstName: 'Ada' }]) {
+        await assertFails(setDoc(review(db), { ...published, ...invalid }));
+      }
     }
     await assertFails(setDoc(review(admin(), 'r2'), published));
     await assertSucceeds(setDoc(review(admin()), published));
   });
 
-  it('retire l’avis quand l’auteur modifie son retour, et le supprime avec la demande', async () => {
-    await seedFeedback(true);
-    await setDoc(review(admin()), published);
-    await assertFails(deleteDoc(review(bob())));
+  it('publie automatiquement à l’enregistrement selon le consentement, et supprime avec la demande', async () => {
+    await seedRequest({ status: 'picked_up' });
     stockContext.db = ada();
-    await assertSucceeds(storage.saveFeedback('r1', 5, 'Parfait', false));
-    expect((await getDoc(review(anon()))).exists()).toBe(false);
-    expect(await storage.loadFeedback('r1')).toMatchObject({ shareConsent: false, published: false });
-    await assertFails(setDoc(review(admin()), published));
+    await assertSucceeds(storage.saveFeedback('r1', 4, 'Très propre', false));
+    expect((await getDoc(review(anon()))).data()).toMatchObject({ rating: 4, comment: '' });
+    expect(await storage.loadFeedback('r1')).toMatchObject({ shareConsent: false, published: true });
 
     await assertSucceeds(storage.saveFeedback('r1', 5, 'Parfait', true));
-    await assertSucceeds(setDoc(review(admin()), published));
+    expect((await getDoc(review(anon()))).data()).toMatchObject({ rating: 5, comment: 'Parfait' });
+
+    await assertFails(deleteDoc(review(bob())));
+    await assertSucceeds(deleteDoc(review(ada())));
     stockContext.db = admin();
+    await assertSucceeds(storage.publishReview('r1'));
     await assertSucceeds(storage.deleteRequest('r1'));
     expect((await getDoc(review(anon()))).exists()).toBe(false);
   });

@@ -37,7 +37,7 @@ const mockReq = (over = {}) => ({
 });
 
 // Route chaque appel fetch selon l'URL appelée.
-const setupFetch = ({ lookup, doc, hook, devices } = {}) => {
+const setupFetch = ({ lookup, doc, hook, devices, feedback } = {}) => {
   const calls = [];
   const fn = vi.fn(async (url, init) => {
     calls.push({ url: String(url), init });
@@ -48,6 +48,9 @@ const setupFetch = ({ lookup, doc, hook, devices } = {}) => {
     if (u.includes('/pushSubscriptions/')) {
       if (init?.method === 'DELETE') return { ok: true };
       return { ok: true, json: async () => ({ documents: devices ?? [] }) };
+    }
+    if (u.includes('/feedback/print')) {
+      return feedback ?? { ok: false, status: 404, json: async () => ({}) };
     }
     if (u.includes('firestore.googleapis.com')) {
       return doc ?? { ok: true, status: 200, json: async () => firestoreDoc() };
@@ -270,6 +273,46 @@ describe('api/notify · quote_answered (alerte propriétaire)', () => {
     expect((await run(mockReq({ body: body('quote_answered', 'qa_5') }))).statusCode).toBe(409);
     setupFetch({ doc: docWith({ status: str('accepted'), ownerUid: str('uid_autre') }) });
     expect((await run(mockReq({ body: body('quote_answered', 'qa_6') }))).statusCode).toBe(403);
+  });
+});
+
+describe('api/notify · feedback (alerte propriétaire)', () => {
+  const pickedUp = (over = {}) => docWith({ status: str('picked_up'), ...over });
+  const feedbackDoc = (over = {}) => ({ ok: true, status: 200, json: async () => ({ fields: {
+    rating: int(4), comment: str('Très propre, merci'), shareConsent: { booleanValue: false },
+    updatedAt: { timestampValue: new Date().toISOString() }, ...over,
+  } }) });
+  const send = id => run(mockReq({ body: { ...body('feedback', id), comment: 'SPAM' } }));
+
+  it('alerte le propriétaire avec la note et le commentaire lus dans Firestore', async () => {
+    const calls = setupFetch({ doc: pickedUp(), feedback: feedbackDoc() });
+    expect((await send('fb_1')).statusCode).toBe(200);
+    expect(calls.find(c => c.url.includes('/feedback/print')).init.headers.Authorization).toBe('Bearer good-token');
+    const sent = JSON.parse(calls.find(c => c.url === WEBHOOK).init.body);
+    expect(sent.embeds[0].title).toContain('4/5');
+    expect(JSON.stringify(sent)).toContain('Très propre, merci');
+    expect(JSON.stringify(sent)).toContain('Note seule');
+    expect(JSON.stringify(sent)).not.toContain('SPAM');
+  });
+
+  it('une seule alerte par version du retour', async () => {
+    const updatedAt = { timestampValue: new Date().toISOString() };
+    setupFetch({ doc: pickedUp(), feedback: feedbackDoc({ updatedAt }) });
+    expect((await send('fb_2')).statusCode).toBe(200);
+    setupFetch({ doc: pickedUp(), feedback: feedbackDoc({ updatedAt }) });
+    expect((await send('fb_2')).statusCode).toBe(409);
+  });
+
+  it('refuse un autre demandeur, une demande non retirée, un retour absent ou ancien', async () => {
+    setupFetch({ doc: pickedUp({ ownerUid: str('uid_autre') }), feedback: feedbackDoc() });
+    expect((await send('fb_3')).statusCode).toBe(403);
+    setupFetch({ doc: docWith({ status: str('completed') }), feedback: feedbackDoc() });
+    expect((await send('fb_4')).statusCode).toBe(409);
+    setupFetch({ doc: pickedUp() });
+    expect((await send('fb_5')).statusCode).toBe(404);
+    const calls = setupFetch({ doc: pickedUp(), feedback: feedbackDoc({ updatedAt: { timestampValue: new Date(Date.now() - 3_600_000).toISOString() } }) });
+    expect((await send('fb_6')).statusCode).toBe(409);
+    expect(calls.some(c => c.url === WEBHOOK)).toBe(false);
   });
 });
 

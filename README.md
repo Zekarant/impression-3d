@@ -234,7 +234,7 @@ Le workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaqu
      | `config/public` (tarifs) | publique | propriétaire |
      | `privateFiles/{id}` et fragments | auteur et propriétaire | création pour soi, modification et suppression réservées au propriétaire |
      | `files/{id}` et fragments historiques | propriétaire, puis auteur si le fichier peut lui être attribué | propriétaire |
-     | `publicReviews/{id}` (avis de l'accueil) | publique | publication par le propriétaire : la note, et le commentaire seulement si l'auteur l'accepte ; retrait par l'auteur ou le propriétaire |
+     | `publicReviews/{id}` (avis de l'accueil) | publique | publication automatique par l'auteur avec son avis (ou par le propriétaire) : la note, et le commentaire seulement si l'auteur l'accepte ; retrait par l'auteur ou le propriétaire |
      | `gallery/{id}`, `galleryPhotos/{id}` | publique | propriétaire |
      | `users/{uid}` | soi-même ou propriétaire | soi-même |
      | `queue/main` (ancien format) | propriétaire | aucune |
@@ -359,6 +359,7 @@ La même route gère aussi le devis (mode cloud) :
 | `quote_sent` | le propriétaire, en envoyant un prix | **e-mail** avec le montant et **push** vers « Mes demandes » |
 | `quote_answered` | le demandeur, en acceptant/refusant | **alerte Discord/Slack** au propriétaire (une seule par réponse, au mieux) |
 | `ready` | le propriétaire, en passant une demande à « Terminé » | **e-mail et push « ta pièce est prête »**. L’e-mail indique le montant restant à régler. |
+| `feedback` | le demandeur, en enregistrant son avis après le retrait | **alerte Discord/Slack** au propriétaire avec la note et le commentaire (une seule par version de l’avis) |
 
 L'e-mail part de **ton compte Gmail** (pas besoin de domaine, environ 500 e-mails/jour). Il faut :
 

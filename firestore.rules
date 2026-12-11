@@ -310,15 +310,16 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Avis affichés sur l'accueil : copie anonyme d'un retour, publiée par le
-    // propriétaire. La note est toujours publiable ; le commentaire seulement si
-    // l'auteur l'a accepté. Le contenu doit correspondre au retour actuel.
-    // L'auteur peut le retirer.
+    // Avis affichés sur l'accueil : copie anonyme d'un retour, publiée
+    // automatiquement par son auteur en même temps que le retour, ou par le
+    // propriétaire. La note est toujours publiée ; le commentaire seulement si
+    // l'auteur l'a accepté. Le contenu doit correspondre au retour.
+    // L'auteur et le propriétaire peuvent le retirer.
     match /publicReviews/{requestId} {
       function canPublishReview() {
-        let feedback = get(/databases/$(database)/documents/requests/$(requestId)/feedback/print).data;
+        let feedback = getAfter(/databases/$(database)/documents/requests/$(requestId)/feedback/print).data;
         let review = request.resource.data;
-        return isAdmin() && feedback is map
+        return (isAdmin() || ownsRequest(requestId)) && feedback is map
           && review.keys().hasOnly(['rating', 'comment', 'publishedAt'])
           && review.rating == feedback.rating
           && review.comment == (feedback.get('shareConsent', false) == true ? feedback.comment : '')

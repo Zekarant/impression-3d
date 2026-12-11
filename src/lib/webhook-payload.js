@@ -100,6 +100,34 @@ export function buildQuoteAnswerPayload(url, req) {
   return { content: message, text: message };
 }
 
+// Nouveau retour du demandeur après le retrait (privé : envoyé au propriétaire).
+export function buildFeedbackPayload(url, req, feedback) {
+  const stars = '★'.repeat(feedback.rating) + '☆'.repeat(5 - feedback.rating);
+  const title = `⭐ Nouvel avis · ${feedback.rating}/5`;
+  const line = `${req.firstName} ${req.lastName} a noté « ${req.partName} » : ${stars}`;
+  const consent = feedback.shareConsent
+    ? 'Note et commentaire affichés sur l’accueil.'
+    : 'Note seule affichée sur l’accueil (commentaire privé).';
+  const comment = feedback.comment ? feedback.comment.slice(0, 1024) : '';
+  if (detectWebhookType(url) === 'Discord') {
+    return {
+      username: 'Imprimante Creality K2',
+      embeds: [{
+        title,
+        description: line,
+        color: feedback.rating >= 4 ? 0x10b981 : feedback.rating === 3 ? 0xf59e0b : 0xf43f5e,
+        fields: [
+          ...(comment ? [{ name: '💬 Commentaire', value: comment, inline: false }] : []),
+          { name: '🏠 Accueil', value: consent, inline: false },
+        ],
+        timestamp: new Date().toISOString(),
+      }],
+    };
+  }
+  const message = [title, line, comment && `💬 ${comment}`, `🏠 ${consent}`].filter(Boolean).join('\n');
+  return { content: message, text: message };
+}
+
 export function buildPayload(url, req) {
   return detectWebhookType(url) === 'Discord' ? buildDiscordPayload(req) : buildTextPayload(req);
 }

@@ -2,6 +2,8 @@ import { useEffect, useId, useState } from 'react';
 import { Star } from 'lucide-react';
 import { MAX_FEEDBACK_LENGTH } from '../../lib/feedback';
 import { storage } from '../../lib/storage';
+import { notifyRequestEvent } from '../../lib/webhook';
+import { auth } from '../../firebase/config';
 import { formatDate } from '../../lib/utils';
 import Field from '../ui/Field';
 import Modal from '../ui/Modal';
@@ -49,6 +51,9 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
     try {
       const written = await storage.saveFeedback(request.id, rating, comment, shareConsent);
       setFeedback({ ...written, updatedAt: Date.now() });
+      auth?.currentUser?.getIdToken()
+        .then(token => notifyRequestEvent(token, request.id, 'feedback'))
+        .catch(error => console.warn('Notification du retour impossible :', error));
       setEditing(false);
       setSaved(true);
     } catch {
@@ -86,7 +91,7 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
         <p role="status" className="text-sm text-stone-600">Chargement du retour…</p>
       ) : editing ? (
         <form className="space-y-4" onSubmit={submit}>
-          <p className="text-sm text-stone-600">Ta note peut être affichée sur la page d’accueil, sans ton nom. Ton commentaire reste entre toi et le propriétaire du site, sauf si tu acceptes qu’il soit affiché ci-dessous.</p>
+          <p className="text-sm text-stone-600">Ta note sera affichée sur la page d’accueil, sans ton nom. Ton commentaire reste entre toi et le propriétaire du site, sauf si tu acceptes qu’il soit affiché ci-dessous.</p>
           <fieldset disabled={saving}>
             <legend className="mb-2 text-sm font-semibold">Ta note sur 5</legend>
             <div className="grid grid-cols-5 gap-1.5">
@@ -111,9 +116,6 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
               onChange={event => setShareConsent(event.target.checked)} />
             <span>J’accepte que mon commentaire soit aussi affiché sans mon nom sur la page d’accueil.</span>
           </label>
-          {feedback?.published && (
-            <p className="text-sm text-stone-600">Ton avis est sur l’accueil. L’enregistrer à nouveau le retire jusqu’à ce que le propriétaire le publie de nouveau.</p>
-          )}
           {saveError && <p role="alert" className="text-sm text-rose-700">Le retour n’a pas pu être enregistré. Réessaie.</p>}
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>Fermer</button>

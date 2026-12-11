@@ -547,15 +547,15 @@ const firestoreBackend = {
     return { rating, comment, shareConsent, published: review.exists(), updatedAt: updatedAt?.toMillis() ?? null };
   },
 
-  // Toute modification retire l'avis de l'accueil : le propriétaire publie
-  // de nouveau la version à jour s'il le souhaite.
+  // L'avis public suit le retour : la note toujours, le commentaire
+  // seulement avec le consentement de l'auteur.
   async saveFeedback(id, rating, comment, shareConsent = false) {
     const feedback = buildFeedback(rating, comment, shareConsent);
     const batch = writeBatch(db);
     batch.set(feedbackRef(id), { ...feedback, updatedAt: serverTimestamp() });
-    batch.delete(publicReviewRef(id));
+    batch.set(publicReviewRef(id), { ...buildPublicReview(feedback), publishedAt: serverTimestamp() });
     await batch.commit();
-    return { ...feedback, published: false };
+    return { ...feedback, published: true };
   },
 
   async publishReview(id) {

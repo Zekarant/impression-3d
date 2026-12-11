@@ -9,6 +9,7 @@
 //   quote_sent      le propriétaire a envoyé un prix        → e-mail et push au demandeur
 //   quote_answered  le demandeur a accepté/refusé le prix   → webhook au propriétaire
 //   ready           le propriétaire a terminé l'impression → e-mail et push au demandeur
+//   feedback        le demandeur a laissé un avis           → webhook au propriétaire
 //
 // Variables d'env côté serveur :
 //   WEBHOOK_URL                      (événements new, quote_answered)
@@ -17,12 +18,12 @@
 //   VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID
 
 import nodemailer from 'nodemailer';
-import { buildPayload, buildQuoteAnswerPayload } from '../src/lib/webhook-payload.js';
+import { buildFeedbackPayload, buildPayload, buildQuoteAnswerPayload } from '../src/lib/webhook-payload.js';
 import { buildQuoteEmail, buildReadyEmail } from '../src/lib/mail-payload.js';
 import { sendRequestPush } from '../src/lib/send-push.js';
 
 const MAX_AGE_MS = 10 * 60 * 1000;
-const EVENTS = ['new', 'quote_sent', 'quote_answered', 'ready'];
+const EVENTS = ['new', 'quote_sent', 'quote_answered', 'ready', 'feedback'];
 
 // Anti-rejeu au mieux (mémoire de l'instance) : une réponse = une alerte.
 const answered = new Set();
@@ -34,6 +35,7 @@ function decode(v) {
   if ('integerValue' in v) return Number(v.integerValue);
   if ('doubleValue' in v) return v.doubleValue;
   if ('booleanValue' in v) return v.booleanValue;
+  if ('timestampValue' in v) return Date.parse(v.timestampValue);
   if ('nullValue' in v) return null;
   if ('arrayValue' in v) return (v.arrayValue.values || []).map(decode);
   if ('mapValue' in v) return decodeFields(v.mapValue.fields || {});
@@ -138,6 +140,28 @@ export default async function handler(req, res) {
     }
     const ok = await sendWebhook(webhookUrl, buildPayload(webhookUrl, request));
     return ok ? res.status(200).json({ ok: true }) : res.status(502).json({ error: 'webhook_failed' });
+  }
+
+  if (event === 'feedback') {
+    if (request.ownerUid !== uid) return res.status(403).json({ error: 'not_owner' });
+    if (request.status !== 'picked_up') return res.status(409).json({ error: 'not_picked_up' });
+    const feedbackRes = await fetch(
+      `${documentsUrl}/requests/${encodeURIComponent(requestId)}/feedback/print`,
+      { headers: { Authorization: `Bearer ${idToken}` } },
+    );
+    if (feedbackRes.status === 404) return res.status(404).json({ error: 'feedback_not_found' });
+    if (!feedbackRes.ok) return res.status(502).json({ error: 'firestore_error' });
+    const feedback = decodeFields((await feedbackRes.json()).fields || {});
+    if (!Number.isInteger(feedback.rating) || feedback.rating < 1 || feedback.rating > 5) {
+      return res.status(409).json({ error: 'invalid_feedback' });
+    }
+    if (!(Date.now() - (feedback.updatedAt || 0) <= MAX_AGE_MS)) return res.status(409).json({ error: 'too_old' });
+    const key = `feedback:${requestId}:${feedback.updatedAt}`;
+    if (answered.has(key)) return res.status(409).json({ error: 'already_sent' });
+    answered.add(key);
+    const ok = await sendWebhook(webhookUrl, buildFeedbackPayload(webhookUrl, request, feedback));
+    if (!ok) { answered.delete(key); return res.status(502).json({ error: 'webhook_failed' }); }
+    return res.status(200).json({ ok: true });
   }
 
   const hasQuote = request.estimate?.source === 'quote' && request.estimate?.total > 0;

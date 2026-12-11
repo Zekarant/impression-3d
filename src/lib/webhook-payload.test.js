@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { detectWebhookType, buildPayload } from './webhook-payload';
+import { detectWebhookType, buildPayload, buildFeedbackPayload } from './webhook-payload';
 
 const REQ = {
   firstName: 'Ada', lastName: 'Lovelace', partName: 'Engrenage', quantity: 2,
@@ -55,5 +55,21 @@ describe('buildPayload', () => {
   it('tolère une demande minimale (sans estimation ni couleur)', () => {
     const p = buildPayload(DISCORD, { firstName: 'A', lastName: 'B', partName: 'P' });
     expect(p.embeds[0].title).toContain('P');
+  });
+});
+describe('buildFeedbackPayload', () => {
+  it('résume la note, le commentaire et son affichage public (Discord)', () => {
+    const embed = buildFeedbackPayload(DISCORD, REQ, { rating: 5, comment: 'Parfait', shareConsent: true }).embeds[0];
+    expect(embed.title).toContain('5/5');
+    expect(embed.description).toContain('Engrenage');
+    expect(embed.fields.map(f => f.value)).toEqual(['Parfait', 'Note et commentaire affichés sur l’accueil.']);
+  });
+
+  it('reste en texte pour Slack et omet un commentaire vide', () => {
+    const { text } = buildFeedbackPayload(SLACK, REQ, { rating: 2, comment: '', shareConsent: false });
+    expect(text).toContain('2/5');
+    expect(text).toContain('★★☆☆☆');
+    expect(text).toContain('Note seule');
+    expect(text).not.toContain('💬');
   });
 });

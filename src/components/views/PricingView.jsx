@@ -1,14 +1,16 @@
 import { ArrowRight } from 'lucide-react';
 import PriceGrid from '../forms/PriceGrid';
+import PromotionNotice from '../forms/PromotionNotice';
 import { VIEW_LINKS } from '../../constants/views';
 
-export default function PricingView({ pricing }) {
+export default function PricingView({ pricing, promotion }) {
   return (
     <div className="space-y-8">
       <header className="atelier-page-heading">
         <h1 className="atelier-display text-4xl sm:text-5xl font-bold">Tarifs d’impression</h1>
         <p>Le prix dépend du filament utilisé et du temps machine. Tu peux consulter le montant final du devis avant la mise en file.</p>
       </header>
+      <PromotionNotice promotion={promotion} />
       <PriceGrid pricing={pricing} />
       <section className="atelier-pricing-cta">
         <div>

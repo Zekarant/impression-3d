@@ -33,6 +33,12 @@ export default function PriceEstimator({ estimate, format }) {
       <div className="text-3xl font-bold text-zinc-900 font-mono mb-3">
         ≈ {formatEuros(estimate.total)}
       </div>
+      {estimate.promotion && (
+        <p className="mb-3 text-sm text-violet-950">
+          <s className="mr-2 text-zinc-600">{formatEuros(estimate.promotion.originalTotal)}</s>
+          {estimate.promotion.label} · {formatEuros(estimate.promotion.discount)} d’économie
+        </p>
+      )}
 
       <div className="grid grid-cols-3 gap-2 text-xs">
         <Metric icon={Weight} label="Poids" value={`${estimate.grams.toFixed(0)} g`} />

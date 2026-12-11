@@ -1,3 +1,5 @@
+import { priceAfterPromotion } from './promotions';
+
 // Estimation simple du prix d'une pièce imprimée.
 //
 // Entrées admin (paramètres) :
@@ -40,7 +42,7 @@ export function filamentRate(pricing, material) {
 
 // `density` (optionnel) surcharge la densité par défaut : permet d'utiliser la
 // densité réelle du matériau choisi (PLA, PETG, TPU…) pour affiner le poids.
-export function estimatePrice({ volumeCm3, quantity = 1, density, material }, pricing = DEFAULT_PRICING) {
+export function estimatePrice({ volumeCm3, quantity = 1, density, material, now }, pricing = DEFAULT_PRICING) {
   if (!volumeCm3 || volumeCm3 <= 0) return null;
   const p = pricingForMaterial(pricing, material);
   const effectiveDensity = density || p.defaultDensity;
@@ -64,7 +66,7 @@ export function estimatePrice({ volumeCm3, quantity = 1, density, material }, pr
     filamentCost: filamentCost * quantity,
     machineCost: machineCost * quantity,
     subtotal: subtotal * quantity,
-    total: total * quantity,
+    ...priceAfterPromotion(total * quantity, quantity, pricing?.promotion, now),
     pricing: p,
   };
 }
@@ -74,7 +76,7 @@ export function estimatePrice({ volumeCm3, quantity = 1, density, material }, pr
 // `grams` et `hours` valent pour UN exemplaire ; `quantity` les multiplie.
 // `source` : 'gcode' (lu dans le fichier) ou 'manual' (saisi par le demandeur,
 // par ex. recopié depuis la page MakerWorld).
-export function estimatePriceFromPrint({ grams, hours, quantity = 1, source = 'gcode', material }, pricing = DEFAULT_PRICING) {
+export function estimatePriceFromPrint({ grams, hours, quantity = 1, source = 'gcode', material, now }, pricing = DEFAULT_PRICING) {
   if (!(grams > 0) && !(hours > 0)) return null;
   const p = pricingForMaterial(pricing, material);
 
@@ -89,7 +91,7 @@ export function estimatePriceFromPrint({ grams, hours, quantity = 1, source = 'g
     filamentCost: filamentCost * quantity,
     machineCost: machineCost * quantity,
     subtotal: subtotal * quantity,
-    total: total * quantity,
+    ...priceAfterPromotion(total * quantity, quantity, pricing?.promotion, now),
     pricing: p,
     source,
   };
@@ -111,10 +113,10 @@ export function priceGrid(pricing = DEFAULT_PRICING, material) {
   return {
     perKg: p.filamentPricePerKg * k,
     perHour: p.machineHourlyRate * k,
-    examples: GRID_EXAMPLES.map((e) => ({
-      ...e,
-      total: estimatePriceFromPrint({ grams: e.grams, hours: e.hours, source: 'manual' }, p).total,
-    })),
+    examples: GRID_EXAMPLES.map(e => {
+      const { total, promotion } = estimatePriceFromPrint({ grams: e.grams, hours: e.hours, source: 'manual' }, p);
+      return { ...e, total, ...(promotion && { promotion }) };
+    }),
   };
 }
 
@@ -140,7 +142,7 @@ function quoteGcode(imported, grams, previous) {
 // (saisie par le demandeur ou lue du G-code), dont on conserve le détail par
 // filament seulement si le poids n'a pas changé.
 // Renvoie null s'il n'y a ni poids/durée ni prix imposé.
-export function buildQuote({ grams, hours, total, material, imported }, pricing = DEFAULT_PRICING, previous = null) {
+export function buildQuote({ grams, hours, total, material, imported, quantity = 1, filaments = [], now }, pricing = DEFAULT_PRICING, previous = null) {
   const weight = Number(grams);
   const duration = Number(hours);
   const g = Number.isFinite(weight) && weight > 0 ? weight : 0;
@@ -149,15 +151,30 @@ export function buildQuote({ grams, hours, total, material, imported }, pricing 
     ? round2(Number(total))
     : null;
 
-  const base = estimatePriceFromPrint({ grams: g, hours: h, source: 'quote', material }, pricing);
+  const base = estimatePriceFromPrint({ grams: g, hours: h, source: 'quote', material }, { ...pricing, promotion: null });
   if (!base && forced === null) return null;
 
-  const computed = base ? round2(base.total) : 0;
-  const finalTotal = forced ?? computed;
+  const assigned = filaments.filter(row => Number.isFinite(row.grams) && row.grams > 0);
+  const remaining = g - assigned.reduce((sum, row) => sum + row.grams, 0);
+  if (remaining < -0.000001) return null;
+  const machine = h * (base?.pricing.machineHourlyRate ?? 0) * (1 + (base?.pricing.margin || 0));
+  const filamentBase = Math.max(0, remaining) / 1000 * filamentRate(pricing, material);
+  let running = 0;
+  const lines = [...assigned, ...(assigned.length && remaining > 0.000001
+    ? [{ label: 'Filament restant', hex: null, grams: remaining, material: material ?? null, unassigned: true }] : [])].map(row => {
+    const before = round2(running);
+    running += row.grams / 1000 * filamentRate(pricing, row.material ?? material);
+    return { label: row.label, hex: row.hex ?? null, material: row.material ?? null, grams: row.grams,
+      ...(row.unassigned && { unassigned: true }), cost: round2(round2(running) - before) };
+  });
+  const rawFilament = lines.length ? running : filamentBase;
+  const computed = round2(rawFilament + machine);
+  const discounted = priceAfterPromotion(base ? computed : forced, quantity, pricing?.promotion, now);
+  const finalTotal = base ? forced ?? discounted.total : discounted.total;
   const matchesPrevious = Math.abs((previous?.grams || 0) - g) < 0.05;
   const keepPerFilament = !(imported?.grams > 0) && matchesPrevious && previous?.perFilament;
   const gcode = quoteGcode(imported, g, previous);
-  const filamentCost = base ? round2(base.filamentCost * (1 + (base.pricing.margin || 0))) : null;
+  const filamentCost = round2(rawFilament);
 
   return {
     total: finalTotal,
@@ -166,12 +183,14 @@ export function buildQuote({ grams, hours, total, material, imported }, pricing 
     source: 'quote',
     perFilament: keepPerFilament ? previous.perFilament : null,
     ...(gcode && { gcode }),
+    ...(discounted.promotion && { promotion: discounted.promotion }),
     breakdown: base ? {
       filamentCost,
       machineCost: round2(computed - filamentCost),
-      adjustment: round2(finalTotal - computed),
+      adjustment: round2(finalTotal - discounted.total),
+      ...(lines.length && { filaments: lines }),
     } : null,
     // Vrai si le propriétaire a modifié le prix calculé.
-    adjusted: forced !== null && forced !== computed,
+    adjusted: forced !== null && (!base || forced !== discounted.total),
   };
 }

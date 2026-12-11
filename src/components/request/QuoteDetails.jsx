@@ -1,4 +1,5 @@
 import { formatDuration, formatEuros } from '../../lib/utils';
+import { materialName } from '../../constants/materials';
 
 export default function QuoteDetails({ quote, title, children, gcode = quote?.gcode, live = false }) {
   const breakdown = quote?.breakdown;
@@ -18,8 +19,18 @@ export default function QuoteDetails({ quote, title, children, gcode = quote?.gc
         </div>
         {breakdown ? (
           <dl className="atelier-quote-lines">
-            {weight && <PriceLine label={`Filament · ${weight}`} value={breakdown.filamentCost} />}
+            {breakdown.filaments?.length ? breakdown.filaments.map((row, i) => (
+              <PriceLine key={i} label={
+                <span className="flex items-center gap-1.5">
+                  {row.hex && <span aria-hidden="true" className="size-3 shrink-0 rounded-full ring-1 ring-zinc-300" style={{ backgroundColor: row.hex }} />}
+                  <span className="break-words [overflow-wrap:anywhere]">
+                    {[row.label, materialName(row.material), `${row.grams.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} g`].filter(Boolean).join(' · ')}
+                  </span>
+                </span>
+              } value={row.cost} />
+            )) : weight && <PriceLine label={`Filament · ${weight}`} value={breakdown.filamentCost} />}
             {duration && <PriceLine label={`Temps machine · ${duration}`} value={breakdown.machineCost} />}
+            {quote.promotion && <PriceLine label={quote.promotion.label} value={-quote.promotion.discount} />}
             {breakdown.adjustment !== 0 && (
               <PriceLine label="Ajustement du propriétaire" value={breakdown.adjustment} signed />
             )}
@@ -29,16 +40,20 @@ export default function QuoteDetails({ quote, title, children, gcode = quote?.gc
             {[weight && `Filament · ${weight}`, duration && `Temps machine · ${duration}`].filter(Boolean).join(' / ') || 'Montant fixé par le propriétaire.'}
           </p>
         )}
+        {!breakdown && quote?.promotion && <dl className="atelier-quote-lines">
+          <PriceLine label="Forfait avant remise" value={quote.promotion.originalTotal} />
+          <PriceLine label={quote.promotion.label} value={-quote.promotion.discount} />
+        </dl>}
       </div>
-      {gcode && <GcodeDetails detail={gcode} />}
+      {gcode && <GcodeDetails detail={gcode} hideFilaments={Boolean(breakdown?.filaments?.length)} />}
       {children}
     </div>
   );
 }
 
-function GcodeDetails({ detail }) {
+function GcodeDetails({ detail, hideFilaments }) {
   const { perFilament, filamentColors, grams, purgeGrams, purgeEstimated } = detail;
-  const filaments = Array.isArray(perFilament) ? perFilament : filamentColors?.length === 1 ? [grams] : [];
+  const filaments = hideFilaments ? [] : Array.isArray(perFilament) ? perFilament : filamentColors?.length === 1 ? [grams] : [];
   const formatWeight = (weight) => `${weight.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} g`;
   const showPurge = Number.isFinite(purgeGrams);
   if (!filaments.some(weight => weight > 0) && !showPurge) return null;

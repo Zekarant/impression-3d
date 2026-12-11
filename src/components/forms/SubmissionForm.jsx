@@ -10,6 +10,7 @@ import { cls } from '../../lib/utils';
 import SubmissionPiece from './SubmissionPiece';
 import SubmissionSettings from './SubmissionSettings';
 import SubmissionReview from './SubmissionReview';
+import PromotionNotice from './PromotionNotice';
 
 const isGcode = (file) => /\.(gcode|gco|g)$/i.test(file?.name || '');
 
@@ -57,7 +58,7 @@ const initialForm = (user, repeatSource) => {
   };
 };
 
-export default function SubmissionForm({ onSubmit, pricing, stockColors, user, repeatSource }) {
+export default function SubmissionForm({ onSubmit, pricing, promotion, stockColors, user, repeatSource }) {
   const [form, setForm] = useState(() => initialForm(user, repeatSource));
   const unavailableMaterial = repeatSource && !Object.hasOwn(MATERIALS, repeatSource.material);
   const [step, setStep] = useState(() => {
@@ -99,7 +100,7 @@ export default function SubmissionForm({ onSubmit, pricing, stockColors, user, r
   // Recalcule l'estimation à chaque modification des réglages.
   const effectivePricing = pricing || DEFAULT_PRICING;
   // Priorité : G-code (réel) > volume du STL (approximation).
-  const estimate = printStats
+  const calculateEstimate = () => printStats
     ? estimatePriceFromPrint({ ...printStats, quantity: form.quantity, material: form.material }, effectivePricing)
     : volumeCm3
       ? estimatePrice(
@@ -107,6 +108,7 @@ export default function SubmissionForm({ onSubmit, pricing, stockColors, user, r
           effectivePricing,
         )
       : null;
+  const estimate = calculateEstimate();
 
   const handleFile = async (e) => {
     const file = e.target.files?.[0];
@@ -195,6 +197,7 @@ export default function SubmissionForm({ onSubmit, pricing, stockColors, user, r
       return;
     }
 
+    const estimate = calculateEstimate();
     const request = {
       firstName: form.firstName.trim(),
       lastName: form.lastName.trim(),
@@ -212,6 +215,7 @@ export default function SubmissionForm({ onSubmit, pricing, stockColors, user, r
         grams: estimate.grams,
         hours: estimate.hours,
         source: estimate.source || 'volume',
+        ...(estimate.promotion && { promotion: estimate.promotion }),
         // Poids par filament (multi-couleurs), pour un futur décompte des bobines.
         perFilament: printStats?.perFilament || null,
       } : null,
@@ -229,8 +233,9 @@ export default function SubmissionForm({ onSubmit, pricing, stockColors, user, r
 
   return (
     <div className="mx-auto max-w-3xl">
-      <header className="mb-5">
+      <header className="mb-5 space-y-3">
         <h1 className="atelier-display text-4xl font-bold">Nouvelle demande</h1>
+        <PromotionNotice promotion={promotion} />
         {repeatSource && <p className="mt-2 text-sm text-stone-700">{unavailableMaterial
           ? 'Le matériau d’origine est indisponible. Choisis du PLA ou du PETG pour cette nouvelle demande.'
           : 'Les réglages de la pièce d’origine sont repris. Tu recevras un nouveau devis.'}</p>}

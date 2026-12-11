@@ -6,6 +6,9 @@ import { parseGcode } from '../../lib/gcode-parser';
 import { MAX_SLICED_3MF_BYTES, parseSliced3mf } from '../../lib/sliced-3mf';
 import { materialDensity } from '../../constants/materials';
 import QuoteDetails from '../request/QuoteDetails';
+import QuoteFilaments from './QuoteFilaments';
+import { quoteFilamentDraft } from '../../lib/quote-filaments';
+import PromotionNotice from '../forms/PromotionNotice';
 
 const toInput = (n) => (Number.isFinite(n) && n > 0 ? String(n) : '');
 
@@ -14,20 +17,27 @@ const toInput = (n) => (Number.isFinite(n) && n > 0 ? String(n) : '');
 // La plupart des demandes arrivent avec un simple lien, donc sans estimation :
 // c'est ici que le prix devient fiable. Les champs sont préremplis si une
 // estimation existe déjà (G-code, valeurs saisies par le demandeur).
-export default function QuoteModal({ request, pricing, onConfirm, onSkip, onClose }) {
+export default function QuoteModal({ request, pricing, promotion, onConfirm, onSkip, onClose }) {
   const prev = request.estimate || null;
   const [grams, setGrams] = useState(toInput(prev?.grams));
   const [hours, setHours] = useState(toInput(prev?.hours));
   const [imported, setImported] = useState(null);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState('');
+  const [filaments, setFilaments] = useState(() => quoteFilamentDraft(request));
   const [custom, setCustom] = useState(() => (
     prev?.source === 'quote' && (prev.adjusted || !(prev.grams > 0 || prev.hours > 0))
-      ? String(prev.total)
+      ? String(!(prev.grams > 0 || prev.hours > 0) ? prev.promotion?.originalTotal ?? prev.total : prev.total)
       : ''
   ));
 
-  const quote = buildQuote({ grams, hours, total: custom, material: request.material, imported }, pricing, prev);
+  const rows = filaments.map((row, i) => ({ ...row, label: row.label.trim() || `Filament ${i + 1}`, grams: Number(row.grams) }));
+  const remaining = Number(grams) - rows.reduce((sum, row) => sum + Math.max(0, row.grams), 0);
+  const invalidFilaments = rows.some(row => !Number.isFinite(row.grams) || row.grams < 0);
+  const calculateQuote = () => invalidFilaments ? null : buildQuote({
+    grams, hours, total: custom, material: request.material, imported, quantity: request.quantity, filaments: rows,
+  }, pricing, prev);
+  const quote = calculateQuote();
 
   const importPrintFile = async (event) => {
     const file = event.target.files?.[0];
@@ -56,7 +66,10 @@ export default function QuoteModal({ request, pricing, onConfirm, onSkip, onClos
           : 'Aucun poids ni durée trouvé dans ce G-code. Tu peux toujours saisir les valeurs.');
         return;
       }
-      if (stats.grams > 0) setGrams(toInput(Math.round(stats.grams * 100) / 100));
+      if (stats.grams > 0) {
+        setGrams(toInput(Math.round(stats.grams * 100) / 100));
+        setFilaments(quoteFilamentDraft(request, stats));
+      }
       if (stats.hours > 0) setHours(toInput(Math.round(stats.hours * 10_000) / 10_000));
       setImported({ ...stats, fileName: file.name });
     } finally {
@@ -114,15 +127,18 @@ export default function QuoteModal({ request, pricing, onConfirm, onSkip, onClos
         </label>
       </div>
 
+      <QuoteFilaments rows={filaments} onChange={setFilaments} material={request.material} remaining={remaining} disabled={importing} />
+      {invalidFilaments && <p role="alert" className="mb-3 text-sm text-rose-700">Le poids de chaque filament doit être positif ou nul.</p>}
+      {promotion && !quote?.promotion && <div className="mb-3"><PromotionNotice promotion={promotion} /></div>}
       <QuoteDetails quote={quote} gcode={imported?.format === 'gcode' ? imported : quote?.gcode} title="Total du devis" live>
-        {imported?.format === 'gcode' && imported.grams > 0 && Math.round(imported.grams * 100) / 100 !== (quote?.grams ?? 0) && (
-          <p className="text-sm text-stone-600 mt-2">Le devis utilise le poids modifié. Le détail ci-dessus correspond au fichier importé.</p>
+        {imported?.format === 'gcode' && imported.grams > 0 && quote && Math.round(imported.grams * 100) / 100 !== quote.grams && (
+          <p className="text-sm text-stone-600 mt-2">Le devis utilise le poids modifié. Les mesures du G-code restent affichées à titre indicatif.</p>
         )}
         {quote && quote.total === 0 && (
           <p className="text-xs text-stone-600 mt-2">La demande gratuite entre directement en file.</p>
         )}
         <label className="flex flex-wrap items-center gap-2 mt-3">
-          <span className="text-sm text-stone-600">Ajuster le total (€)</span>
+          <span className="text-sm text-stone-600">{Number(grams) > 0 || Number(hours) > 0 ? 'Ajuster le prix final (€)' : 'Saisir un forfait avant remise (€)'}</span>
           <input type="number" min="0" step="0.01" inputMode="decimal"
                  className="field font-mono text-sm" style={{ maxWidth: '110px' }}
                  placeholder="Facultatif"
@@ -133,7 +149,8 @@ export default function QuoteModal({ request, pricing, onConfirm, onSkip, onClos
       <div className="flex flex-wrap gap-2 mt-6 justify-end">
         <button onClick={onClose} className="btn btn-secondary">Annuler</button>
         <button onClick={onSkip} disabled={importing} className="btn btn-secondary">Valider sans prix</button>
-        <button onClick={() => onConfirm(quote)} disabled={importing || !quote} className="btn btn-primary">
+        <button onClick={() => { const latest = calculateQuote(); if (latest) onConfirm(latest); }}
+          disabled={importing || !quote} className="btn btn-primary">
           <ThumbsUp className="w-4 h-4" /> {quote && quote.total === 0 ? 'Valider gratuitement' : 'Envoyer le devis'}
         </button>
       </div>

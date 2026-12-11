@@ -35,12 +35,15 @@ export default function PriceGrid({ pricing }) {
               </tr>
             </thead>
             <tbody>
-              {examples.map(({ label, hint, grams, hours, total }) => (
+              {examples.map(({ label, hint, grams, hours, total, promotion }) => (
                 <tr key={label}>
                   <th scope="row" className="text-left font-semibold">{label}<span className="block font-normal text-xs text-stone-600">{hint}</span></th>
                   <td>{grams} g</td>
                   <td>{hours} h</td>
-                  <td className="font-semibold text-[var(--brand-solid)]">{formatEuros(total)}</td>
+                  <td className="font-semibold text-[var(--brand-solid)]">
+                    {promotion && <s className="block text-xs font-normal text-stone-600">{formatEuros(promotion.originalTotal)}</s>}
+                    {formatEuros(total)}
+                  </td>
                 </tr>
               ))}
             </tbody>

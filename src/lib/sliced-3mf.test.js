@@ -44,6 +44,21 @@ describe('parseSliced3mf', () => {
     await expect(parseSliced3mf(file)).resolves.toMatchObject({ grams: 30, hours: 1.5, plateCount: 2 });
   });
 
+  it('additionne les poids des mêmes filaments sur plusieurs plateaux', async () => {
+    const file = archive({
+      [sliceInfo]: config(
+        plate(1, { prediction: '3600', weight: '25' },
+          '<filament id="1" type="PLA" color="#8855AA" used_g="20"/><filament id="3" type="PETG" color="#111111FF" used_g="5"/>'),
+        plate(2, { prediction: '900', weight: '6' },
+          '<filament id="3" type="PETG" color="#111111" used_g="6"/>'),
+      ),
+    });
+    await expect(parseSliced3mf(file)).resolves.toMatchObject({ grams: 31, filaments: [
+      { slot: 1, material: 'pla', hex: '#8855aa', grams: 20 },
+      { slot: 3, material: 'petg', hex: '#111111', grams: 11 },
+    ] });
+  });
+
   it('laisse le poids vide s’il manque pour un plateau et conserve la durée totale', async () => {
     const file = archive({
       [sliceInfo]: config(

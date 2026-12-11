@@ -1,5 +1,6 @@
 import { strFromU8, unzip } from 'fflate';
 import { parseDuration, parseGcode } from './gcode-parser';
+import { filamentHex, gcodeFilaments } from './quote-filaments';
 
 const SLICE_INFO = 'metadata/slice_info.config';
 const GCODE_FILE = /\.(?:gcode|gco|g)$/i;
@@ -38,15 +39,21 @@ function readPlates(bytes) {
         .filter(node => node.localName === 'metadata')
         .map(node => [node.getAttribute('key'), node.getAttribute('value')]));
       const weight = numericValue(metadata.get('weight')?.replace(/\s*g$/i, ''));
-      const filamentWeights = Array.from(plate.getElementsByTagName('filament'), node => numericValue(node.getAttribute('used_g')));
-      const filamentTotal = filamentWeights.every(value => value !== null)
-        ? filamentWeights.reduce((sum, value) => sum + value, 0) : 0;
+      const filaments = Array.from(plate.getElementsByTagName('filament'), (node, i) => ({
+        slot: numericValue(node.getAttribute('id')) || i + 1,
+        grams: numericValue(node.getAttribute('used_g')),
+        hex: filamentHex(node.getAttribute('color')),
+        material: node.getAttribute('type')?.trim().toLowerCase() || null,
+      }));
+      const filamentTotal = filaments.every(row => row.grams !== null)
+        ? filaments.reduce((sum, row) => sum + row.grams, 0) : 0;
       const prediction = metadata.get('prediction');
       const seconds = numericValue(prediction);
       return {
         id: String(numericValue(metadata.get('index')) || index + 1),
         grams: weight || filamentTotal,
         hours: (seconds ?? 0) / 3600 || parseDuration(prediction) || 0,
+        filaments: filaments.filter(row => row.grams > 0),
       };
     });
   } catch {
@@ -91,6 +98,7 @@ export async function parseSliced3mf(file) {
       const stats = await parseGcode(new Blob([files[name]]), { estimateWeightFromLength: false });
       plate.grams ||= stats?.grams || 0;
       plate.hours ||= stats?.hours || 0;
+      if (!plate.filaments?.length) plate.filaments = gcodeFilaments(stats);
     }
 
     const values = [...plates.values()];
@@ -101,7 +109,19 @@ export async function parseSliced3mf(file) {
     };
     const grams = total('grams');
     const hours = total('hours');
-    return grams || hours ? { format: '3mf', grams, hours, plateCount: values.length } : null;
+    const filaments = new Map();
+    if (grams) {
+      for (const plate of values) {
+        for (const row of plate.filaments ?? []) {
+          const key = JSON.stringify([row.slot, row.hex, row.material]);
+          const current = filaments.get(key);
+          filaments.set(key, { ...row, grams: (current?.grams ?? 0) + row.grams });
+        }
+      }
+    }
+    return grams || hours ? { format: '3mf', grams, hours, plateCount: values.length,
+      ...(filaments.size && { filaments: [...filaments.values()].sort((a, b) => a.slot - b.slot) }),
+    } : null;
   } catch {
     return null;
   }

@@ -9,6 +9,7 @@ import { useAuth } from './hooks/useAuth';
 import { useMembers } from './hooks/useMembers';
 import { useToast } from './hooks/useToast';
 import { useStatusNotifications } from './hooks/useStatusNotifications';
+import { useActivePromotion } from './hooks/useActivePromotion';
 
 import Header from './components/layout/Header';
 import Footer from './components/layout/Footer';
@@ -46,6 +47,7 @@ export default function PrintQueueApp() {
     addSpool, updateSpool, deleteSpool,
     setAdminPin, markAdminSeen, setWebhookUrl, setPricing, setQueuePause,
   } = useRequests({ admin: canAdmin, ownerUid: auth.user?.uid });
+  const promotion = useActivePromotion(data.pricing?.promotion);
   const members = useMembers(canAdmin ? auth.user : null);
   const { toast, show: showToast } = useToast();
   const statusNotifs = useStatusNotifications(data.requests, auth.user);
@@ -281,8 +283,7 @@ export default function PrintQueueApp() {
   };
 
   const handleSaveSettings = async ({ webhookUrl, pricing }) => {
-    // Sauvegarde le webhook ET les tarifs en une seule passe
-    await setWebhookUrl(webhookUrl);
+    if (webhookUrl !== data.webhookUrl) await setWebhookUrl(webhookUrl);
     await setPricing(pricing);
     setShowSettings(false);
     showToast('Paramètres enregistrés');
@@ -311,7 +312,7 @@ export default function PrintQueueApp() {
 
       <main className="atelier-container py-8 sm:py-10">
         {tab === 'home' && <HomeView stats={stats} pausedUntil={pausedUntil} />}
-        {tab === 'pricing' && <PricingView pricing={data.pricing} />}
+        {tab === 'pricing' && <PricingView pricing={data.pricing} promotion={promotion} />}
         {tab === 'queue' && (
           <QueueView
             pausedUntil={pausedUntil}
@@ -337,6 +338,7 @@ export default function PrintQueueApp() {
             <SubmissionForm
               onSubmit={handleAddRequest}
               pricing={data.pricing}
+              promotion={promotion}
               stockColors={stockColors}
               user={auth.user}
               repeatSource={!auth.enabled || repeatSource?.ownerUid === auth.user?.uid ? repeatSource : null}
@@ -446,6 +448,7 @@ export default function PrintQueueApp() {
         <QuoteModal
           request={quoteSource}
           pricing={data.pricing}
+          promotion={promotion}
           onConfirm={acceptRequest}
           onSkip={() => acceptRequest(null)}
           onClose={() => setQuoteSource(null)}

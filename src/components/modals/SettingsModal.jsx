@@ -1,15 +1,21 @@
 import { useState } from 'react';
-import { Webhook, Send, Check, AlertCircle, Settings2, Euro } from 'lucide-react';
+import { Webhook, Send, Check, AlertCircle, Settings2, Euro, Tag } from 'lucide-react';
 import Modal from '../ui/Modal';
 import Field from '../ui/Field';
 import { detectWebhookType, testWebhook } from '../../lib/webhook';
 import { DEFAULT_PRICING } from '../../lib/pricing';
 import { MATERIALS } from '../../constants/materials';
+import { isValidPromotion, promotionDraft, readPromotionDraft } from '../../lib/promotions';
+import PromotionSettings from './PromotionSettings';
 
 export default function SettingsModal({ currentUrl, currentPricing, onSave, onClose }) {
   const [tab, setTab] = useState('webhook');
   const [url, setUrl] = useState(currentUrl || '');
   const [pricing, setPricing] = useState({ ...DEFAULT_PRICING, ...(currentPricing || {}) });
+  const [promotion, setPromotion] = useState(() => promotionDraft(currentPricing?.promotion));
+  const [promotionError, setPromotionError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
 
@@ -24,8 +30,22 @@ export default function SettingsModal({ currentUrl, currentPricing, onSave, onCl
     setTesting(false);
   };
 
-  const handleSave = () => {
-    onSave({ webhookUrl: url.trim(), pricing });
+  const handleSave = async () => {
+    const offer = readPromotionDraft(promotion);
+    if (promotion.enabled && !isValidPromotion(offer)) {
+      setPromotionError(true);
+      setTab('promotion');
+      return;
+    }
+    setSaving(true);
+    setSaveError(false);
+    try {
+      await onSave({ webhookUrl: url.trim(), pricing: { ...pricing, promotion: offer } });
+    } catch {
+      setSaveError(true);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -36,9 +56,10 @@ export default function SettingsModal({ currentUrl, currentPricing, onSave, onCl
       <h3 className="text-2xl font-bold text-zinc-900 mb-4">Configuration</h3>
 
       {/* Onglets */}
-      <div className="flex gap-1 mb-5 border-b border-zinc-200 -mx-6 px-6">
+      <div className="flex flex-wrap gap-1 mb-5 border-b border-zinc-200">
         <TabBtn active={tab === 'webhook'} onClick={() => setTab('webhook')} icon={Webhook}>Notifications</TabBtn>
         <TabBtn active={tab === 'pricing'} onClick={() => setTab('pricing')} icon={Euro}>Tarifs</TabBtn>
+        <TabBtn active={tab === 'promotion'} onClick={() => setTab('promotion')} icon={Tag}>Promotion</TabBtn>
       </div>
 
       {tab === 'webhook' && (
@@ -55,10 +76,15 @@ export default function SettingsModal({ currentUrl, currentPricing, onSave, onCl
       {tab === 'pricing' && (
         <PricingSettings pricing={pricing} setPricing={setPricing} />
       )}
+      {tab === 'promotion' && (
+        <PromotionSettings draft={promotion} error={promotionError}
+          onChange={draft => { setPromotion(draft); setPromotionError(false); }} />
+      )}
 
+      {saveError && <p role="alert" className="mt-4 text-sm text-rose-700">L’enregistrement a échoué. Réessaie.</p>}
       <div className="flex gap-2 mt-6 justify-end">
         <button onClick={onClose} className="btn btn-secondary">ANNULER</button>
-        <button onClick={handleSave} className="btn btn-primary">ENREGISTRER</button>
+        <button onClick={handleSave} disabled={saving} className="btn btn-primary">{saving ? 'ENREGISTREMENT…' : 'ENREGISTRER'}</button>
       </div>
     </Modal>
   );

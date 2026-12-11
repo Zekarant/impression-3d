@@ -50,7 +50,7 @@ export default function PrintQueueApp() {
   const canAdmin = auth.enabled && auth.user?.emailVerified === true && isAdminEmail(auth.user.email);
   const {
     data, loading, publicQueue, publicReviews, queuePositions, schedule, pausedUntil, spools, stockColors, stats, unseenCount,
-    addRequest, updateRequest, editRequest, recordPrintOutcome, deleteRequest, cancelRequest, moveRequest, reorderQueue, notifyServerEvent,
+    addRequest, updateRequest, editRequest, recordPrintOutcome, deleteRequest, cancelRequest, reorderQueue, notifyServerEvent,
     addSpool, updateSpool, deleteSpool,
     setAdminPin, markAdminSeen, setWebhookUrl, setPricing, setQueuePause,
   } = useRequests({ admin: canAdmin, ownerUid: auth.user?.uid });
@@ -118,6 +118,10 @@ export default function PrintQueueApp() {
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const queueRequests = isAdmin ? data.requests : publicQueue;
+  // Demandes de l'utilisateur connecté, pour les repérer dans la file publique.
+  const ownRequests = useMemo(() => auth.user
+    ? Object.fromEntries(data.requests.filter(r => r.ownerUid === auth.user.uid).map(r => [r.id, r]))
+    : {}, [data.requests, auth.user]);
   const filteredRequests = useMemo(() => {
     return queueRequests.filter(r => {
       const matchesSearch = !isAdmin || !search ||
@@ -325,16 +329,14 @@ export default function PrintQueueApp() {
           <QueueView
             pausedUntil={pausedUntil}
             requests={filteredRequests}
+            allEntries={queueRequests}
             hasRequests={queueRequests.length > 0}
             queuePositions={queuePositions}
             schedule={schedule}
             isAdmin={isAdmin}
+            ownRequests={ownRequests}
             search={search} setSearch={setSearch}
             statusFilter={statusFilter} setStatusFilter={setStatusFilter}
-            onUpdate={handleUpdate}
-            onDelete={(id) => setConfirmDeleteId(id)}
-            onMove={moveRequest}
-            onReject={(id) => setRejectingId(id)}
           />
         )}
         {tab === 'new' && (

@@ -52,7 +52,7 @@ src/
 └── components/
     ├── ui/                  Atomes (Modal, Toast, Field, StatCell, …)
     ├── layout/              Header, Footer
-    ├── request/             RequestCard, ColorSwatches
+    ├── request/             ColorSwatches, PrintProgress, FileAttachment…
     ├── forms/               SubmissionForm, ColorPicker, PriceEstimator
     ├── modals/              Pin, Confirm, Reject, Settings
     ├── admin/               AdminSection, AdminCard, AdminActions

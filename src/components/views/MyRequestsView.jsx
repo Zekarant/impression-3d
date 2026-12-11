@@ -49,7 +49,6 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
   return (
     <div>
       <SectionHeader
-        eyebrow="/ Suivi personnel"
         title="Mes demandes"
         desc={isAuthMode
           ? `Toutes tes commandes, identifiées via ton compte Google (${user.email}).`

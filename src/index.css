@@ -272,8 +272,7 @@ body {
   line-height: 1.05;
 }
 
-.atelier-home-intro p,
-.atelier-page-heading p {
+.atelier-home-intro p {
   color: var(--atelier-muted);
   line-height: 1.6;
 }
@@ -394,9 +393,6 @@ body {
 }
 
 .atelier-link:hover { text-decoration: underline; }
-.atelier-page-heading { padding-block: 0.5rem; }
-.atelier-page-heading h1 { color: var(--brand-to); }
-.atelier-page-heading p { max-width: 62ch; margin-top: 0.75rem; }
 .atelier-rate { display: flex; align-items: flex-start; gap: 1rem; }
 .atelier-rate-table > * + * { margin-top: 0.85rem; }
 .atelier-rate-table tr { border-bottom: 1px solid var(--atelier-border); }

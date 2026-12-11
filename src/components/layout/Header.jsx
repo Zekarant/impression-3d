@@ -68,7 +68,7 @@ export default function Header({
           </div>
         </div>
 
-        {(tab === 'queue' || tab === 'admin') && (
+        {tab === 'admin' && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pb-4">
             <StatCell label="À valider" value={stats.pending} accent={stats.pending > 0} />
             <StatCell label="En file" value={stats.active} />

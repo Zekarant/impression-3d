@@ -43,7 +43,7 @@ export default function GalleryView({ onRequest }) {
 
   return (
     <div>
-      <SectionHeader eyebrow="/ Réalisations" title="Galerie" desc="Quelques pièces sorties de l’imprimante." />
+      <SectionHeader title="Galerie" desc="Quelques pièces sorties de l’imprimante." />
       {error ? (
         <p role="alert" className="text-sm text-rose-700">La galerie est momentanément indisponible. Réessaie plus tard.</p>
       ) : items === null ? (

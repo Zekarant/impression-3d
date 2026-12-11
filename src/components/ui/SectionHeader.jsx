@@ -1,13 +1,11 @@
-export default function SectionHeader({ eyebrow, title, desc }) {
+// En-tête commun des pages : grand titre et phrase d'introduction facultative.
+// `children` : contenu affiché sous le texte (avis de pause, résumé…).
+export default function SectionHeader({ title, desc, children }) {
   return (
-    <div className="mb-6">
-      {eyebrow && (
-        <div className="text-xs font-mono tracking-[0.2em] uppercase brand-text font-semibold mb-2">
-          {eyebrow}
-        </div>
-      )}
-      <h2 className="text-3xl font-bold text-zinc-900 leading-tight">{title}</h2>
-      {desc && <p className="text-sm text-zinc-500 mt-2 max-w-2xl">{desc}</p>}
-    </div>
+    <header className="mb-5">
+      <h1 className="atelier-display text-4xl font-bold">{title}</h1>
+      {desc && <p className="mt-1 max-w-2xl text-sm text-stone-700">{desc}</p>}
+      {children && <div className="mt-3">{children}</div>}
+    </header>
   );
 }

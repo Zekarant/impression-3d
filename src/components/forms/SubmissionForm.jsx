@@ -11,6 +11,7 @@ import SubmissionPiece from './SubmissionPiece';
 import SubmissionSettings from './SubmissionSettings';
 import SubmissionReview from './SubmissionReview';
 import PromotionNotice from './PromotionNotice';
+import SectionHeader from '../ui/SectionHeader';
 
 const isGcode = (file) => /\.(gcode|gco|g)$/i.test(file?.name || '');
 
@@ -235,15 +236,14 @@ export default function SubmissionForm({ onSubmit, pricing, promotions, stockCol
 
   return (
     <div className="mx-auto max-w-3xl">
-      <header className="mb-5 space-y-3">
-        <h1 className="atelier-display text-4xl font-bold">Nouvelle demande</h1>
+      <SectionHeader title="Nouvelle demande">
         <PromotionNotice promotions={promotions} />
         {repeatSource && <p className="mt-2 text-sm text-stone-700">{fromGallery
           ? 'Demande inspirée d’une pièce de la galerie. Joins le fichier du modèle si tu l’as, ou décris ce que tu veux changer.'
           : unavailableMaterial
             ? 'Le matériau d’origine est indisponible. Choisis du PLA ou du PETG pour cette nouvelle demande.'
             : 'Les réglages de la pièce d’origine sont repris. Tu recevras un nouveau devis.'}</p>}
-      </header>
+      </SectionHeader>
 
       <ol aria-label="Progression de la demande" className="mb-5 grid grid-cols-3 gap-1.5 sm:gap-3">
         {STEPS.map((label, index) => (

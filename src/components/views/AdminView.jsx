@@ -72,7 +72,7 @@ export default function AdminView({
 
   return (
     <div>
-      <SectionHeader eyebrow="/ Tableau de bord" title="Administration" />
+      <SectionHeader title="Administration" />
       <AdminNav section={section} badges={badges} />
 
       <div className="admin-panel">

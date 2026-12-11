@@ -380,6 +380,26 @@ describe('api/notify · quote_sent (e-mail au demandeur)', () => {
     expect(sendMail.mock.calls[0][0].text).not.toContain('à régler');
   });
 
+  it.each([
+    ['printing', 'printing', 'a commencé', '3,0 h'],
+    ['rejected', 'rejected', 'pas pu être acceptée', 'Fichier illisible'],
+    ['picked_up', 'picked_up', 'Qu’as-tu pensé', 'Mes demandes'],
+  ])('%s : e-mail au demandeur, seulement dans le bon statut', async (event, status, subject, text) => {
+    setupFetch({ lookup: adminLookup, doc: quoted({ status: str(status), ownerNotes: str('Fichier illisible') }) });
+    expect((await run(mockReq({ body: body(event, `${event}_1`) }))).statusCode).toBe(200);
+    const mail = sendMail.mock.calls[0][0];
+    expect(mail.to).toBe('ada@exemple.fr');
+    expect(mail.subject).toContain(subject);
+    expect(mail.text).toContain(text);
+
+    sendMail.mockClear();
+    setupFetch({ lookup: adminLookup, doc: quoted({ status: str('accepted') }) });
+    expect((await run(mockReq({ body: body(event, `${event}_2`) }))).statusCode).toBe(409);
+    setupFetch({ doc: quoted({ status: str(status) }) });
+    expect((await run(mockReq({ body: body(event, `${event}_3`) }))).statusCode).toBe(403);
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
   it('ready : refusé hors « completed » et à un non-propriétaire', async () => {
     setupFetch({ lookup: adminLookup, doc: quoted({ status: str('accepted') }) });
     expect((await run(mockReq({ body: body('ready', 'rd_3') }))).statusCode).toBe(409);

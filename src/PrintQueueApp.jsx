@@ -172,11 +172,14 @@ export default function PrintQueueApp() {
   const handleUpdate = async (id, rawPatch) => {
     const req = data.requests.find(r => r.id === id);
     // Horodatage de fin (statistiques) : posé à « Terminé », effacé si on revient en arrière.
+    // Retrait horodaté aussi (statistiques, invitation à donner un avis).
     const patch = rawPatch.status === 'completed'
       ? { ...rawPatch, completedAt: Date.now() }
-      : req?.completedAt && rawPatch.status && rawPatch.status !== 'picked_up'
-        ? { ...rawPatch, completedAt: null }
-        : rawPatch;
+      : rawPatch.status === 'picked_up'
+        ? { ...rawPatch, pickedUpAt: Date.now() }
+        : req?.completedAt && rawPatch.status
+          ? { ...rawPatch, completedAt: null }
+          : rawPatch;
     // Valider une demande en attente = établir son prix (poids/durée lus dans le slicer).
     if (req?.status === 'pending' && patch.status === 'accepted') {
       setQuoteSource(req);
@@ -194,7 +197,9 @@ export default function PrintQueueApp() {
     try {
       await updateRequest(id, refundFilament ? { ...patch, filamentUsed: [] } : patch, expected);
       if (refundFilament) showToast('Filament restitué au stock');
-      if (patch.status === 'completed') notifyServerEvent(id, 'ready'); // sans bobine à décompter
+      // E-mail et push au demandeur (sans bobine à décompter pour « Terminé »).
+      const event = { completed: 'ready', printing: 'printing', picked_up: 'picked_up' }[patch.status];
+      if (event && patch.status !== req?.status) notifyServerEvent(id, event);
     } catch (e) {
       console.error('Échec de la mise à jour:', e);
       showToast(['request-changed', 'queue-paused'].includes(e.code) ? e.message : 'Impossible de modifier la demande. Réessaie.', 'error');
@@ -277,6 +282,7 @@ export default function PrintQueueApp() {
 
   const handleReject = async (reason) => {
     await updateRequest(rejectingId, { status: 'rejected', ownerNotes: reason });
+    notifyServerEvent(rejectingId, 'rejected');
     setRejectingId(null);
     showToast('Demande refusée');
   };

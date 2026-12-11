@@ -38,6 +38,52 @@ ${due ? `<p style="font-size:18px;font-weight:bold">${escapeHtml(due.trim())}</p
   return { subject, text, html };
 }
 
+const page = (name, paragraphs, appUrl, label) => `<!doctype html><html><body style="font-family:Arial,sans-serif;color:#18181b;max-width:480px;margin:auto">
+<p>Bonjour ${escapeHtml(name)},</p>
+${paragraphs.map(p => `<p>${p}</p>`).join('\n')}
+<p><a href="${escapeHtml(appUrl)}" style="color:#7c3aed">${escapeHtml(label)}</a></p>
+</body></html>`;
+
+// E-mail « l'impression a commencé » (la demande vient de passer à « En impression »).
+export function buildPrintingEmail(request, appUrl) {
+  const name = clip(request.firstName, 40);
+  const part = clip(request.partName, 80) || 'ta pièce';
+  const hours = Number(request.estimate?.hours);
+  const duration = hours > 0 ? ` Durée estimée : ${hours.toFixed(1).replace('.', ',')} h.` : '';
+  return {
+    subject: `L’impression de « ${part} » a commencé`,
+    text: [`Bonjour ${name},`, '', `L’impression de « ${part} » vient de commencer.${duration}`, '', `Suivi : ${appUrl}`].join('\n'),
+    html: page(name, [`L’impression de <strong>${escapeHtml(part)}</strong> vient de commencer.${escapeHtml(duration)}`], appUrl, 'Suivre ma demande'),
+  };
+}
+
+// E-mail « demande refusée », avec le motif saisi par le propriétaire.
+export function buildRejectedEmail(request, appUrl) {
+  const name = clip(request.firstName, 40);
+  const part = clip(request.partName, 80) || 'ta demande';
+  const reason = clip(request.ownerNotes, 500);
+  return {
+    subject: `Ta demande « ${part} » n’a pas pu être acceptée`,
+    text: [`Bonjour ${name},`, '', `Ta demande « ${part} » n’a pas pu être acceptée.`, ...(reason ? ['', `Motif : ${reason}`] : []),
+      '', `Tu peux envoyer une nouvelle demande : ${appUrl}`].join('\n'),
+    html: page(name, [`Ta demande <strong>${escapeHtml(part)}</strong> n’a pas pu être acceptée.`,
+      ...(reason ? [`Motif : ${escapeHtml(reason)}`] : [])], appUrl, 'Voir mes demandes'),
+  };
+}
+
+// E-mail après le retrait : remerciement et invitation à laisser un avis.
+export function buildPickedUpEmail(request, appUrl) {
+  const name = clip(request.firstName, 40);
+  const part = clip(request.partName, 80) || 'ta pièce';
+  return {
+    subject: `Qu’as-tu pensé de « ${part} » ?`,
+    text: [`Bonjour ${name},`, '', `Merci d’avoir récupéré « ${part} » !`,
+      'Ta note aide les prochains demandeurs : tu peux la laisser en une minute dans « Mes demandes ».', '', appUrl].join('\n'),
+    html: page(name, [`Merci d’avoir récupéré <strong>${escapeHtml(part)}</strong> !`,
+      'Ta note aide les prochains demandeurs : tu peux la laisser en une minute dans « Mes demandes ».'], appUrl, 'Donner mon avis'),
+  };
+}
+
 // request : demande lue dans Firestore (jamais fournie par le client).
 export function buildQuoteEmail(request, appUrl) {
   const est = request.estimate || {};

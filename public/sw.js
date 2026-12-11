@@ -32,6 +32,14 @@ self.addEventListener('fetch', event => {
 
 const REQUESTS_URL = '/#mes-demandes';
 
+const PUSH_TEXTS = {
+  quote_sent: ['Nouveau devis', 'Consulte ton devis dans « Mes demandes ».'],
+  printing: ['Impression lancée', 'Ta pièce est en cours d’impression.'],
+  ready: ['Ta pièce est prête', 'Ouvre « Mes demandes » pour retrouver ta pièce.'],
+  rejected: ['Demande refusée', 'Ouvre « Mes demandes » pour voir le motif.'],
+  picked_up: ['Qu’as-tu pensé de ta pièce ?', 'Laisse ta note en une minute dans « Mes demandes ».'],
+};
+
 self.addEventListener('push', event => {
   let message;
   try {
@@ -39,11 +47,11 @@ self.addEventListener('push', event => {
   } catch {
     return;
   }
-  if (!message || !['quote_sent', 'ready'].includes(message.event) || !/^[\w-]{1,64}$/.test(message.requestId ?? '')) return;
+  const text = PUSH_TEXTS[message?.event];
+  if (!text || !/^[\w-]{1,64}$/.test(message.requestId ?? '')) return;
 
-  const quote = message.event === 'quote_sent';
-  event.waitUntil(self.registration.showNotification(quote ? 'Nouveau devis' : 'Ta pièce est prête', {
-    body: quote ? 'Consulte ton devis dans « Mes demandes ».' : 'Ouvre « Mes demandes » pour retrouver ta pièce.',
+  event.waitUntil(self.registration.showNotification(text[0], {
+    body: text[1],
     icon: '/pwa/icon-192.png',
     tag: `${message.event}-${message.requestId}`,
   }));

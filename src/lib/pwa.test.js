@@ -100,7 +100,8 @@ describe('application installable', () => {
 });
 
 describe('notifications push', () => {
-  it.each([['quote_sent', 'Nouveau devis'], ['ready', 'Ta pièce est prête']])('affiche %s depuis le service worker', async (event, title) => {
+  it.each([['quote_sent', 'Nouveau devis'], ['printing', 'Impression lancée'], ['ready', 'Ta pièce est prête'],
+    ['rejected', 'Demande refusée'], ['picked_up', 'Qu’as-tu pensé de ta pièce ?']])('affiche %s depuis le service worker', async (event, title) => {
     const { listeners, showNotification } = worker();
     const waitUntil = vi.fn();
     listeners.get('push')({ data: { json: () => ({ event, requestId: 'req_1', title: 'texte ignoré' }) }, waitUntil });

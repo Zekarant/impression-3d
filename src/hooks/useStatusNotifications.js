@@ -59,7 +59,8 @@ export function useStatusNotifications(requests, user) {
         const body = curr === 'quoted' && req?.estimate?.total != null
           ? `Prix proposé : ${formatEuros(req.estimate.total)} · ouvre « Mes demandes » pour accepter ou refuser`
           : `Nouveau statut : ${statusLabel}`;
-        if (!(hasWebPush(user.uid) && ['quoted', 'completed'].includes(curr))) {
+        // Ces statuts arrivent déjà par push (voir api/notify) : pas de doublon.
+        if (!(hasWebPush(user.uid) && ['quoted', 'printing', 'completed', 'rejected', 'picked_up'].includes(curr))) {
           notify(`🖨️ ${req?.partName || 'Ta demande'}`, { body, tag: `req-${id}` });
         }
         changes += 1;

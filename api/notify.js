@@ -8,7 +8,10 @@
 //   new             le demandeur vient de créer sa demande  → webhook Discord/Slack
 //   quote_sent      le propriétaire a envoyé un prix        → e-mail et push au demandeur
 //   quote_answered  le demandeur a accepté/refusé le prix   → webhook au propriétaire
+//   printing        le propriétaire a lancé l'impression   → e-mail et push au demandeur
 //   ready           le propriétaire a terminé l'impression → e-mail et push au demandeur
+//   rejected        le propriétaire a refusé la demande    → e-mail et push au demandeur
+//   picked_up       la pièce a été récupérée (invitation à donner un avis) → e-mail et push
 //   feedback        le demandeur a laissé un avis           → webhook au propriétaire
 //
 // Variables d'env côté serveur :
@@ -19,11 +22,22 @@
 
 import nodemailer from 'nodemailer';
 import { buildFeedbackPayload, buildPayload, buildQuoteAnswerPayload } from '../src/lib/webhook-payload.js';
-import { buildQuoteEmail, buildReadyEmail } from '../src/lib/mail-payload.js';
+import {
+  buildPickedUpEmail, buildPrintingEmail, buildQuoteEmail, buildReadyEmail, buildRejectedEmail,
+} from '../src/lib/mail-payload.js';
 import { sendRequestPush } from '../src/lib/send-push.js';
 
 const MAX_AGE_MS = 10 * 60 * 1000;
-const EVENTS = ['new', 'quote_sent', 'quote_answered', 'ready', 'feedback'];
+
+// Événements envoyés au demandeur par le propriétaire : statut exigé et e-mail.
+const REQUESTER_EVENTS = {
+  quote_sent: { status: 'quoted', mail: buildQuoteEmail, error: 'not_quoted' },
+  printing: { status: 'printing', mail: buildPrintingEmail, error: 'not_printing' },
+  ready: { status: 'completed', mail: buildReadyEmail, error: 'not_completed' },
+  rejected: { status: 'rejected', mail: buildRejectedEmail, error: 'not_rejected' },
+  picked_up: { status: 'picked_up', mail: buildPickedUpEmail, error: 'not_picked_up' },
+};
+const EVENTS = ['new', 'quote_answered', 'feedback', ...Object.keys(REQUESTER_EVENTS)];
 
 // Anti-rejeu au mieux (mémoire de l'instance) : une réponse = une alerte.
 const answered = new Set();
@@ -62,7 +76,7 @@ async function sendWebhook(webhookUrl, payload) {
 
 async function sendEmail(request, event, req) {
   const appUrl = process.env.APP_URL || `https://${req.headers['x-forwarded-host'] || req.headers.host || ''}`;
-  const mail = event === 'ready' ? buildReadyEmail(request, appUrl) : buildQuoteEmail(request, appUrl);
+  const mail = REQUESTER_EVENTS[event].mail(request, appUrl);
   try {
     const transport = nodemailer.createTransport({
       service: 'gmail',
@@ -91,7 +105,7 @@ export default async function handler(req, res) {
     privateKey: process.env.WEB_PUSH_PRIVATE_KEY,
   };
   const pushConfigured = Boolean(vapidDetails.subject && vapidDetails.publicKey && vapidDetails.privateKey);
-  if (event === 'quote_sent' || event === 'ready') {
+  if (event in REQUESTER_EVENTS) {
     if (!mailConfigured && !pushConfigured) {
       return res.status(503).json({ error: 'mail_not_configured' });
     }
@@ -179,14 +193,13 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true });
   }
 
-  // quote_sent / ready : seul le propriétaire peut déclencher une notification.
+  // Notifications au demandeur : seul le propriétaire peut les déclencher,
+  // et seulement quand la demande est dans le statut correspondant.
   const isAdmin = caller.emailVerified === true && adminEmails().includes(String(caller.email || '').toLowerCase());
   if (!isAdmin) return res.status(403).json({ error: 'not_admin' });
-  if (event === 'quote_sent' && (request.status !== 'quoted' || !hasQuote)) {
-    return res.status(409).json({ error: 'not_quoted' });
-  }
-  if (event === 'ready' && request.status !== 'completed') {
-    return res.status(409).json({ error: 'not_completed' });
+  const expected = REQUESTER_EVENTS[event];
+  if (request.status !== expected.status || (event === 'quote_sent' && !hasQuote)) {
+    return res.status(409).json({ error: expected.error });
   }
   const canMail = mailConfigured && request.ownerEmail;
   const canPush = pushConfigured && request.ownerUid;

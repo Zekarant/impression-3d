@@ -358,7 +358,10 @@ La même route gère aussi le devis (mode cloud) :
 |---|---|---|
 | `quote_sent` | le propriétaire, en envoyant un prix | **e-mail** avec le montant et **push** vers « Mes demandes » |
 | `quote_answered` | le demandeur, en acceptant/refusant | **alerte Discord/Slack** au propriétaire (une seule par réponse, au mieux) |
+| `printing` | le propriétaire, en lançant l’impression | **e-mail et push « impression lancée »**, avec la durée estimée |
 | `ready` | le propriétaire, en passant une demande à « Terminé » | **e-mail et push « ta pièce est prête »**. L’e-mail indique le montant restant à régler. |
+| `rejected` | le propriétaire, en refusant une demande | **e-mail et push** avec le motif du refus |
+| `picked_up` | le propriétaire, en marquant la pièce récupérée | **e-mail et push** de remerciement qui invite à laisser une note |
 | `feedback` | le demandeur, en enregistrant son avis après le retrait | **alerte Discord/Slack** au propriétaire avec la note et le commentaire (une seule par version de l’avis) |
 
 L'e-mail part de **ton compte Gmail** (pas besoin de domaine, environ 500 e-mails/jour). Il faut :

@@ -466,6 +466,8 @@ export default function PrintQueueApp() {
           request={quoteSource}
           pricing={data.pricing}
           promotions={promotions}
+          spools={spools}
+          requests={data.requests}
           onConfirm={acceptRequest}
           onSkip={() => acceptRequest(null)}
           onClose={() => setQuoteSource(null)}

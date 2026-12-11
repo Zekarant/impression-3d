@@ -165,6 +165,36 @@ export function usageBySpool(rows) {
   return wanted;
 }
 
+const RESERVING = ['quoted', 'accepted', 'printing'];
+
+// Alerte au moment du devis : filament demandé par bobine, comparé à ce qui
+// reste une fois retiré ce que réservent les autres demandes en cours
+// (devis envoyés, en file, en impression). Renvoie des lignes
+//   { kind: 'short', spoolName, needed, available } (pas assez de filament)
+//   { kind: 'missing', label }                     (aucune bobine de cette couleur)
+export function quoteStockWarnings(request, quote, spools, requests = []) {
+  if (!spools.length || !quote) return [];
+  const rows = buildUsageRows({ ...request, estimate: quote }, spools)
+    .filter(row => !row.unassigned && Number(row.grams) > 0);
+  const reserved = new Map();
+  for (const other of requests) {
+    if (other.id === request.id || !RESERVING.includes(other.status) || other.filamentUsed?.length) continue;
+    for (const [id, grams] of usageBySpool(buildUsageRows(other, spools))) {
+      reserved.set(id, (reserved.get(id) || 0) + grams);
+    }
+  }
+  const warnings = [];
+  for (const [id, needed] of usageBySpool(rows)) {
+    const spool = spools.find(s => s.id === id);
+    const available = round1(Math.max(0, (spool?.remainingGrams ?? 0) - (reserved.get(id) || 0)));
+    if (spool && needed > available) warnings.push({ kind: 'short', spoolName: spool.name, needed: round1(needed), available });
+  }
+  for (const row of rows) {
+    if (!row.spoolId && row.hex) warnings.push({ kind: 'missing', label: row.label });
+  }
+  return warnings;
+}
+
 export function computeDeductions(rows, spools) {
   const patches = [];
   const used = [];

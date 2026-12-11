@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   isLow, suggestSpool, buildUsageRows, usageBySpool, computeDeductions, computeRefunds,
-  formatFilamentUsed, totalFilamentGrams,
+  formatFilamentUsed, totalFilamentGrams, quoteStockWarnings,
 } from './spools';
 
 const spool = (over = {}) => ({
@@ -143,6 +143,34 @@ describe('buildUsageRows depuis le devis', () => {
   it('pour un échec, ne reprend pas les poids du devis', () => {
     const rows = buildUsageRows(request({ breakdown: { filaments: [{ label: 'Noir', hex: '#1a1a1a', grams: 40 }] } }), SPOOLS, { fromQuote: false });
     expect(rows.every(row => row.source === undefined)).toBe(true);
+  });
+});
+
+describe('quoteStockWarnings', () => {
+  const quote = (filaments) => ({ source: 'quote', total: 5, grams: 1, breakdown: { filaments } });
+  const request = { id: 'new', material: 'pla', quantity: 1, colorType: 'mono', color: { name: 'Noir', hex: '#1a1a1a' } };
+  const black = grams => ({ label: 'Noir', hex: '#1a1a1a', material: 'pla', grams });
+
+  it('ne signale rien quand le stock suffit, ou sans bobines', () => {
+    expect(quoteStockWarnings(request, quote([black(400)]), SPOOLS)).toEqual([]);
+    expect(quoteStockWarnings(request, quote([black(9000)]), [])).toEqual([]);
+    expect(quoteStockWarnings(request, null, SPOOLS)).toEqual([]);
+  });
+
+  it('déduit ce que réservent les autres demandes en cours', () => {
+    const others = [
+      { ...request, id: 'queued', status: 'accepted', estimate: quote([black(300)]) },
+      { ...request, id: 'done', status: 'completed', estimate: quote([black(300)]) },
+      { ...request, id: 'counted', status: 'printing', filamentUsed: [{ spoolId: 'plaBlack', grams: 300 }], estimate: quote([black(300)]) },
+      { ...request, id: 'new', status: 'pending', estimate: quote([black(300)]) },
+    ];
+    expect(quoteStockWarnings(request, quote([black(250)]), SPOOLS, others))
+      .toEqual([{ kind: 'short', spoolName: 'PLA noir', needed: 250, available: 200 }]);
+  });
+
+  it('signale une couleur sans bobine', () => {
+    expect(quoteStockWarnings(request, quote([{ label: 'Bleu', hex: '#2563eb', material: 'pla', grams: 20 }]), SPOOLS))
+      .toEqual([{ kind: 'missing', label: 'Bleu' }]);
   });
 });
 

@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { ThumbsUp, Link2, ExternalLink, Upload } from 'lucide-react';
+import { ThumbsUp, Link2, ExternalLink, Upload, AlertTriangle } from 'lucide-react';
+import { quoteStockWarnings } from '../../lib/spools';
+
+const formatGrams = (n) => `${String(n).replace('.', ',')} g`;
 import Modal from '../ui/Modal';
 import { buildQuote } from '../../lib/pricing';
 import { parseGcode } from '../../lib/gcode-parser';
@@ -17,7 +20,7 @@ const toInput = (n) => (Number.isFinite(n) && n > 0 ? String(n) : '');
 // La plupart des demandes arrivent avec un simple lien, donc sans estimation :
 // c'est ici que le prix devient fiable. Les champs sont préremplis si une
 // estimation existe déjà (G-code, valeurs saisies par le demandeur).
-export default function QuoteModal({ request, pricing, promotions, onConfirm, onSkip, onClose }) {
+export default function QuoteModal({ request, pricing, promotions, spools = [], requests = [], onConfirm, onSkip, onClose }) {
   const prev = request.estimate || null;
   const [grams, setGrams] = useState(toInput(prev?.grams));
   const [hours, setHours] = useState(toInput(prev?.hours));
@@ -38,6 +41,7 @@ export default function QuoteModal({ request, pricing, promotions, onConfirm, on
     grams, hours, total: custom, material: request.material, imported, quantity: request.quantity, filaments: rows,
   }, pricing, prev);
   const quote = calculateQuote();
+  const stockWarnings = quoteStockWarnings(request, quote, spools, requests);
 
   const importPrintFile = async (event) => {
     const file = event.target.files?.[0];
@@ -145,6 +149,22 @@ export default function QuoteModal({ request, pricing, promotions, onConfirm, on
                  value={custom} onChange={(e) => setCustom(e.target.value)} />
         </label>
       </QuoteDetails>
+
+      {stockWarnings.length > 0 && (
+        <div role="status" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="w-4 h-4" aria-hidden="true" /> Stock de filament à vérifier</p>
+          <ul className="mt-1 list-disc pl-5">
+            {stockWarnings.map(warning => warning.kind === 'short' ? (
+              <li key={`short-${warning.spoolName}`}>
+                {warning.spoolName} : {formatGrams(warning.needed)} demandés, {formatGrams(warning.available)} disponibles
+                une fois les demandes en cours servies.
+              </li>
+            ) : (
+              <li key={`missing-${warning.label}`}>{warning.label} : aucune bobine de cette couleur en stock.</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2 mt-6 justify-end">
         <button onClick={onClose} className="btn btn-secondary">Annuler</button>

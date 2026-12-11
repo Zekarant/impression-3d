@@ -129,6 +129,7 @@ const localBackend = (() => {
     loadReviewSummary: async () => ({ count: 0, average: null }),
     hasLegacyBackup: async () => false,
     loadPublicReviewRatings: async () => [],
+    withFeedback: async () => new Set(),
     // La galerie n'existe qu'en mode cloud (photos trop lourdes pour localStorage).
     subscribeGallery(onChange) {
       onChange([]);
@@ -540,6 +541,12 @@ const firestoreBackend = {
         return { ...data, id: entry.id, changedAt: changedAt?.toMillis() ?? null };
       }));
     }, onError);
+  },
+
+  // Ids, parmi `ids`, dont l'auteur a déjà laissé un retour (rappel d'avis).
+  async withFeedback(ids) {
+    const found = await Promise.all(ids.map(async id => (await getDocFromServer(feedbackRef(id))).exists() ? id : null));
+    return new Set(found.filter(Boolean));
   },
 
   async loadFeedback(id) {

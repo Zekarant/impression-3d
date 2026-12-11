@@ -350,9 +350,11 @@ describe('retour privé sur impression', () => {
     await assertSucceeds(writeRequest(admin(), request));
     stockContext.db = ada();
     expect(await storage.loadFeedback(request.id)).toBeNull();
+    expect((await storage.withFeedback([request.id])).size).toBe(0);
     await assertSucceeds(storage.saveFeedback(request.id, 4, '  Très bon résultat.  '));
     expect(await storage.loadFeedback(request.id)).toMatchObject({ rating: 4, comment: 'Très bon résultat.' });
     expect(await storage.loadFeedback(request.id)).toMatchObject({ photoConsent: false });
+    expect([...await storage.withFeedback([request.id])]).toEqual([request.id]);
     await assertSucceeds(storage.saveFeedback(request.id, 5, '', false, true));
     stockContext.db = admin();
     const saved = await storage.loadFeedback(request.id);

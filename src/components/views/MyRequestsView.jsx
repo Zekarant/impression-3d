@@ -19,6 +19,7 @@ import QueuePauseNotice from '../request/QueuePauseNotice';
 import FileAttachment from '../request/FileAttachment';
 import CompletionPhoto from '../request/CompletionPhoto';
 import NotificationPrompt from '../auth/NotificationPrompt';
+import { useReviewReminders } from '../../hooks/useReviewReminders';
 
 const actionPriority = { quoted: 2, completed: 1 };
 const priority = (req) => (actionPriority[req.status] ?? 0) * 2 + Number(req.lastMessage?.role === 'owner');
@@ -30,6 +31,7 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
   const isAuthMode = !!user;
 
   const [searchName, setSearchName] = useState('');
+  const { toReview, refresh: refreshReviews } = useReviewReminders(requests, isAuthMode ? user.uid : null);
 
   const search = searchName.trim().toLowerCase();
   const matches = isAuthMode
@@ -56,6 +58,15 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
 
       {pausedUntil && <div className="mb-4"><QueuePauseNotice pausedUntil={pausedUntil} /></div>}
       {isAuthMode && <NotificationPrompt uid={user.uid} />}
+      {toReview.size > 0 && (
+        <p role="status" className="mb-4 flex items-start gap-2 rounded-xl border border-violet-200 bg-violet-50 p-4 text-sm text-violet-950">
+          <Star size={17} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <span>
+            {toReview.size === 1 ? 'Une pièce récupérée attend ta note.' : `${toReview.size} pièces récupérées attendent ta note.`}
+            {' '}Ça prend une minute et ça aide les prochains demandeurs.
+          </span>
+        </p>
+      )}
 
       {!isAuthMode && (
         <div className="card p-5 mb-6">
@@ -90,6 +101,8 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
           {sorted.map((req) => (
             <MyRequestCard key={req.id} req={req} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}
               allowFeedback={isAuthMode}
+              needsReview={toReview.has(req.id)}
+              onFeedbackClosed={refreshReviews}
               onCancel={isAuthMode ? onCancel : undefined}
               onRespondQuote={isAuthMode ? onRespondQuote : undefined}
               onDiscussion={isAuthMode ? onDiscussion : undefined}
@@ -102,7 +115,7 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
   );
 }
 
-function MyRequestCard({ req, position, scheduleEntry, allowFeedback, onCancel, onRespondQuote, onRepeat, onDiscussion, onEdit }) {
+function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsReview, onFeedbackClosed, onCancel, onRespondQuote, onRepeat, onDiscussion, onEdit }) {
   const [responding, setResponding] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const status = STATUSES[req.status];
@@ -300,7 +313,7 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, onCancel, 
           <div className="mt-4 flex flex-wrap gap-2">
             {isPickedUp && allowFeedback && (
               <button type="button" onClick={() => setShowFeedback(true)} className="btn btn-primary">
-                <Star size={16} aria-hidden="true" /> Retour sur l’impression
+                <Star size={16} aria-hidden="true" /> {needsReview ? 'Donner mon avis' : 'Retour sur l’impression'}
               </button>
             )}
             {onRepeat && <button type="button" onClick={() => onRepeat(req)} className="btn btn-secondary">
@@ -309,7 +322,7 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, onCancel, 
           </div>
         )}
         {showFeedback && isPickedUp && allowFeedback &&
-          <PrintFeedbackModal request={req} onClose={() => setShowFeedback(false)} />}
+          <PrintFeedbackModal request={req} onClose={() => { setShowFeedback(false); onFeedbackClosed?.(); }} />}
       </div>
     </div>
   );

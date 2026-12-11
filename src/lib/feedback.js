@@ -11,6 +11,20 @@ export function buildFeedback(rating, comment, shareConsent = false, photoConsen
   return { rating, comment: text, shareConsent: shareConsent === true, photoConsent: photoConsent === true };
 }
 
+export const REVIEW_REMINDER_LIMIT = 10;
+
+// Pièces récupérées du demandeur, les plus récentes d'abord : celles dont on
+// vérifie s'il manque un avis (au plus `limit`, pour borner les lectures).
+export function reviewCandidates(requests, uid, limit = REVIEW_REMINDER_LIMIT) {
+  if (!uid) return [];
+  const when = request => request.pickedUpAt || request.completedAt || request.createdAt || 0;
+  return requests
+    .filter(request => request.ownerUid === uid && request.status === 'picked_up')
+    .sort((a, b) => when(b) - when(a))
+    .slice(0, limit)
+    .map(request => request.id);
+}
+
 // Copie publique et anonyme d'un retour : la note seule, et le commentaire
 // uniquement si son auteur a accepté qu'il soit affiché.
 export function buildPublicReview(feedback) {

@@ -1,4 +1,4 @@
-import { Printer, Lock, Unlock, Settings2, LogIn, LogOut, ListOrdered, Plus, User, LayoutDashboard, House, Euro, Images } from 'lucide-react';
+import { Printer, Lock, Unlock, LogIn, LogOut, ListOrdered, Plus, User, LayoutDashboard, House, Euro, Images } from 'lucide-react';
 import { VIEW_LINKS } from '../../constants/views';
 import StatCell from '../ui/StatCell';
 import TabButton from '../ui/TabButton';
@@ -13,7 +13,7 @@ const navigation = [
 ];
 
 export default function Header({
-  tab, isAdmin, onAdminToggle, onSettings, stats, unseenCount, auth, myUnseenChanges = 0,
+  tab, isAdmin, onAdminToggle, stats, unseenCount, auth, myUnseenChanges = 0,
 }) {
   const accountName = auth.user?.displayName || auth.user?.email || '?';
 
@@ -53,20 +53,18 @@ export default function Header({
                 <LogIn className="w-4 h-4" /> Connexion Google
               </button>
             ))}
-            {isAdmin && (
-              <button onClick={onSettings} className="btn-icon" aria-label="Paramètres" title="Paramètres">
-                <Settings2 className="w-4 h-4" />
+            {/* Mode local uniquement : en mode cloud, le compte propriétaire ouvre l'admin tout seul. */}
+            {onAdminToggle && (
+              <button type="button" onClick={onAdminToggle} className="btn btn-secondary relative" aria-pressed={isAdmin}>
+                {isAdmin ? <Unlock className="w-4 h-4 text-[var(--brand-solid)]" /> : <Lock className="w-4 h-4" />}
+                Propriétaire
+                {!isAdmin && unseenCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full text-[10px] font-mono font-bold text-white inline-flex items-center justify-center ring-2 ring-white bg-[var(--brand-solid)]">
+                    {unseenCount}
+                  </span>
+                )}
               </button>
             )}
-            <button type="button" onClick={onAdminToggle} className="btn btn-secondary relative" aria-pressed={isAdmin}>
-              {isAdmin ? <Unlock className="w-4 h-4 text-[var(--brand-solid)]" /> : <Lock className="w-4 h-4" />}
-              Propriétaire
-              {!isAdmin && unseenCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full text-[10px] font-mono font-bold text-white inline-flex items-center justify-center ring-2 ring-white bg-[var(--brand-solid)]">
-                  {unseenCount}
-                </span>
-              )}
-            </button>
           </div>
         </div>
 

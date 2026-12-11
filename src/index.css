@@ -213,6 +213,47 @@ body {
   border-top: 1px solid var(--atelier-border);
 }
 
+/* ---- Sous-onglets de l'administration ---- */
+.admin-subnav {
+  display: flex;
+  gap: 0.35rem;
+  overflow-x: auto;
+  margin-bottom: 1.5rem;
+  padding: 0.3rem;
+  border: 1px solid var(--atelier-border);
+  border-radius: 0.8rem;
+  background: var(--atelier-surface);
+  scrollbar-width: thin;
+}
+.admin-subnav a {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 0.55rem;
+  color: var(--atelier-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.admin-subnav a:hover { color: var(--atelier-ink); background: var(--brand-soft); }
+.admin-subnav a[aria-current="page"] { color: white; background: var(--brand-solid); }
+.admin-subnav a:focus-visible { outline: 2px solid var(--brand-solid); outline-offset: 2px; }
+.admin-subnav-badge {
+  min-width: 1.15rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: #dc2626;
+  color: white;
+  font-size: 0.65rem;
+  line-height: 1.15rem;
+  text-align: center;
+}
+/* Les blocs conçus pour s'empiler gardent leur séparateur, sauf en tête d'onglet. */
+.admin-panel > :first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+
 .atelier-home {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.48fr);

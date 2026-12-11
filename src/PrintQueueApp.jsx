@@ -26,7 +26,10 @@ import AuthGate from './components/auth/AuthGate';
 
 import PinModal from './components/modals/PinModal';
 import { isAdminEmail, ADMIN_WHITELIST_ENABLED } from './constants/admin';
-import { getCurrentView, VIEW_LINKS } from './constants/views';
+import { getAdminSection, getCurrentView, VIEW_LINKS } from './constants/views';
+import AdminGate from './components/auth/AdminGate';
+
+const LOCAL_ADMIN_KEY = 'impression3d_local_admin';
 import ConfirmModal from './components/modals/ConfirmModal';
 import RejectModal from './components/modals/RejectModal';
 import SettingsModal from './components/modals/SettingsModal';
@@ -56,20 +59,32 @@ export default function PrintQueueApp() {
   const statusNotifs = useStatusNotifications(data.requests, auth.user);
 
   const [currentView, setCurrentView] = useState(getCurrentView);
+  const [adminSection, setAdminSection] = useState(getAdminSection);
   const [repeatSource, setRepeatSource] = useState(null);
-  const [adminOn, setAdminOn] = useState(false);
+  // Mode local uniquement (PIN) : gardé pour l'onglet, y compris après un rechargement.
+  const [localAdminOn, setLocalAdminOn] = useState(() => !auth.enabled && sessionStorage.getItem(LOCAL_ADMIN_KEY) === '1');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('active');
-  // Le mode propriétaire retombe tout seul si l'utilisateur se déconnecte.
-  const isAdmin = adminOn && (!auth.enabled || canAdmin);
-  const tab = currentView === 'admin' && !isAdmin ? 'home' : currentView;
+  // Mode cloud : le compte Google propriétaire suffit (vérifié aussi par firestore.rules),
+  // sans bouton à réactiver. Le mode retombe tout seul à la déconnexion.
+  const isAdmin = auth.enabled ? canAdmin : localAdminOn;
+  const tab = currentView === 'admin' && !isAdmin ? 'admin-gate' : currentView;
+
+  const setLocalAdmin = (on) => {
+    if (on) sessionStorage.setItem(LOCAL_ADMIN_KEY, '1');
+    else sessionStorage.removeItem(LOCAL_ADMIN_KEY);
+    setLocalAdminOn(on);
+  };
 
   useEffect(() => {
     const handleNavigation = () => {
       const nextView = getCurrentView();
-      setCurrentView(nextView);
+      setCurrentView(current => {
+        if (current !== nextView) window.scrollTo(0, 0);
+        return nextView;
+      });
+      setAdminSection(getAdminSection());
       if (nextView !== 'new') setRepeatSource(null);
-      window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', handleNavigation);
     return () => window.removeEventListener('hashchange', handleNavigation);
@@ -90,10 +105,10 @@ export default function PrintQueueApp() {
     r.id === discussion.id && (discussion.role === 'owner' ? isAdmin : r.ownerUid === auth.user.uid),
   );
 
-  // Si l'utilisateur passe en admin, on note qu'il a vu les demandes pending
+  // Ouvrir l'administration marque les nouvelles demandes comme vues.
   useEffect(() => {
-    if (isAdmin) markAdminSeen();
-  }, [isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (tab === 'admin') markAdminSeen();
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Quand l'utilisateur ouvre l'onglet "Mes demandes", on remet le compteur
   // de changements de statut à zéro.
@@ -118,48 +133,22 @@ export default function PrintQueueApp() {
 
   // ----- Handlers -----
 
+  // Mode local (sans Firebase, mono-utilisateur) : entrée et sortie par PIN.
   const handleAdminToggle = () => {
     if (isAdmin) {
-      setAdminOn(false);
+      setLocalAdmin(false);
+      if (tab === 'admin') window.location.hash = VIEW_LINKS.home;
       showToast('Mode propriétaire désactivé');
       return;
     }
-    // Mode cloud : le droit propriétaire est porté par l'email Google (vérifié
-    // aussi côté serveur par firestore.rules). Plus de PIN : il ne protégerait
-    // rien puisque les règles ne le connaissent pas.
-    if (auth.enabled) {
-      if (!auth.user) {
-        showToast('Connecte-toi avec Google pour activer le mode propriétaire', 'error');
-        return;
-      }
-      if (!canAdmin) {
-        showToast(
-          ADMIN_WHITELIST_ENABLED
-            ? "Ton compte n'a pas les droits propriétaire"
-            : "Aucun email propriétaire configuré (VITE_ADMIN_EMAILS)",
-          'error',
-        );
-        return;
-      }
-      setAdminOn(true);
-      showToast('Mode propriétaire activé');
-      return;
-    }
-    // Mode local (sans Firebase, mono-utilisateur) : authentification par PIN
     setPinMode(data.adminPin ? 'enter' : 'set');
   };
 
   const handlePinSubmit = async (value) => {
-    if (pinMode === 'set') {
-      await setAdminPin(value);
-      setAdminOn(true);
-      setPinMode(null);
-      showToast('PIN défini et mode propriétaire activé');
-    } else {
-      setAdminOn(true);
-      setPinMode(null);
-      showToast('Mode propriétaire activé');
-    }
+    if (pinMode === 'set') await setAdminPin(value);
+    setLocalAdmin(true);
+    setPinMode(null);
+    showToast(pinMode === 'set' ? 'PIN défini et mode propriétaire activé' : 'Mode propriétaire activé');
   };
 
   const handleAddRequest = async (req) => {
@@ -311,8 +300,7 @@ export default function PrintQueueApp() {
       <Header
         tab={tab}
         isAdmin={isAdmin}
-        onAdminToggle={handleAdminToggle}
-        onSettings={() => setShowSettings(true)}
+        onAdminToggle={auth.enabled ? undefined : handleAdminToggle}
         stats={stats}
         unseenCount={unseenCount}
         auth={auth}
@@ -378,8 +366,13 @@ export default function PrintQueueApp() {
             />
           </AuthGate>
         )}
+        {tab === 'admin-gate' && (
+          <AdminGate auth={auth} canAdmin={canAdmin} whitelistEnabled={ADMIN_WHITELIST_ENABLED} onLocalUnlock={handleAdminToggle} />
+        )}
         {tab === 'admin' && isAdmin && (
           <AdminView
+            section={adminSection}
+            onSettings={() => setShowSettings(true)}
             pausedUntil={pausedUntil}
             onQueuePause={setQueuePause}
             requests={data.requests}

@@ -18,8 +18,8 @@ function downloadHistory(rows) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function AdminHistory({ requests, onPayment, onDelete, onDiscussion }) {
-  const [open, setOpen] = useState(false);
+export default function AdminHistory({ requests, onPayment, onDelete, onDiscussion, defaultOpen = false }) {
+  const [open, setOpen] = useState(defaultOpen);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const report = useMemo(() => buildHistoryReport(requests, from, to), [requests, from, to]);

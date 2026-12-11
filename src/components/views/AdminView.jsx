@@ -3,7 +3,10 @@ import {
   Inbox, Loader, Package,
   ThumbsUp, ThumbsDown, CheckCircle2, XCircle, Check,
   ChevronUp, Trash2, Euro, Mail, AlertTriangle,
+  Printer, Boxes, Images, History, Settings2,
 } from 'lucide-react';
+import { adminLink } from '../../constants/views';
+import { isLow } from '../../lib/spools';
 import SectionHeader from '../ui/SectionHeader';
 import AdminSection from '../admin/AdminSection';
 import AdminCard from '../admin/AdminCard';
@@ -24,7 +27,29 @@ const DAY = 86_400_000;
 const fmtAge = (ms) => (ms < 3_600_000 ? 'moins d\'une heure'
   : ms < DAY ? `${Math.floor(ms / 3_600_000)} h` : `${Math.floor(ms / DAY)} j`);
 
+function AdminNav({ section, badges }) {
+  const items = [
+    { id: 'demandes', label: 'Demandes', icon: Inbox },
+    { id: 'imprimante', label: 'Imprimante', icon: Printer },
+    { id: 'stock', label: 'Stock', icon: Boxes },
+    ...(backendName === 'cloud' ? [{ id: 'galerie', label: 'Galerie', icon: Images }] : []),
+    { id: 'historique', label: 'Historique', icon: History },
+    { id: 'reglages', label: 'Réglages', icon: Settings2 },
+  ];
+  return (
+    <nav className="admin-subnav" aria-label="Sections de l’administration">
+      {items.map(({ id, label, icon: Icon }) => (
+        <a key={id} href={adminLink(id)} aria-current={section === id ? 'page' : undefined}>
+          <Icon size={16} aria-hidden="true" /> {label}
+          {badges[id] > 0 && <span className="admin-subnav-badge font-mono">{badges[id]}</span>}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 export default function AdminView({
+  section = 'demandes', onSettings,
   requests, queuePositions, schedule = {}, members = [],
   spools = [], onAddSpool, onUpdateSpool, onDeleteSpool,
   onUpdate, onQuote, onPayment, onRemind, onDelete, onReorder, onReject, onDiscussion, onPrintFailure,
@@ -41,15 +66,20 @@ export default function AdminView({
     (a, b) => (b.lastMessage.sentAt?.toMillis() ?? 0) - (a.lastMessage.sentAt?.toMillis() ?? 0),
   ) : [];
 
+  const badges = { demandes: pending.length + replies.length, stock: spools.filter(isLow).length };
+
   return (
     <div>
-      <SectionHeader
-        eyebrow="/ Tableau de bord"
-        title="Administration"
-        desc="Valide, refuse, lance les impressions et suis l'historique."
-      />
+      <SectionHeader eyebrow="/ Tableau de bord" title="Administration" />
+      <AdminNav section={section} badges={badges} />
 
-      {onQueuePause && <QueuePauseSettings pausedUntil={pausedUntil} onSave={onQueuePause} />}
+      <div className="admin-panel">
+      {section === 'demandes' && (<>
+      {pausedUntil && (
+        <p className="card mb-5 p-3 text-sm text-amber-800">
+          La file est en pause. <a className="atelier-link" href={adminLink('reglages')}>Gérer la pause</a>
+        </p>
+      )}
 
       {replies.length > 0 && (
         <section className="card p-4 mb-5" aria-labelledby="latest-replies">
@@ -116,7 +146,6 @@ export default function AdminView({
         ))}
       </AdminSection>
 
-      <PrinterMonitor />
       <AdminSection
         title="En impression"
         icon={Loader}
@@ -162,21 +191,35 @@ export default function AdminView({
           </AdminCard>
         ))}
       </AdminSection>
+      </>)}
 
-      <AdminStats requests={requests} />
+      {section === 'imprimante' && <PrinterMonitor />}
 
-      <AdminSpools
-        spools={spools}
-        onAdd={onAddSpool}
-        onUpdate={onUpdateSpool}
-        onDelete={onDeleteSpool}
-      />
+      {section === 'stock' && (
+        <AdminSpools spools={spools} onAdd={onAddSpool} onUpdate={onUpdateSpool} onDelete={onDeleteSpool} />
+      )}
 
-      {backendName === 'cloud' && <AdminGallery />}
+      {section === 'galerie' && backendName === 'cloud' && <AdminGallery />}
 
-      <AdminMembers members={members} />
+      {section === 'historique' && (<>
+        <AdminStats requests={requests} />
+        <AdminHistory requests={requests} onPayment={onPayment} onDelete={onDelete} onDiscussion={onDiscussion} defaultOpen />
+      </>)}
 
-      <AdminHistory requests={requests} onPayment={onPayment} onDelete={onDelete} onDiscussion={onDiscussion} />
+      {section === 'reglages' && (<>
+        {onQueuePause && <QueuePauseSettings pausedUntil={pausedUntil} onSave={onQueuePause} />}
+        <section className="card mb-5 flex flex-wrap items-center justify-between gap-3 p-4" aria-labelledby="admin-settings-title">
+          <div>
+            <h3 id="admin-settings-title" className="font-semibold">Tarifs, promotions et notifications</h3>
+            <p className="text-sm text-zinc-500">Prix du filament et de l’heure, promotions en cours, webhook Discord ou Slack.</p>
+          </div>
+          <button type="button" className="btn btn-secondary" onClick={onSettings}>
+            <Settings2 size={16} aria-hidden="true" /> Modifier
+          </button>
+        </section>
+        <AdminMembers members={members} />
+      </>)}
+      </div>
     </div>
   );
 }

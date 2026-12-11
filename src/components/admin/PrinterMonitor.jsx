@@ -19,23 +19,46 @@ const LABELS = {
   'not-ready': 'La K2 n’est pas prête',
 };
 
+// Le suivi reste actif quand on change d’onglet de l’admin ou qu’on recharge la page.
+const TRACKING_KEY = 'k2-monitor';
+const rememberTracking = on => {
+  try {
+    if (on) localStorage.setItem(TRACKING_KEY, 'on');
+    else localStorage.removeItem(TRACKING_KEY);
+  } catch {
+    // Stockage indisponible : le suivi reste valable pour cet affichage.
+  }
+};
+const wasTracking = () => {
+  try { return localStorage.getItem(TRACKING_KEY) === 'on'; } catch { return false; }
+};
+
 const UNAVAILABLE = ['bridge-offline', 'moonraker-offline', 'moonraker-auth', 'moonraker-invalid', 'not-ready'];
 
 export default function PrinterMonitor() {
-  const [status, setStatus] = useState(null);
+  const [status, setStatus] = useState(() => (wasTracking() ? { state: 'connecting' } : null));
   const stop = useRef(null);
-  useEffect(() => () => stop.current?.(), []);
 
   const start = () => {
     stop.current?.();
+    rememberTracking(true);
     setStatus({ state: 'connecting' });
     stop.current = monitorPrinter(setStatus);
   };
   const disconnect = () => {
     stop.current?.();
     stop.current = null;
+    rememberTracking(false);
     setStatus(null);
   };
+
+  useEffect(() => {
+    if (wasTracking()) stop.current = monitorPrinter(setStatus);
+    return () => {
+      stop.current?.();
+      stop.current = null;
+    };
+  }, []);
   const live = hasLiveProgress(status);
   const unavailable = UNAVAILABLE.includes(status?.state);
   const running = status?.state === 'printing' || status?.state === 'paused';

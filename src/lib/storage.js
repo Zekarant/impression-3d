@@ -128,6 +128,7 @@ const localBackend = (() => {
     },
     loadReviewSummary: async () => ({ count: 0, average: null }),
     hasLegacyBackup: async () => false,
+    loadPublicReviewRatings: async () => [],
     // La galerie n'existe qu'en mode cloud (photos trop lourdes pour localStorage).
     subscribeGallery(onChange) {
       onChange([]);
@@ -577,6 +578,14 @@ const firestoreBackend = {
     });
     const { count: total, average: mean } = snapshot.data();
     return { count: total, average: total > 0 ? mean : null };
+  },
+
+  // Propriétaire : notes publiées et leur date (évolution dans les statistiques).
+  async loadPublicReviewRatings() {
+    const snapshot = await getDocsFromServer(collection(db, 'publicReviews'));
+    return snapshot.docs.map(entry => ({
+      rating: entry.data().rating, publishedAt: entry.data().publishedAt?.toMillis?.() ?? null,
+    }));
   },
 
   // Ancien document unique `queue/main` : sauvegarde d'avant la migration,

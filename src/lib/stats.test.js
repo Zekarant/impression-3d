@@ -21,6 +21,27 @@ describe('computeStats', () => {
     expect(s.topRequesters).toEqual([]);
   });
 
+  it('ajoute délai de retrait, taux d’échec, filament par bobine, encaissements et notes par mois', () => {
+    const s = computeStats([
+      req({ status: 'picked_up', completedAt: NOW - 10 * H, pickedUpAt: NOW - 4 * H, paid: true, paidAmount: 12, paidAt: NOW - H,
+        filamentUsed: [{ spoolId: 'black', spoolName: 'PLA noir', grams: 30 }, { spoolId: 'red', spoolName: 'PLA rouge', grams: 5 }],
+        failedAttempts: [{ startedAt: NOW - 30 * H, failedAt: NOW - 29 * H, grams: 8 }] }),
+      req({ completedAt: NOW - 2 * H, filamentUsed: [{ spoolId: 'black', spoolName: 'PLA noir', grams: 20 }] }),
+      req({ status: 'picked_up', completedAt: NOW - 3 * H }), // retrait non daté
+    ], NOW, { reviews: [{ rating: 5, publishedAt: NOW - H }, { rating: 4, publishedAt: NOW - 2 * H }, { rating: 2.5, publishedAt: NOW }] });
+    expect(s.avgPickupHours).toBe(6);
+    expect(s.coverage.pickup).toBe(1);
+    expect(s.failures).toBe(1);
+    expect(s.failureRate).toBeCloseTo(1 / 4, 8);
+    expect(s.bySpool).toEqual([
+      { key: 'black', name: 'PLA noir', count: 2, grams: 50 },
+      { key: 'red', name: 'PLA rouge', count: 1, grams: 5 },
+    ]);
+    expect(s.rating).toEqual({ average: 4.5, count: 2 });
+    expect(s.monthly[5]).toMatchObject({ paid: 12, rating: 4.5 });
+    expect(s.monthly[4]).toMatchObject({ paid: 0, rating: null });
+  });
+
   it('compte les statuts et le taux d\'acceptation (annulations exclues)', () => {
     const s = computeStats([
       req({ status: 'completed' }), req({ status: 'picked_up' }), req({ status: 'accepted' }),

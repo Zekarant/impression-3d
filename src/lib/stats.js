@@ -51,7 +51,7 @@ function lastMonths(now, months) {
       key: monthKey(d),
       label: d.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', ''),
       year: d.getFullYear(),
-      count: 0, grams: 0, hours: 0,
+      count: 0, grams: 0, hours: 0, paid: 0, ratingSum: 0, ratings: 0,
     });
   }
   return out;
@@ -64,7 +64,8 @@ function monthsForPeriod(now, months, from, to) {
   return lastMonths(end, Math.max(0, Math.min(months, span)));
 }
 
-export function computeStats(requests, now = Date.now(), { months = 6, topN = 5, from = '', to = '' } = {}) {
+// `reviews` : notes publiées [{ rating, publishedAt }] (moyenne et évolution).
+export function computeStats(requests, now = Date.now(), { months = 6, topN = 5, from = '', to = '', reviews = [] } = {}) {
   const range = dateRange(from, to);
   const finishDay = r => localDay(r.completedAt) || localDay(r.createdAt);
   const done = requests.filter(r => isDone(r) && range.includes(finishDay(r)));
@@ -82,7 +83,10 @@ export function computeStats(requests, now = Date.now(), { months = 6, topN = 5,
   let revenue = 0; let revenueKnown = 0;
   let paidCents = 0; let unpaidRevenue = 0; let payments = 0; let undatedPayments = 0;
   let leadSum = 0; let leadKnown = 0;
-  let failedHours = 0; let failedGrams = 0;
+  let failedHours = 0; let failedGrams = 0; let failedCount = 0;
+  let pickupSum = 0; let pickupKnown = 0;
+  let ratingSum = 0; let ratingCount = 0;
+  const bySpool = new Map();
 
   const monthly = range.invalid ? [] : monthsForPeriod(now, months, from, to);
   const monthIndex = new Map(monthly.map(m => [m.key, m]));
@@ -100,6 +104,18 @@ export function computeStats(requests, now = Date.now(), { months = 6, topN = 5,
     }
     if (r.completedAt && r.createdAt && r.completedAt > r.createdAt) {
       leadSum += r.completedAt - r.createdAt; leadKnown++;
+    }
+    if (r.status === 'picked_up' && r.completedAt && r.pickedUpAt > r.completedAt) {
+      pickupSum += r.pickedUpAt - r.completedAt; pickupKnown++;
+    }
+    // Filament pesé par bobine (couleur) : seulement les consommations enregistrées.
+    for (const used of r.filamentUsed ?? []) {
+      const grams = Number(used.grams);
+      if (!(grams > 0)) continue;
+      const key = used.spoolId || used.spoolName || 'inconnue';
+      const spool = bySpool.get(key) || { key, name: used.spoolName || 'Bobine supprimée', count: 0, grams: 0 };
+      spool.count += 1; spool.grams += grams;
+      bySpool.set(key, spool);
     }
 
     const month = monthIndex.get(finishDay(r).slice(0, 7));
@@ -125,7 +141,11 @@ export function computeStats(requests, now = Date.now(), { months = 6, topN = 5,
     if (amount !== null) {
       const day = localDay(r.paidAt);
       if (!day) undatedPayments++;
-      if (range.includes(day)) { paidCents += Math.round(amount * 100); payments++; }
+      if (range.includes(day)) {
+        paidCents += Math.round(amount * 100); payments++;
+        const month = day && monthIndex.get(day.slice(0, 7));
+        if (month) month.paid += Math.round(amount * 100);
+      }
     }
 
     for (const attempt of r.failedAttempts ?? []) {
@@ -136,14 +156,24 @@ export function computeStats(requests, now = Date.now(), { months = 6, topN = 5,
         ? attempt.grams : totalFilamentGrams(attempt.filamentUsed);
       failedHours += h;
       failedGrams += g;
+      failedCount += 1;
       const month = monthIndex.get(day.slice(0, 7));
       if (month) { month.hours += h; month.grams += g; }
     }
   }
 
+  for (const review of reviews) {
+    const day = localDay(review.publishedAt);
+    if (!Number.isInteger(review.rating) || !day || !range.includes(day)) continue;
+    ratingSum += review.rating; ratingCount++;
+    const month = monthIndex.get(day.slice(0, 7));
+    if (month) { month.ratingSum += review.rating; month.ratings++; }
+  }
+
   const rank = (map) => [...map.values()]
     .map((x) => ({ ...x, grams: round1(x.grams) }))
     .sort((a, b) => b.count - a.count || b.grams - a.grams);
+  const attempts = done.length + failedCount;
 
   return {
     totals: {
@@ -165,6 +195,13 @@ export function computeStats(requests, now = Date.now(), { months = 6, topN = 5,
     unpaidRevenue: Math.round(unpaidRevenue * 100) / 100,
     // Délai moyen création → fin, en heures. null tant qu'aucune demande n'a de completedAt.
     avgLeadTimeHours: leadKnown > 0 ? round1(leadSum / leadKnown / HOUR) : null,
+    // Délai moyen fin d'impression → retrait, en heures (retraits datés seulement).
+    avgPickupHours: pickupKnown > 0 ? round1(pickupSum / pickupKnown / HOUR) : null,
+    // Tentatives échouées sur l'ensemble des tentatives (réussies + échouées), 0..1.
+    failures: failedCount,
+    failureRate: attempts > 0 ? failedCount / attempts : null,
+    // Note moyenne des avis publiés sur la période.
+    rating: ratingCount > 0 ? { average: Math.round(ratingSum / ratingCount * 10) / 10, count: ratingCount } : null,
     // Sur combien de demandes terminées chaque total repose (le reste n'a pas de donnée).
     coverage: {
       done: done.length,
@@ -172,11 +209,17 @@ export function computeStats(requests, now = Date.now(), { months = 6, topN = 5,
       grams: gramsKnown, gramsMeasured,
       revenue: revenueKnown,
       leadTime: leadKnown,
+      pickup: pickupKnown,
       payments,
       undatedPayments,
     },
-    monthly: monthly.map((m) => ({ ...m, grams: round1(m.grams), hours: round1(m.hours) })),
+    monthly: monthly.map(({ ratingSum: sum, ratings, paid, ...m }) => ({
+      ...m, grams: round1(m.grams), hours: round1(m.hours), paid: paid / 100,
+      rating: ratings > 0 ? Math.round(sum / ratings * 10) / 10 : null,
+    })),
     byMaterial: rank(byMaterial),
+    bySpool: [...bySpool.values()].map(x => ({ ...x, grams: round1(x.grams) }))
+      .sort((a, b) => b.grams - a.grams || b.count - a.count),
     topRequesters: rank(byPerson).slice(0, topN),
   };
 }

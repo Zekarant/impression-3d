@@ -2,7 +2,7 @@
 // Logique métier déléguée à useRequests / useAuth / useToast,
 // rendu délégué aux composants Header / Footer / views / modals.
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 
 import { useRequests } from './hooks/useRequests';
 import { useAuth } from './hooks/useAuth';
@@ -20,7 +20,8 @@ import HomeView from './components/views/HomeView';
 import PricingView from './components/views/PricingView';
 import GalleryView from './components/views/GalleryView';
 import MyRequestsView from './components/views/MyRequestsView';
-import AdminView from './components/views/AdminView';
+// Réservés au propriétaire : chargés seulement quand il en a besoin.
+const AdminView = lazy(() => import('./components/views/AdminView'));
 import SubmissionForm from './components/forms/SubmissionForm';
 import AuthGate from './components/auth/AuthGate';
 
@@ -32,10 +33,10 @@ import AdminGate from './components/auth/AdminGate';
 const LOCAL_ADMIN_KEY = 'impression3d_local_admin';
 import ConfirmModal from './components/modals/ConfirmModal';
 import RejectModal from './components/modals/RejectModal';
-import SettingsModal from './components/modals/SettingsModal';
-import CompleteModal from './components/modals/CompleteModal';
-import QuoteModal from './components/modals/QuoteModal';
-import PaymentModal from './components/modals/PaymentModal';
+const SettingsModal = lazy(() => import('./components/modals/SettingsModal'));
+const CompleteModal = lazy(() => import('./components/modals/CompleteModal'));
+const QuoteModal = lazy(() => import('./components/modals/QuoteModal'));
+const PaymentModal = lazy(() => import('./components/modals/PaymentModal'));
 import RequestDiscussionModal from './components/modals/RequestDiscussionModal';
 import EditRequestModal from './components/modals/EditRequestModal';
 import { formatEuros } from './lib/utils';
@@ -370,6 +371,7 @@ export default function PrintQueueApp() {
           <AdminGate auth={auth} canAdmin={canAdmin} whitelistEnabled={ADMIN_WHITELIST_ENABLED} onLocalUnlock={handleAdminToggle} />
         )}
         {tab === 'admin' && isAdmin && (
+          <Suspense fallback={<p role="status" className="card p-8 text-center font-mono text-sm text-zinc-400">CHARGEMENT…</p>}>
           <AdminView
             section={adminSection}
             onSettings={() => setShowSettings(true)}
@@ -396,6 +398,7 @@ export default function PrintQueueApp() {
             onReorder={reorderQueue}
             onReject={(id) => setRejectingId(id)}
           />
+          </Suspense>
         )}
       </main>
 
@@ -448,6 +451,7 @@ export default function PrintQueueApp() {
         />
       )}
 
+      <Suspense fallback={null}>
       {quoteSource && isAdmin && (
         <QuoteModal
           request={quoteSource}
@@ -488,6 +492,7 @@ export default function PrintQueueApp() {
           onClose={() => setShowSettings(false)}
         />
       )}
+      </Suspense>
 
       <Toast toast={toast} />
     </div>

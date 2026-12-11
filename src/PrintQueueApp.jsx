@@ -44,7 +44,7 @@ export default function PrintQueueApp() {
   // lire/écrire les données réservées au propriétaire.
   const canAdmin = auth.enabled && auth.user?.emailVerified === true && isAdminEmail(auth.user.email);
   const {
-    data, loading, publicQueue, queuePositions, schedule, pausedUntil, spools, stockColors, stats, unseenCount,
+    data, loading, publicQueue, publicReviews, queuePositions, schedule, pausedUntil, spools, stockColors, stats, unseenCount,
     addRequest, updateRequest, editRequest, recordPrintOutcome, deleteRequest, cancelRequest, moveRequest, reorderQueue, notifyServerEvent,
     addSpool, updateSpool, deleteSpool,
     setAdminPin, markAdminSeen, setWebhookUrl, setPricing, setQueuePause,
@@ -319,7 +319,7 @@ export default function PrintQueueApp() {
       />
 
       <main className="atelier-container py-8 sm:py-10">
-        {tab === 'home' && <HomeView stats={stats} pausedUntil={pausedUntil} promotions={promotions} />}
+        {tab === 'home' && <HomeView stats={stats} pausedUntil={pausedUntil} promotions={promotions} reviews={publicReviews} />}
         {tab === 'pricing' && <PricingView pricing={data.pricing} promotions={promotions} />}
         {tab === 'queue' && (
           <QueueView

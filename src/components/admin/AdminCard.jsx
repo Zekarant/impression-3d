@@ -127,7 +127,7 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
             </button>}
           </div>
           {dialog === 'audit' && <StatusAuditModal request={req} onClose={() => setDialog(null)} />}
-          {dialog === 'feedback' && canViewFeedback && <PrintFeedbackModal request={req} readOnly onClose={() => setDialog(null)} />}
+          {dialog === 'feedback' && canViewFeedback && <PrintFeedbackModal request={req} readOnly canPublish onClose={() => setDialog(null)} />}
         </div>
         <div className="shrink-0">{children}</div>
       </div>

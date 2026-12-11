@@ -185,6 +185,8 @@ export function useRequests({ admin = false, ownerUid } = {}) {
     return positions;
   }, [publicQueue]);
 
+  const publicReviews = data.publicReviews ?? [];
+
   const stats = useMemo(() => ({
     total:     publicQueue.length,
     pending:   publicQueue.filter(r => r.status === 'pending').length,
@@ -218,6 +220,7 @@ export function useRequests({ admin = false, ownerUid } = {}) {
   return {
     data,
     publicQueue,
+    publicReviews,
     loading,
     queuePositions,
     schedule,

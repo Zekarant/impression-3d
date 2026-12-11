@@ -383,7 +383,7 @@ describe('retour privé sur impression', () => {
     await assertFails(setDoc(feedback(ada()), review));
     await changeRequest(admin(), 'r1', { status: 'picked_up' });
     for (const invalid of [{ rating: 0 }, { rating: 6 }, { rating: 4.5 }, { rating: '4' },
-      { comment: 123 }, { comment: 'x'.repeat(1001) }, { updatedAt: 1 }, { isPublic: true }]) {
+      { comment: 123 }, { comment: 'x'.repeat(1001) }, { updatedAt: 1 }, { isPublic: true }, { shareConsent: 'oui' }]) {
       await assertFails(setDoc(feedback(ada()), { ...review, ...invalid }));
     }
     await assertFails(setDoc(doc(ada(), 'requests', 'r1', 'feedback', 'other'), review));
@@ -396,6 +396,63 @@ describe('retour privé sur impression', () => {
     await assertSucceeds(storage.deleteRequest('r1'));
     expect((await getDoc(feedback(admin()))).exists()).toBe(false);
     await assertFails(getDoc(feedback(ada())));
+  });
+});
+
+describe('avis publiés sur l’accueil', () => {
+  const review = (db, id = 'r1') => doc(db, 'publicReviews', id);
+  const published = { rating: 5, comment: 'Parfait', publishedAt: serverTimestamp() };
+
+  async function seedFeedback(shareConsent) {
+    await seedRequest({ status: 'picked_up' });
+    await seed(db => setDoc(doc(db, 'requests', 'r1', 'feedback', 'print'),
+      { rating: 5, comment: 'Parfait', shareConsent, updatedAt: serverTimestamp() }));
+  }
+
+  it('publie un retour consenti, lisible par tous sans donnée personnelle', async () => {
+    await seedFeedback(true);
+    stockContext.db = admin();
+    await assertSucceeds(storage.publishReview('r1'));
+    const data = (await getDoc(review(anon()))).data();
+    expect(Object.keys(data).sort()).toEqual(['comment', 'publishedAt', 'rating']);
+    await assertSucceeds(getDocs(collection(anon(), 'publicReviews')));
+    stockContext.db = ada();
+    expect(await storage.loadFeedback('r1')).toMatchObject({ shareConsent: true, published: true });
+  });
+
+  it('sans consentement, ne publie que la note', async () => {
+    await seedFeedback(false);
+    stockContext.db = admin();
+    await assertFails(setDoc(review(admin()), published));
+    await assertSucceeds(storage.publishReview('r1'));
+    expect((await getDoc(review(anon()))).data()).toMatchObject({ rating: 5, comment: '' });
+  });
+
+  it('refuse la publication par un autre que l’admin ou avec un contenu modifié', async () => {
+    await seedFeedback(true);
+    for (const db of [anon(), ada(), bob(), fakeAdmin()]) await assertFails(setDoc(review(db), published));
+    for (const invalid of [{ rating: 4 }, { comment: 'Autre' }, { publishedAt: 1 }, { firstName: 'Ada' }]) {
+      await assertFails(setDoc(review(admin()), { ...published, ...invalid }));
+    }
+    await assertFails(setDoc(review(admin(), 'r2'), published));
+    await assertSucceeds(setDoc(review(admin()), published));
+  });
+
+  it('retire l’avis quand l’auteur modifie son retour, et le supprime avec la demande', async () => {
+    await seedFeedback(true);
+    await setDoc(review(admin()), published);
+    await assertFails(deleteDoc(review(bob())));
+    stockContext.db = ada();
+    await assertSucceeds(storage.saveFeedback('r1', 5, 'Parfait', false));
+    expect((await getDoc(review(anon()))).exists()).toBe(false);
+    expect(await storage.loadFeedback('r1')).toMatchObject({ shareConsent: false, published: false });
+    await assertFails(setDoc(review(admin()), published));
+
+    await assertSucceeds(storage.saveFeedback('r1', 5, 'Parfait', true));
+    await assertSucceeds(setDoc(review(admin()), published));
+    stockContext.db = admin();
+    await assertSucceeds(storage.deleteRequest('r1'));
+    expect((await getDoc(review(anon()))).exists()).toBe(false);
   });
 });
 

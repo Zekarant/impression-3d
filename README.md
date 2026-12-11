@@ -234,6 +234,7 @@ Le workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaqu
      | `config/public` (tarifs) | publique | propriétaire |
      | `privateFiles/{id}` et fragments | auteur et propriétaire | création pour soi, modification et suppression réservées au propriétaire |
      | `files/{id}` et fragments historiques | propriétaire, puis auteur si le fichier peut lui être attribué | propriétaire |
+     | `publicReviews/{id}` (avis de l'accueil) | publique | publication par le propriétaire : la note, et le commentaire seulement si l'auteur l'accepte ; retrait par l'auteur ou le propriétaire |
      | `users/{uid}` | soi-même ou propriétaire | soi-même |
      | `queue/main` (ancien format) | propriétaire | aucune |
 

@@ -278,6 +278,22 @@ body {
   margin-block: 1rem 1.25rem;
 }
 
+.atelier-home-reviews {
+  padding-top: 1.35rem;
+  border-top: 1px solid var(--atelier-border);
+}
+
+.atelier-home-reviews ul { display: grid; gap: 0.75rem; margin-top: 1rem; }
+.atelier-home-reviews li {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--atelier-border);
+  border-radius: 0.65rem;
+  background: var(--atelier-surface);
+}
+.atelier-home-reviews blockquote { color: var(--atelier-ink); line-height: 1.55; font-size: 0.925rem; }
+
 .atelier-home-steps li { display: flex; align-items: flex-start; gap: 0.75rem; }
 .atelier-home-steps p { margin-top: 0.15rem; color: var(--atelier-muted); }
 .atelier-step-number {

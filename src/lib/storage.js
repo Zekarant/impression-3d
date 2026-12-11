@@ -6,6 +6,7 @@
 //      sécurité par rôle (voir firestore.rules) :
 //        requests/{id}     une demande privée     (auteur et admin)
 //        publicQueue/{id}  statut et délais       (lecture publique)
+//        publicReviews/{id} avis anonyme consenti, choisi par l'admin (lecture publique)
 //        spools/{id}       une bobine            (admin)
 //        config/public     { pricing, stockColors, queuePausedUntil } (lecture publique)
 //        config/private    { webhookUrl, lastAdminSeen } (admin)
@@ -23,7 +24,7 @@
 //   setConfig(patch)                   pricing | queuePausedUntil | webhookUrl | lastAdminSeen | adminPin
 
 import {
-  collection, doc, onSnapshot, query, orderBy, where, limit, setDoc, getDoc,
+  collection, doc, onSnapshot, query, orderBy, where, limit, setDoc, getDoc, deleteDoc,
   writeBatch, serverTimestamp, getDocFromServer, getDocsFromServer, runTransaction,
 } from 'firebase/firestore';
 import { auth, db, isFirebaseEnabled } from '../firebase/config';
@@ -36,7 +37,7 @@ import { assertRequestVersion, requestEditPatch } from './request-edits';
 import { buildPrintOutcome } from './print-outcome';
 import { assertPaymentVersion } from './payments';
 import { applyLocalStatusChange, statusAuditEntry } from './status-audit';
-import { buildFeedback } from './feedback';
+import { buildFeedback, buildPublicReview, HOME_REVIEW_LIMIT } from './feedback';
 
 const LOCAL_KEY = 'creality_k2_queue_v1';
 export const MAX_MESSAGE_LENGTH = 1000;
@@ -44,6 +45,7 @@ export const MAX_MESSAGE_LENGTH = 1000;
 const DEFAULT_STATE = {
   requests: [],
   publicQueue: [],
+  publicReviews: [],
   spools: [],
   adminPin: null,
   webhookUrl: '',
@@ -227,6 +229,7 @@ const photoRef = (id) => doc(db, 'requests', id, 'photos', 'completion');
 const messagesRef = (id) => collection(db, 'requests', id, 'messages');
 const statusHistoryRef = (id) => collection(db, 'requests', id, 'statusHistory');
 const feedbackRef = (id) => doc(db, 'requests', id, 'feedback', 'print');
+const publicReviewRef = (id) => doc(db, 'publicReviews', id);
 
 function writeCloudRequest(transaction, id, current, patch, photo) {
   let next = patch;
@@ -392,6 +395,15 @@ const firestoreBackend = {
       emit();
     }, 'publicQueue');
 
+    // Ne bloque pas le premier rendu : l'accueil s'affiche sans les avis.
+    listen(query(collection(db, 'publicReviews'), orderBy('publishedAt', 'desc'), limit(HOME_REVIEW_LIMIT)), (snap) => {
+      state.publicReviews = snap.docs.map(d => {
+        const { rating, comment, publishedAt } = d.data({ serverTimestamps: 'estimate' });
+        return { id: d.id, rating, comment, publishedAt: publishedAt?.toMillis() ?? null };
+      });
+      emit();
+    }, 'publicReviews');
+
     if (admin || ownerUid) {
       const requests = collection(db, 'requests');
       listen(admin ? requests : query(requests, where('ownerUid', '==', ownerUid)), (snap) => {
@@ -501,6 +513,7 @@ const firestoreBackend = {
     batch.delete(publicQueueRef(id));
     batch.delete(photoRef(id));
     batch.delete(feedbackRef(id));
+    batch.delete(publicReviewRef(id));
     await batch.commit();
     try {
       await Promise.all([deleteRequestEntries(messagesRef(id)), deleteRequestEntries(statusHistoryRef(id))]);
@@ -519,16 +532,33 @@ const firestoreBackend = {
   },
 
   async loadFeedback(id) {
-    const snapshot = await getDocFromServer(feedbackRef(id));
+    const [snapshot, review] = await Promise.all([
+      getDocFromServer(feedbackRef(id)), getDocFromServer(publicReviewRef(id)),
+    ]);
     if (!snapshot.exists()) return null;
-    const { rating, comment, updatedAt } = snapshot.data();
-    return { rating, comment, updatedAt: updatedAt?.toMillis() ?? null };
+    const { rating, comment, updatedAt, shareConsent = false } = snapshot.data();
+    return { rating, comment, shareConsent, published: review.exists(), updatedAt: updatedAt?.toMillis() ?? null };
   },
 
-  async saveFeedback(id, rating, comment) {
-    const feedback = buildFeedback(rating, comment);
-    await setDoc(feedbackRef(id), { ...feedback, updatedAt: serverTimestamp() });
-    return feedback;
+  // Toute modification retire l'avis de l'accueil : le propriétaire publie
+  // de nouveau la version à jour s'il le souhaite.
+  async saveFeedback(id, rating, comment, shareConsent = false) {
+    const feedback = buildFeedback(rating, comment, shareConsent);
+    const batch = writeBatch(db);
+    batch.set(feedbackRef(id), { ...feedback, updatedAt: serverTimestamp() });
+    batch.delete(publicReviewRef(id));
+    await batch.commit();
+    return { ...feedback, published: false };
+  },
+
+  async publishReview(id) {
+    const snapshot = await getDocFromServer(feedbackRef(id));
+    const review = buildPublicReview(snapshot.exists() ? snapshot.data() : null);
+    await setDoc(publicReviewRef(id), { ...review, publishedAt: serverTimestamp() });
+  },
+
+  unpublishReview(id) {
+    return deleteDoc(publicReviewRef(id));
   },
 
   subscribeMessages(id, onChange, onError) {

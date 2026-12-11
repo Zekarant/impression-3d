@@ -8,16 +8,19 @@ import Modal from '../ui/Modal';
 
 const SCORES = [1, 2, 3, 4, 5];
 
-export default function PrintFeedbackModal({ request, readOnly = false, onClose }) {
+export default function PrintFeedbackModal({ request, readOnly = false, canPublish = false, onClose }) {
   const fieldId = useId();
   const [feedback, setFeedback] = useState(undefined);
   const [editing, setEditing] = useState(false);
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
+  const [shareConsent, setShareConsent] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -32,6 +35,7 @@ export default function PrintFeedbackModal({ request, readOnly = false, onClose 
   const edit = () => {
     setRating(feedback.rating);
     setComment(feedback.comment);
+    setShareConsent(feedback.shareConsent);
     setSaved(false);
     setSaveError(false);
     setEditing(true);
@@ -43,14 +47,29 @@ export default function PrintFeedbackModal({ request, readOnly = false, onClose 
     setSaving(true);
     setSaveError(false);
     try {
-      const written = await storage.saveFeedback(request.id, rating, comment);
-      setFeedback(written);
+      const written = await storage.saveFeedback(request.id, rating, comment, shareConsent);
+      setFeedback({ ...written, updatedAt: Date.now() });
       setEditing(false);
       setSaved(true);
     } catch {
       setSaveError(true);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const togglePublished = async () => {
+    if (!canPublish || publishing) return;
+    setPublishing(true);
+    setPublishError(false);
+    try {
+      if (feedback.published) await storage.unpublishReview(request.id);
+      else await storage.publishReview(request.id);
+      setFeedback(current => ({ ...current, published: !current.published }));
+    } catch {
+      setPublishError(true);
+    } finally {
+      setPublishing(false);
     }
   };
 
@@ -67,7 +86,7 @@ export default function PrintFeedbackModal({ request, readOnly = false, onClose 
         <p role="status" className="text-sm text-stone-600">Chargement du retour…</p>
       ) : editing ? (
         <form className="space-y-4" onSubmit={submit}>
-          <p className="text-sm text-stone-600">Ton retour est visible par toi et le propriétaire du site.</p>
+          <p className="text-sm text-stone-600">Ta note peut être affichée sur la page d’accueil, sans ton nom. Ton commentaire reste entre toi et le propriétaire du site, sauf si tu acceptes qu’il soit affiché ci-dessous.</p>
           <fieldset disabled={saving}>
             <legend className="mb-2 text-sm font-semibold">Ta note sur 5</legend>
             <div className="grid grid-cols-5 gap-1.5">
@@ -87,6 +106,14 @@ export default function PrintFeedbackModal({ request, readOnly = false, onClose 
             <textarea id={`${fieldId}-comment`} className="field" rows={4} maxLength={MAX_FEEDBACK_LENGTH}
               placeholder="Que penses-tu du résultat ?" value={comment} disabled={saving} onChange={event => setComment(event.target.value)} />
           </Field>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 size-4 accent-violet-700" checked={shareConsent} disabled={saving}
+              onChange={event => setShareConsent(event.target.checked)} />
+            <span>J’accepte que mon commentaire soit aussi affiché sans mon nom sur la page d’accueil.</span>
+          </label>
+          {feedback?.published && (
+            <p className="text-sm text-stone-600">Ton avis est sur l’accueil. L’enregistrer à nouveau le retire jusqu’à ce que le propriétaire le publie de nouveau.</p>
+          )}
           {saveError && <p role="alert" className="text-sm text-rose-700">Le retour n’a pas pu être enregistré. Réessaie.</p>}
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>Fermer</button>
@@ -108,7 +135,12 @@ export default function PrintFeedbackModal({ request, readOnly = false, onClose 
             </div>
             {feedback.comment && <p className="whitespace-pre-wrap text-sm text-stone-800 [overflow-wrap:anywhere]">{feedback.comment}</p>}
           </div>
+          <p className="mt-2 text-sm text-stone-600">
+            {feedback.published ? 'Affiché sur l’accueil' : 'Pas affiché sur l’accueil'}
+            {feedback.shareConsent ? ', commentaire compris.' : ' (note seule : affichage du commentaire non accepté).'}
+          </p>
           {saved && <p role="status" className="mt-2 text-sm text-emerald-800">Retour enregistré.</p>}
+          {publishError && <p role="alert" className="mt-2 text-sm text-rose-700">La publication n’a pas pu être modifiée. Réessaie.</p>}
         </>
       ) : (
         <p className="rounded-xl bg-stone-50 p-4 text-sm text-stone-600">Aucun retour pour cette impression.</p>
@@ -116,6 +148,11 @@ export default function PrintFeedbackModal({ request, readOnly = false, onClose 
       {!editing && (
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           {!readOnly && feedback && <button type="button" className="btn btn-secondary" onClick={edit}>Modifier mon retour</button>}
+          {canPublish && feedback && (
+            <button type="button" className={feedback.published ? 'btn btn-secondary' : 'btn btn-primary'} disabled={publishing} onClick={togglePublished}>
+              {publishing ? 'Mise à jour…' : feedback.published ? 'Retirer de l’accueil' : 'Publier sur l’accueil'}
+            </button>
+          )}
           <button type="button" className="btn btn-secondary" onClick={onClose}>Fermer</button>
         </div>
       )}

@@ -260,9 +260,10 @@ service cloud.firestore {
           let feedback = request.resource.data;
           return signedIn() && original is map && original.ownerUid == request.auth.uid
             && original.status == 'picked_up'
-            && feedback.keys().hasOnly(['rating', 'comment', 'updatedAt'])
+            && feedback.keys().hasOnly(['rating', 'comment', 'shareConsent', 'updatedAt'])
             && feedback.rating is int && feedback.rating >= 1 && feedback.rating <= 5
             && feedback.comment is string && feedback.comment.size() <= 1000
+            && feedback.get('shareConsent', false) is bool
             && feedback.updatedAt == request.time;
         }
 
@@ -307,6 +308,26 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if signedIn() && canPublishQueueEntry(requestId);
       allow delete: if isAdmin();
+    }
+
+    // Avis affichés sur l'accueil : copie anonyme d'un retour, publiée par le
+    // propriétaire. La note est toujours publiable ; le commentaire seulement si
+    // l'auteur l'a accepté. Le contenu doit correspondre au retour actuel.
+    // L'auteur peut le retirer.
+    match /publicReviews/{requestId} {
+      function canPublishReview() {
+        let feedback = get(/databases/$(database)/documents/requests/$(requestId)/feedback/print).data;
+        let review = request.resource.data;
+        return isAdmin() && feedback is map
+          && review.keys().hasOnly(['rating', 'comment', 'publishedAt'])
+          && review.rating == feedback.rating
+          && review.comment == (feedback.get('shareConsent', false) == true ? feedback.comment : '')
+          && review.publishedAt == request.time;
+      }
+
+      allow read: if true;
+      allow create, update: if canPublishReview();
+      allow delete: if isAdmin() || ownsRequest(requestId);
     }
 
     match /pushSubscriptions/{uid}/devices/{deviceId} {

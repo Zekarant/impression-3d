@@ -1,4 +1,4 @@
-import { Printer, Lock, Unlock, Settings2, LogIn, LogOut, ListOrdered, Plus, User, LayoutDashboard, House, Euro } from 'lucide-react';
+import { Printer, Lock, Unlock, Settings2, LogIn, LogOut, ListOrdered, Plus, User, LayoutDashboard, House, Euro, Images } from 'lucide-react';
 import { VIEW_LINKS } from '../../constants/views';
 import StatCell from '../ui/StatCell';
 import TabButton from '../ui/TabButton';
@@ -7,6 +7,7 @@ const navigation = [
   { view: 'home', label: 'Accueil', icon: House },
   { view: 'new', label: 'Nouvelle demande', icon: Plus },
   { view: 'pricing', label: 'Tarifs', icon: Euro },
+  { view: 'gallery', label: 'Galerie', icon: Images },
   { view: 'queue', label: "File d’attente", icon: ListOrdered },
   { view: 'mine', label: 'Mes demandes', icon: User },
 ];

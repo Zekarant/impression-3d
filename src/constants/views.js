@@ -3,6 +3,7 @@ export const VIEW_LINKS = {
   queue: '#file',
   new: '#nouvelle-demande',
   pricing: '#tarifs',
+  gallery: '#galerie',
   mine: '#mes-demandes',
   admin: '#admin',
 };

@@ -24,7 +24,7 @@
 //   setConfig(patch)                   pricing | queuePausedUntil | webhookUrl | lastAdminSeen | adminPin
 
 import {
-  collection, doc, onSnapshot, query, orderBy, where, limit, setDoc, getDoc, deleteDoc,
+  collection, doc, onSnapshot, query, orderBy, where, limit, setDoc, getDoc, deleteDoc, updateDoc,
   writeBatch, serverTimestamp, getDocFromServer, getDocsFromServer, runTransaction,
 } from 'firebase/firestore';
 import { auth, db, isFirebaseEnabled } from '../firebase/config';
@@ -38,6 +38,7 @@ import { buildPrintOutcome } from './print-outcome';
 import { assertPaymentVersion } from './payments';
 import { applyLocalStatusChange, statusAuditEntry } from './status-audit';
 import { buildFeedback, buildPublicReview, HOME_REVIEW_LIMIT } from './feedback';
+import { buildGalleryText } from './gallery';
 
 const LOCAL_KEY = 'creality_k2_queue_v1';
 export const MAX_MESSAGE_LENGTH = 1000;
@@ -123,6 +124,11 @@ const localBackend = (() => {
     deleteRequest: (id) => mutate((s) => ({ ...s, requests: s.requests.filter((r) => r.id !== id) })),
     subscribeStatusHistory(id, onChange) {
       return this.subscribe({}, state => onChange(state.requests.find(r => r.id === id)?.statusHistory ?? []));
+    },
+    // La galerie n'existe qu'en mode cloud (photos trop lourdes pour localStorage).
+    subscribeGallery(onChange) {
+      onChange([]);
+      return () => {};
     },
     swapRequests: (idA, idB) => mutate((s) => {
       const requests = [...s.requests];
@@ -230,6 +236,7 @@ const messagesRef = (id) => collection(db, 'requests', id, 'messages');
 const statusHistoryRef = (id) => collection(db, 'requests', id, 'statusHistory');
 const feedbackRef = (id) => doc(db, 'requests', id, 'feedback', 'print');
 const publicReviewRef = (id) => doc(db, 'publicReviews', id);
+const galleryPhotoRef = (id) => doc(db, 'galleryPhotos', id);
 
 function writeCloudRequest(transaction, id, current, patch, photo) {
   let next = patch;
@@ -559,6 +566,44 @@ const firestoreBackend = {
 
   unpublishReview(id) {
     return deleteDoc(publicReviewRef(id));
+  },
+
+  // ---- Galerie publique (vignette dans `gallery`, photo complète à part) ----
+
+  subscribeGallery(onChange, onError) {
+    return onSnapshot(query(collection(db, 'gallery'), orderBy('createdAt', 'desc')), (snapshot) => {
+      onChange(snapshot.docs.map(entry => {
+        const { title, description, thumb, createdAt } = entry.data({ serverTimestamps: 'estimate' });
+        return { id: entry.id, title, description, thumb, createdAt: createdAt?.toMillis() ?? null };
+      }));
+    }, onError);
+  },
+
+  async loadGalleryPhoto(id) {
+    const image = (await getDoc(galleryPhotoRef(id))).data()?.image;
+    if (typeof image !== 'string') throw new Error('Photo introuvable.');
+    return image;
+  },
+
+  async addGalleryItem({ title, description }, { thumb, image }) {
+    const text = buildGalleryText(title, description);
+    const ref = doc(collection(db, 'gallery'));
+    const batch = writeBatch(db);
+    batch.set(ref, { ...text, thumb, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    batch.set(galleryPhotoRef(ref.id), { image });
+    await batch.commit();
+    return ref.id;
+  },
+
+  updateGalleryItem(id, { title, description }) {
+    return updateDoc(doc(db, 'gallery', id), { ...buildGalleryText(title, description), updatedAt: serverTimestamp() });
+  },
+
+  deleteGalleryItem(id) {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'gallery', id));
+    batch.delete(galleryPhotoRef(id));
+    return batch.commit();
   },
 
   subscribeMessages(id, onChange, onError) {

@@ -330,6 +330,47 @@ service cloud.firestore {
       allow delete: if isAdmin() || ownsRequest(requestId);
     }
 
+    // Galerie publique, gérée par le propriétaire.
+    //   gallery/{id}       titre, description et vignette JPEG (liste)
+    //   galleryPhotos/{id} photo complète, écrite avec sa fiche
+    function isJpegData(value, maxSize) {
+      return value is string && value.size() <= maxSize
+        && value.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$');
+    }
+
+    function galleryPhotoPath(id) {
+      return /databases/$(database)/documents/galleryPhotos/$(id);
+    }
+
+    match /gallery/{itemId} {
+      function validGalleryText(d) {
+        return d.title is string && d.title.size() >= 1 && d.title.size() <= 120
+          && d.description is string && d.description.size() <= 2000
+          && d.updatedAt == request.time;
+      }
+
+      allow read: if true;
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['title', 'description', 'thumb', 'createdAt', 'updatedAt'])
+        && validGalleryText(request.resource.data)
+        && isJpegData(request.resource.data.thumb, 150000)
+        && request.resource.data.createdAt == request.time
+        && existsAfter(galleryPhotoPath(itemId));
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'description', 'updatedAt'])
+        && validGalleryText(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /galleryPhotos/{itemId} {
+      allow get: if true;
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['image'])
+        && isJpegData(request.resource.data.image, 800000)
+        && existsAfter(/databases/$(database)/documents/gallery/$(itemId));
+      allow delete: if isAdmin();
+    }
+
     match /pushSubscriptions/{uid}/devices/{deviceId} {
       function ownsDevice() {
         return signedIn() && request.auth.uid == uid;

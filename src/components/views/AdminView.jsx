@@ -15,6 +15,8 @@ import QueuePauseSettings from '../admin/QueuePauseSettings';
 import AdminQueue from '../admin/AdminQueue';
 import AdminHistory from '../admin/AdminHistory';
 import PrinterMonitor from '../admin/PrinterMonitor';
+import AdminGallery from '../admin/AdminGallery';
+import { backendName } from '../../lib/storage';
 import { compareQueueOrder } from '../../lib/queue-order';
 import { canManagePayment } from '../../lib/payments';
 
@@ -169,6 +171,8 @@ export default function AdminView({
         onUpdate={onUpdateSpool}
         onDelete={onDeleteSpool}
       />
+
+      {backendName === 'cloud' && <AdminGallery />}
 
       <AdminMembers members={members} />
 

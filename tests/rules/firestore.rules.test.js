@@ -456,6 +456,52 @@ describe('avis publiés sur l’accueil', () => {
   });
 });
 
+describe('galerie publique', () => {
+  const JPEG = 'data:image/jpeg;base64,/9j/AAAA';
+  const photos = { thumb: JPEG, image: JPEG };
+  const item = (db, id) => doc(db, 'gallery', id);
+
+  it('laisse l’admin ajouter, modifier et supprimer une photo, lisible par tous', async () => {
+    stockContext.db = admin();
+    const id = await storage.addGalleryItem({ title: ' Vase ', description: 'PLA soie' }, photos);
+    const unsubscribe = await new Promise(resolve => {
+      const stop = storage.subscribeGallery(items => {
+        if (items.length) { expect(items[0]).toMatchObject({ id, title: 'Vase', description: 'PLA soie', thumb: JPEG }); resolve(stop); }
+      });
+    });
+    unsubscribe();
+    await assertSucceeds(getDocs(collection(anon(), 'gallery')));
+    await assertSucceeds(getDoc(doc(anon(), 'galleryPhotos', id)));
+    await assertSucceeds(storage.updateGalleryItem(id, { title: 'Vase torsadé', description: '' }));
+    expect((await getDoc(item(anon(), id))).data()).toMatchObject({ title: 'Vase torsadé', description: '' });
+    await assertSucceeds(storage.deleteGalleryItem(id));
+    expect((await getDoc(item(anon(), id))).exists()).toBe(false);
+    expect((await getDoc(doc(anon(), 'galleryPhotos', id))).exists()).toBe(false);
+  });
+
+  it('refuse les écritures des autres, les fiches sans photo et les données invalides', async () => {
+    const write = (db, id, data = {}, image = JPEG) => {
+      const batch = writeBatch(db);
+      batch.set(item(db, id), { title: 'Vase', description: '', thumb: JPEG,
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...data });
+      if (image !== null) batch.set(doc(db, 'galleryPhotos', id), { image });
+      return batch.commit();
+    };
+    for (const db of [anon(), ada(), fakeAdmin()]) await assertFails(write(db, 'g1'));
+    await assertFails(write(admin(), 'g1', {}, null));
+    await assertFails(write(admin(), 'g1', {}, 'data:image/png;base64,AAAA'));
+    for (const invalid of [{ title: '' }, { title: 'x'.repeat(121) }, { description: 'x'.repeat(2001) },
+      { thumb: 'https://example.com/a.jpg' }, { createdAt: 1 }, { requestId: 'r1' }]) {
+      await assertFails(write(admin(), 'g1', invalid));
+    }
+    await assertSucceeds(write(admin(), 'g1'));
+    await assertFails(updateDoc(item(ada(), 'g1'), { title: 'Pirate', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(item(admin(), 'g1'), { thumb: 'data:image/jpeg;base64,/9j/BBBB', updatedAt: serverTimestamp() }));
+    await assertFails(deleteDoc(item(ada(), 'g1')));
+    await assertFails(deleteDoc(doc(ada(), 'galleryPhotos', 'g1')));
+  });
+});
+
 describe('échecs d’impression', () => {
   it('décompte une seule fois et publie le retour en file sans changer la demande ni son devis', async () => {
     const request = newRequest({

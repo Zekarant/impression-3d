@@ -118,4 +118,49 @@ describe('computeStats', () => {
     expect(s.grams).toBe(0);
     expect(s.revenue).toBe(0);
   });
+
+  it('filtre la production par fin d’impression et les encaissements par date de paiement', () => {
+    const ts = (day, hour = 0, minute = 0, second = 0) => new Date(2026, 5, day, hour, minute, second).getTime();
+    const s = computeStats([
+      req({ createdAt: ts(8, 21), printStartedAt: ts(9, 21), completedAt: ts(10), paid: true,
+        paidAt: ts(11), paidAmount: 15, estimate: { grams: 20, total: 15 } }),
+      req({ createdAt: ts(9, 23, 59, 59), completedAt: ts(10, 23, 59, 59), estimate: { grams: 5, hours: 2, total: 10 } }),
+      req({ completedAt: ts(9, 23, 59, 59), paid: true, paidAt: ts(10, 4), paidAmount: 27, estimate: { grams: 99, total: 125 } }),
+      req({ completedAt: ts(11), estimate: { grams: 99, total: 99 } }),
+      req({ status: 'pending', createdAt: ts(10, 14) }),
+    ], NOW, { from: '2026-06-10', to: '2026-06-10' });
+    expect(s).toMatchObject({
+      totals: { requests: 1, completed: 2 },
+      hours: 5, grams: 25, paidRevenue: 27, unpaidRevenue: 10, avgLeadTimeHours: 25.5,
+      coverage: { payments: 1, hoursMeasured: 1, leadTime: 2 },
+      monthly: [{ key: '2026-06', count: 2, grams: 25, hours: 5 }],
+    });
+  });
+
+  it('compte le filament et les heures des échecs au jour du constat, sans réutiliser le devis', () => {
+    const day = new Date(2026, 4, 10, 12).getTime();
+    const s = computeStats([
+      req({ status: 'accepted', estimate: { grams: 320, hours: 8 }, failedAttempts: [
+        { startedAt: day - 4 * H, failedAt: day, grams: 25.5, filamentUsed: [{ grams: 1 }] },
+        { failedAt: day, grams: null, filamentUsed: [{ grams: 3 }] },
+        { failedAt: day + 24 * H, grams: 90 },
+      ] }),
+    ], NOW, { from: '2026-05-10', to: '2026-05-10' });
+    expect(s).toMatchObject({
+      hours: 4, grams: 28.5, failedHours: 4, failedGrams: 28.5, avgLeadTimeHours: null,
+      monthly: [{ key: '2026-05', count: 0, hours: 4, grams: 28.5 }],
+    });
+  });
+
+  it('utilise la date de demande des anciennes impressions et réserve les paiements non datés au total général', () => {
+    const createdAt = new Date(2026, 2, 20, 12).getTime();
+    const requests = [req({ createdAt, paid: true, estimate: { total: 7, hours: 2, grams: 20 } })];
+    expect(computeStats(requests, NOW, { to: '2026-03-20' })).toMatchObject({
+      paidRevenue: 0, hours: 2, grams: 20, avgLeadTimeHours: null,
+      coverage: { undatedPayments: 1, payments: 0 },
+    });
+    expect(computeStats(requests, NOW).paidRevenue).toBe(7);
+    expect(computeStats(requests, NOW, { from: '2026-03-22', to: '2026-03-20' }))
+      .toMatchObject({ paidRevenue: 0, hours: 0, grams: 0, monthly: [] });
+  });
 });

@@ -90,14 +90,13 @@ Pour activer l’envoi en production, génère une paire de clés avec `npx web-
 
 ## Statistiques propriétaire
 
-L'onglet Admin affiche un bloc **Statistiques** : demandes terminées, taux d'acceptation (annulations exclues), délai moyen, heures d'impression, filament consommé, revenus estimés, impressions par mois (graphique + tableau) et classement des matériaux et des demandeurs.
+Dans **Admin → Statistiques**, choisis une période avec **Du** et **Au**. Les deux dates sont incluses et chaque borne peut rester vide. Le graphique présente jusqu’aux six derniers mois de la période.
 
-- Les totaux portent sur **ce qui est connu** : sous chaque chiffre, « connu pour 11 / 14 » indique sur combien de demandes terminées il repose, la plupart arrivant avec un simple lien donc sans estimation.
-- Priorité aux valeurs réelles : durée = fin − début d'impression, filament = poids saisi à la clôture ; sinon l'estimation.
-- **Encaissé / à encaisser** : dans « À récupérer » (et l'historique des demandes récupérées), le bouton **Marquer payé** coche `paid` sur les demandes qui ont un prix (paiement géré à la main : espèces, virement…). Le demandeur voit « À régler : X € » puis « ✓ Payé ». Les statistiques séparent le montant encaissé de celui restant à encaisser.
+- Les heures et le filament sont comptés à la fin de chaque impression ou tentative échouée. Les valeurs mesurées priment sur les estimations. Pour les anciennes impressions sans date de fin, la date de la demande sert de repère.
+- Le délai moyen va de la création de la demande à sa fin, calculé sur les impressions dont les deux dates sont connues.
+- Les encaissements sont comptés à la date du paiement. Les anciens paiements sans date figurent dans le total toutes dates. Le reste à encaisser porte sur les impressions terminées de la période.
 
 Dans **Admin → Historique**, choisis les dates de début et de fin, puis **Exporter le CSV**. Le filtre regarde la fin d’impression et utilise la date de demande en l’absence de fin enregistrée. Les totaux reflètent l’état actuel des paiements pour les pièces terminées de la période. Le CSV reprend les lignes filtrées, avec les montants encaissés et à régler.
-- Le délai moyen et les durées mesurées utilisent `completedAt`, posé à partir de cette version : les anciennes demandes n'en ont pas.
 ## Annuler sa demande
 
 Dans « Mes demandes », le demandeur peut **annuler une demande tant qu'elle est en attente, en devis ou validée (pas encore lancée)** (lien « Annuler ma demande », avec confirmation). Cela lui permet de renoncer s'il n'est pas d'accord avec le prix annoncé. Elle passe au statut « Annulée par le demandeur » et reste visible dans l'historique du propriétaire, qui peut la supprimer. La règle est vérifiée côté Firestore : une fois la demande lancée, l'annulation est refusée et l'app l'indique. Après une modification de `firestore.rules`, pense à **republier les règles** dans la console Firebase.

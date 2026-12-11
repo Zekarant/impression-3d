@@ -1,19 +1,9 @@
 import { materialName } from '../constants/materials';
 import { isTerminal, STATUSES } from '../constants/statuses';
-
-function localDay(timestamp) {
-  if (!Number.isFinite(timestamp) || timestamp <= 0) return '';
-  const date = new Date(timestamp);
-  if (!Number.isFinite(date.getTime())) return '';
-  return [
-    String(date.getFullYear()).padStart(4, '0'),
-    String(date.getMonth() + 1).padStart(2, '0'),
-    String(date.getDate()).padStart(2, '0'),
-  ].join('-');
-}
+import { dateRange, localDay } from './local-date';
 
 export function buildHistoryReport(requests, from = '', to = '') {
-  const invalidRange = Boolean(from && to && from > to);
+  const range = dateRange(from, to);
   const rows = [];
   let totalCount = 0;
   let paidCents = 0;
@@ -27,7 +17,7 @@ export function buildHistoryReport(requests, from = '', to = '') {
     const submittedOn = localDay(request.createdAt);
     const completedOn = finished ? localDay(request.completedAt) : '';
     const day = completedOn || submittedOn;
-    if (invalidRange || ((from || to) && !day) || (from && day < from) || (to && day > to)) continue;
+    if (!range.includes(day)) continue;
 
     const price = request.estimate?.total;
     const amount = finished && Number.isFinite(price) && price >= 0 ? Math.round(price * 100) : null;
@@ -39,7 +29,7 @@ export function buildHistoryReport(requests, from = '', to = '') {
   }
 
   rows.sort((a, b) => b.day.localeCompare(a.day) || (b.request.createdAt ?? 0) - (a.request.createdAt ?? 0));
-  return { rows, totalCount, paidCents, dueCents, invalidRange };
+  return { rows, totalCount, paidCents, dueCents, invalidRange: range.invalid };
 }
 
 function csvCell(value) {

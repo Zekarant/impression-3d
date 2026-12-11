@@ -1,13 +1,15 @@
 // Statistiques du propriétaire : production (terminées, heures, filament),
-// revenus estimés, délais, et activité des 6 derniers mois.
+// encaissements, délais et activité mensuelle.
 // Les totaux portent sur ce qui est connu : sous chaque chiffre, la couverture
 // dit sur combien de demandes terminées il repose (beaucoup arrivent avec un
 // simple lien, donc sans estimation).
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { BarChart3 } from 'lucide-react';
 import { computeStats } from '../../lib/stats';
+import { localDay } from '../../lib/local-date';
 import { formatEuros } from '../../lib/utils';
+import Field from '../ui/Field';
 
 const fmtNum = (n, digits = 0) =>
   n.toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: digits });
@@ -21,44 +23,88 @@ const fmtHours = (h) => {
 };
 
 export default function AdminStats({ requests }) {
-  const s = useMemo(() => computeStats(requests), [requests]);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const filtered = Boolean(from || to);
+  const invalid = Boolean(from && to && from > to);
+  const s = useMemo(() => computeStats(requests, undefined, { from, to }), [requests, from, to]);
   const { coverage: c, totals: t } = s;
 
   const hint = (known, total, measured) => {
-    if (total === 0) return 'aucune demande terminée';
-    const base = `connu pour ${known} / ${total}`;
-    return measured !== undefined && known > 0 ? `${base} · dont ${measured} mesuré${measured > 1 ? 'es' : 'e'}` : base;
+    if (total === 0) return 'Aucune demande terminée';
+    const base = `${known} / ${total} demande${total === 1 ? ' renseignée' : 's renseignées'}`;
+    return known > 0 ? `${base} · ${measured} mesurée${measured !== 1 ? 's' : ''}` : base;
+  };
+  const failureHint = value => value ? ` · dont ${value} en échec` : '';
+  const selectCurrentMonth = () => {
+    const today = localDay(Date.now());
+    setFrom(`${today.slice(0, 7)}-01`);
+    setTo(today);
   };
 
   return (
-    <div className="mt-8 border-t border-zinc-200 pt-6">
+    <section className="mt-8 border-t border-zinc-200 pt-6" aria-labelledby="admin-stats-title">
       <div className="flex items-center gap-2 mb-4">
-        <BarChart3 className="w-4 h-4 text-zinc-500" />
-        <h3 className="text-sm font-mono tracking-wider text-zinc-700">STATISTIQUES</h3>
+        <BarChart3 className="w-4 h-4 text-zinc-500" aria-hidden="true" />
+        <h3 id="admin-stats-title" className="text-sm font-mono tracking-wider text-zinc-700">STATISTIQUES</h3>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6">
-        <Tile label="Terminées" value={fmtNum(t.completed)}
-          hint={`${fmtNum(t.requests)} demande${t.requests > 1 ? 's' : ''} au total`} />
-        <Tile label="Taux d'acceptation"
-          value={t.acceptanceRate === null ? '—' : `${Math.round(t.acceptanceRate * 100)} %`}
-          hint={`${t.rejected} refusée${t.rejected > 1 ? 's' : ''} · ${t.cancelled} annulée${t.cancelled > 1 ? 's' : ''}`} />
-        <Tile label="Délai moyen"
-          value={s.avgLeadTimeHours === null ? '—' : fmtHours(s.avgLeadTimeHours)}
-          hint={s.avgLeadTimeHours === null ? 'mesuré dès les prochaines impressions' : `demande → terminée · ${c.leadTime} demande${c.leadTime > 1 ? 's' : ''}`} />
-        <Tile label="Heures d'impression" value={fmtHours(s.hours)} hint={hint(c.hours, c.done, c.hoursMeasured)} />
-        <Tile label="Filament" value={fmtGrams(s.grams)} hint={hint(c.grams, c.done, c.gramsMeasured)} />
-        <Tile label="Encaissé" value={formatEuros(s.paidRevenue)}
-          hint={`${formatEuros(s.unpaidRevenue)} à encaisser · ${hint(c.revenue, c.done)}`} />
+      <div className="card mb-4 space-y-3 p-4">
+        <fieldset>
+          <legend className="mb-2 text-sm font-semibold">Période des statistiques</legend>
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="Du" htmlFor="stats-from" className="min-w-[7.5rem] flex-1 sm:flex-none">
+              <input id="stats-from" type="date" className="field" value={from}
+                aria-invalid={invalid || undefined} aria-describedby="stats-period"
+                onChange={event => setFrom(event.target.value)} />
+            </Field>
+            <Field label="Au" htmlFor="stats-to" className="min-w-[7.5rem] flex-1 sm:flex-none">
+              <input id="stats-to" type="date" className="field" value={to}
+                aria-invalid={invalid || undefined} aria-describedby="stats-period"
+                onChange={event => setTo(event.target.value)} />
+            </Field>
+            <button type="button" className="btn btn-ghost min-h-11" onClick={selectCurrentMonth}>Ce mois</button>
+            {filtered && <button type="button" className="btn btn-ghost min-h-11"
+              onClick={() => { setFrom(''); setTo(''); }}>Toutes les dates</button>}
+          </div>
+        </fieldset>
+        <p id="stats-period" className="text-sm text-zinc-600">
+          Dates incluses. La production est comptée à la fin de chaque impression et les encaissements à la date du paiement.
+          {filtered && ' Pour les anciennes impressions sans date de fin, la date de la demande est utilisée.'}
+        </p>
       </div>
 
-      <MonthlyChart months={s.monthly} />
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mt-6">
-        <RankList title="MATÉRIAUX" rows={s.byMaterial} empty="Aucune impression terminée." />
-        <RankList title="TOP DEMANDEURS" rows={s.topRequesters} empty="Aucune impression terminée." />
-      </div>
-    </div>
+      {invalid ? (
+        <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">La date de début doit précéder ou être égale à la date de fin.</p>
+      ) : <>
+        <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Tile label="Heures d’impression" value={`${fmtNum(s.hours, 1)} h`}
+            hint={hint(c.hours, c.done, c.hoursMeasured) + failureHint(s.failedHours && fmtHours(s.failedHours))} />
+          <Tile label="Filament consommé" value={fmtGrams(s.grams)}
+            hint={hint(c.grams, c.done, c.gramsMeasured) + failureHint(s.failedGrams && fmtGrams(s.failedGrams))} />
+          <Tile label="Montants encaissés" value={formatEuros(s.paidRevenue)}
+            hint={`${c.payments} paiement${c.payments !== 1 ? 's' : ''}${filtered && c.undatedPayments ? ' · paiements sans date exclus' : ''}`} />
+          <Tile label="Délai moyen de traitement"
+            value={s.avgLeadTimeHours === null ? '—' : fmtHours(s.avgLeadTimeHours)}
+            hint={s.avgLeadTimeHours === null ? 'Aucune fin datée sur la période' : `De la demande à la fin · ${c.leadTime} demande${c.leadTime !== 1 ? 's' : ''}`} />
+        </div>
+        <div className="mb-6 grid grid-cols-2 gap-3">
+          <Tile label="Impressions terminées" value={fmtNum(t.completed)}
+            hint={`${fmtNum(t.requests)} demande${t.requests !== 1 ? 's' : ''} reçue${t.requests !== 1 ? 's' : ''}`} />
+          <Tile label="Taux d’acceptation"
+            value={t.acceptanceRate === null ? '—' : `${Math.round(t.acceptanceRate * 100)} %`}
+            hint={`${t.rejected} refusée${t.rejected !== 1 ? 's' : ''} · ${t.cancelled} annulée${t.cancelled !== 1 ? 's' : ''}`} />
+        </div>
+        <p className="mb-4 text-sm text-zinc-600">
+          <strong>{formatEuros(s.unpaidRevenue)} à encaisser</strong> pour les impressions terminées {filtered ? 'sur la période' : 'à ce jour'}.
+        </p>
+        {s.monthly.length > 0 && <MonthlyChart months={s.monthly} />}
+        <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2">
+          <RankList title="MATÉRIAUX" rows={s.byMaterial} empty="Aucune impression terminée." />
+          <RankList title="TOP DEMANDEURS" rows={s.topRequesters} empty="Aucune impression terminée." />
+        </div>
+      </>}
+    </section>
   );
 }
 
@@ -141,6 +187,7 @@ function MonthlyChart({ months }) {
             ))}
           </tbody>
         </table>
+        <p className="mt-2">Les heures et le filament incluent les tentatives échouées renseignées.</p>
       </details>
     </div>
   );

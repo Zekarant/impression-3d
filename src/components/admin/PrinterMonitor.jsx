@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Radio } from 'lucide-react';
 import { hasLiveProgress } from '../../lib/moonraker';
 import { monitorPrinter } from '../../lib/printer-monitor';
+import WebcamPanel from './WebcamPanel';
 
 const LABELS = {
   connecting: 'Connexion au relais…',
@@ -84,6 +85,7 @@ export default function PrinterMonitor() {
           <p className="mt-2">Si le navigateur le demande, autorise l’accès local pour ce site.</p>
         </details>
       )}
+      <WebcamPanel />
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { priceAfterPromotion } from './promotions';
+import { configuredPromotions, priceAfterPromotion } from './promotions';
 
 // Estimation simple du prix d'une pièce imprimée.
 //
@@ -66,7 +66,7 @@ export function estimatePrice({ volumeCm3, quantity = 1, density, material, now 
     filamentCost: filamentCost * quantity,
     machineCost: machineCost * quantity,
     subtotal: subtotal * quantity,
-    ...priceAfterPromotion(total * quantity, quantity, pricing?.promotion, now),
+    ...priceAfterPromotion(total * quantity, quantity, configuredPromotions(pricing), now),
     pricing: p,
   };
 }
@@ -91,7 +91,7 @@ export function estimatePriceFromPrint({ grams, hours, quantity = 1, source = 'g
     filamentCost: filamentCost * quantity,
     machineCost: machineCost * quantity,
     subtotal: subtotal * quantity,
-    ...priceAfterPromotion(total * quantity, quantity, pricing?.promotion, now),
+    ...priceAfterPromotion(total * quantity, quantity, configuredPromotions(pricing), now),
     pricing: p,
     source,
   };
@@ -107,15 +107,15 @@ const GRID_EXAMPLES = [
 
 // Données de la grille tarifaire, MARGE INCLUSE : les tarifs affichés sont ceux
 // réellement appliqués, pas un prix de revient.
-export function priceGrid(pricing = DEFAULT_PRICING, material) {
+export function priceGrid(pricing = DEFAULT_PRICING, material, quantity = 1, now) {
   const p = pricingForMaterial(pricing, material);
   const k = 1 + (p.margin || 0);
   return {
     perKg: p.filamentPricePerKg * k,
     perHour: p.machineHourlyRate * k,
     examples: GRID_EXAMPLES.map(e => {
-      const { total, promotion } = estimatePriceFromPrint({ grams: e.grams, hours: e.hours, source: 'manual' }, p);
-      return { ...e, total, ...(promotion && { promotion }) };
+      const { grams, hours, total, promotion } = estimatePriceFromPrint({ grams: e.grams, hours: e.hours, quantity, source: 'manual', now }, p);
+      return { ...e, grams, hours, total, ...(promotion && { promotion }) };
     }),
   };
 }
@@ -151,7 +151,7 @@ export function buildQuote({ grams, hours, total, material, imported, quantity =
     ? round2(Number(total))
     : null;
 
-  const base = estimatePriceFromPrint({ grams: g, hours: h, source: 'quote', material }, { ...pricing, promotion: null });
+  const base = estimatePriceFromPrint({ grams: g, hours: h, source: 'quote', material }, { ...pricing, promotions: [] });
   if (!base && forced === null) return null;
 
   const assigned = filaments.filter(row => Number.isFinite(row.grams) && row.grams > 0);
@@ -169,7 +169,7 @@ export function buildQuote({ grams, hours, total, material, imported, quantity =
   });
   const rawFilament = lines.length ? running : filamentBase;
   const computed = round2(rawFilament + machine);
-  const discounted = priceAfterPromotion(base ? computed : forced, quantity, pricing?.promotion, now);
+  const discounted = priceAfterPromotion(base ? computed : forced, quantity, configuredPromotions(pricing), now);
   const finalTotal = base ? forced ?? discounted.total : discounted.total;
   const matchesPrevious = Math.abs((previous?.grams || 0) - g) < 0.05;
   const keepPerFilament = !(imported?.grams > 0) && matchesPrevious && previous?.perFilament;

@@ -1,6 +1,7 @@
 import { ArrowRight, Upload } from 'lucide-react';
 import { VIEW_LINKS } from '../../constants/views';
 import QueuePauseNotice from '../request/QueuePauseNotice';
+import PromotionNotice from '../forms/PromotionNotice';
 
 const steps = [
   { title: 'Envoie ta demande', description: 'Ajoute un fichier ou un lien vers ton modèle. Si tu as seulement une idée, décris la pièce dont tu as besoin.' },
@@ -8,7 +9,7 @@ const steps = [
   { title: 'Suis ta pièce', description: 'Consulte l’avancement dans « Mes demandes » pour savoir quand ta pièce est prête à être récupérée.' },
 ];
 
-export default function HomeView({ stats, pausedUntil }) {
+export default function HomeView({ stats, pausedUntil, promotions }) {
   const waiting = stats.active - stats.printing;
 
   return (
@@ -31,6 +32,8 @@ export default function HomeView({ stats, pausedUntil }) {
         </dl>
         <a className="atelier-link" href={VIEW_LINKS.queue}>Voir la file d’attente <ArrowRight size={16} aria-hidden="true" /></a>
       </aside>
+
+      {promotions?.length > 0 && <div className="col-span-full"><PromotionNotice promotions={promotions} /></div>}
 
       <section className="atelier-home-steps" aria-labelledby="process-title">
         <h2 id="process-title" className="atelier-display text-2xl sm:text-3xl font-bold">De la demande au retrait</h2>

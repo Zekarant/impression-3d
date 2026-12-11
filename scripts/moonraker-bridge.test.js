@@ -68,4 +68,35 @@ describe('relais Moonraker local', () => {
     expect(unauthorized.status).toBe(503);
     await expect(unauthorized.json()).resolves.toEqual({ error: 'moonraker-auth' });
   });
+
+  it('protège la webcam par le code local et le contrôle d’origine', async () => {
+    const type = 'multipart/x-mixed-replace; boundary=frame';
+    const fetchPrinter = vi.fn().mockResolvedValue(new Response('image de test', { headers: { 'content-type': type } }));
+    const base = await bridge({ cameraCode: 'test-local', fetchPrinter });
+    const request = headers => fetch(`${base}/camera`, { headers });
+    expect((await request({ origin })).status).toBe(401);
+    expect((await request({ origin, authorization: 'Bearer test-faux!' })).status).toBe(401);
+    expect((await request({ origin: 'https://other.example', authorization: 'Bearer test-local' })).status).toBe(403);
+    expect(fetchPrinter).not.toHaveBeenCalled();
+    const response = await request({ origin, authorization: 'Bearer test-local' });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe(type);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    await expect(response.text()).resolves.toBe('image de test');
+    expect(fetchPrinter).toHaveBeenCalledWith(
+      new URL('/webcam/?action=stream', printerUrl),
+      expect.objectContaining({ redirect: 'error', headers: { Accept: 'multipart/x-mixed-replace' } }),
+    );
+  });
+
+  it('autorise l’en-tête du précontrôle caméra et refuse une réponse non vidéo', async () => {
+    const fetchPrinter = vi.fn().mockResolvedValue(Response.json({ page: 'configuration' }));
+    const base = await bridge({ cameraCode: 'test-local', fetchPrinter });
+    const preflight = await fetch(`${base}/camera`, { method: 'OPTIONS', headers: {
+      origin, 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization',
+    } });
+    expect(preflight.headers.get('access-control-allow-headers')).toBe('Authorization');
+    const response = await fetch(`${base}/camera`, { headers: { origin, authorization: 'Bearer test-local' } });
+    expect(response.status).toBe(415);
+  });
 });

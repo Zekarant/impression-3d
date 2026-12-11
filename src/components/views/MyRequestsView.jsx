@@ -13,6 +13,7 @@ import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
 import QuoteDetails from '../request/QuoteDetails';
 import RequestPdfButton from '../request/RequestPdfButton';
+import PreviousPrice from '../forms/PreviousPrice';
 import QueuePauseNotice from '../request/QueuePauseNotice';
 import FileAttachment from '../request/FileAttachment';
 import CompletionPhoto from '../request/CompletionPhoto';
@@ -237,6 +238,7 @@ function MyRequestCard({ req, position, scheduleEntry, onCancel, onRespondQuote,
           ) : (
             <InfoBlock tone="violet" label="ESTIMATION INDICATIVE">
               <div className="font-mono text-sm">
+                <PreviousPrice price={req.estimate} className="mr-2" />
                 ≈ <span className="font-bold text-violet-700">{formatEuros(req.estimate.total)}</span>
                 {Number.isFinite(req.estimate.grams) && <> · {req.estimate.grams.toFixed(0)} g</>}
                 {req.estimate.hours > 0 && Number.isFinite(req.estimate.hours) && <> · {req.estimate.hours.toFixed(1)} h</>}

@@ -17,7 +17,7 @@ const toInput = (n) => (Number.isFinite(n) && n > 0 ? String(n) : '');
 // La plupart des demandes arrivent avec un simple lien, donc sans estimation :
 // c'est ici que le prix devient fiable. Les champs sont préremplis si une
 // estimation existe déjà (G-code, valeurs saisies par le demandeur).
-export default function QuoteModal({ request, pricing, promotion, onConfirm, onSkip, onClose }) {
+export default function QuoteModal({ request, pricing, promotions, onConfirm, onSkip, onClose }) {
   const prev = request.estimate || null;
   const [grams, setGrams] = useState(toInput(prev?.grams));
   const [hours, setHours] = useState(toInput(prev?.hours));
@@ -129,7 +129,7 @@ export default function QuoteModal({ request, pricing, promotion, onConfirm, onS
 
       <QuoteFilaments rows={filaments} onChange={setFilaments} material={request.material} remaining={remaining} disabled={importing} />
       {invalidFilaments && <p role="alert" className="mb-3 text-sm text-rose-700">Le poids de chaque filament doit être positif ou nul.</p>}
-      {promotion && !quote?.promotion && <div className="mb-3"><PromotionNotice promotion={promotion} /></div>}
+      {!!promotions?.length && !quote?.promotion && <div className="mb-3"><PromotionNotice promotions={promotions} /></div>}
       <QuoteDetails quote={quote} gcode={imported?.format === 'gcode' ? imported : quote?.gcode} title="Total du devis" live>
         {imported?.format === 'gcode' && imported.grams > 0 && quote && Math.round(imported.grams * 100) / 100 !== quote.grams && (
           <p className="text-sm text-stone-600 mt-2">Le devis utilise le poids modifié. Les mesures du G-code restent affichées à titre indicatif.</p>

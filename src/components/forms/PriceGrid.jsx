@@ -3,10 +3,14 @@ import { Clock, Scale } from 'lucide-react';
 import { MATERIALS, DEFAULT_MATERIAL, materialName } from '../../constants/materials';
 import { priceGrid } from '../../lib/pricing';
 import { formatEuros } from '../../lib/utils';
+import { MAX_REQUEST_QUANTITY } from '../../lib/request-edits';
+import PreviousPrice from './PreviousPrice';
 
-export default function PriceGrid({ pricing }) {
+export default function PriceGrid({ pricing, offersByQuantity }) {
   const [material, setMaterial] = useState(DEFAULT_MATERIAL);
-  const { perKg, perHour, examples } = priceGrid(pricing, material);
+  const [quantity, setQuantity] = useState('1');
+  const count = offersByQuantity ? Math.min(MAX_REQUEST_QUANTITY, Math.max(1, Math.floor(Number(quantity)))) || 1 : 1;
+  const { perKg, perHour, examples } = priceGrid(pricing, material, count);
 
   return (
     <section className="space-y-6" aria-label="Grille tarifaire">
@@ -24,6 +28,14 @@ export default function PriceGrid({ pricing }) {
       </div>
       <div className="atelier-rate-table">
         <h2 className="atelier-display text-3xl font-bold" id="pricing-examples">Exemples de prix</h2>
+        {offersByQuantity && (
+          <label className="mt-3 flex max-w-sm flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium">
+            Nombre d’exemplaires
+            <input type="number" min="1" max={MAX_REQUEST_QUANTITY} step="1" inputMode="numeric"
+              className="field max-w-24" value={quantity} onChange={event => setQuantity(event.target.value)}
+              onBlur={() => setQuantity(String(count))} />
+          </label>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-sm" aria-labelledby="pricing-examples">
             <thead>
@@ -40,8 +52,8 @@ export default function PriceGrid({ pricing }) {
                   <th scope="row" className="text-left font-semibold">{label}<span className="block font-normal text-xs text-stone-600">{hint}</span></th>
                   <td>{grams} g</td>
                   <td>{hours} h</td>
-                  <td className="font-semibold text-[var(--brand-solid)]">
-                    {promotion && <s className="block text-xs font-normal text-stone-600">{formatEuros(promotion.originalTotal)}</s>}
+                  <td className={`whitespace-nowrap font-semibold text-[var(--brand-solid)] ${promotion ? 'bg-violet-50' : ''}`}>
+                    <PreviousPrice price={{ total, promotion }} className="block text-xs font-normal" />
                     {formatEuros(total)}
                   </td>
                 </tr>

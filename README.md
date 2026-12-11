@@ -100,7 +100,26 @@ Le port `4408` est celui de Fluidd sur la K2 d’origine. Il relaie les routes M
 
 Dans **Admin → Suivi de la K2**, clique sur **Activer le suivi** et accorde l’accès local si le navigateur le demande. Laisse la commande ouverte pendant le suivi. L’adresse de production est autorisée par défaut. Pour tester avec Vite ou un domaine personnalisé, ajoute l’origine exacte de l’app en dernier argument, par exemple `http://localhost:5174`. Une origine comprend le protocole, le domaine et, si nécessaire, le port.
 
-La carte affiche le fichier et le pourcentage remontés par Moonraker pendant l’impression ou la pause. L’admin garde l’estimation par demande, y compris si la K2 est hors ligne. Le relais utilise uniquement la lecture du statut et écoute sur l’ordinateur local. Les mesures ne sont pas envoyées à Vercel ni à Firestore.
+La carte affiche le fichier et le pourcentage remontés par Moonraker pendant l’impression ou la pause. L’admin garde l’estimation par demande, y compris si la K2 est hors ligne. Le relais écoute sur l’ordinateur local et lit le statut Moonraker. Les mesures restent sur le réseau local.
+
+### Webcam
+
+Redémarre le relais et copie le **code webcam** affiché dans le terminal. Dans **Admin → Suivi de la K2 → Webcam de la K2**, saisis ce code puis clique sur **Afficher le direct**. Le code est renouvelé au redémarrage du relais. Le navigateur coupe le flux quand l’onglet est masqué ou quand tu quittes l’admin.
+
+Le relais attend un **flux MJPEG**. Par défaut, il utilise `/webcam/?action=stream` sur l’adresse locale passée à la commande. Si ta K2 fournit uniquement du WebRTC, il faut une source MJPEG, par exemple [le flux MJPEG de go2rtc décrit dans la documentation K2](https://bbraeu.github.io/Creality-Helper-Script-Wiki-K2/configurations/configure-camera/). Si ton flux utilise une autre adresse, définis-la avant de démarrer le relais.
+
+```powershell
+$env:K2_CAMERA_URL = 'http://192.168.1.42:4408/go2rtc/api/stream.mjpeg?src=k2plus_mjpeg'
+npm.cmd run printer:bridge -- http://192.168.1.42:4408
+```
+
+Le flux et le code restent locaux. Le navigateur envoie le code au relais dans un en-tête d’autorisation, et le relais réserve le flux à l’origine du site configurée.
+
+## Promotions
+
+Dans **Paramètres → Promotions**, ajoute autant de périodes que nécessaire et choisis le type de remise de chacune. En cas de chevauchement, l’offre éligible qui réduit le plus le prix s’applique une fois. Les nouvelles estimations et les nouveaux devis utilisent cette règle. Les anciennes offres restent compatibles et les devis déjà envoyés conservent leur remise enregistrée.
+
+Les offres actives s’affichent sur l’accueil, dans **Tarifs** et dans **Nouvelle demande**. Lorsqu’une remise s’applique, le prix initial est barré à côté du montant remisé. Dans **Tarifs**, ajuste le nombre d’exemplaires pour voir le prix d’un lot.
 
 ## Statistiques propriétaire
 

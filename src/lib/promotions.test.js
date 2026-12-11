@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { priceAfterPromotion, isValidPromotion, promotionDraft, readPromotionDraft } from './promotions';
-import { buildQuote, estimatePrice, estimatePriceFromPrint } from './pricing';
+import { configuredPromotions, priceAfterPromotion, isValidPromotion, promotionDraft, readPromotionDraft } from './promotions';
+import { buildQuote, estimatePrice, estimatePriceFromPrint, priceGrid } from './pricing';
 
 const start = new Date(2026, 11, 11, 10).getTime();
 const end = start + 3_600_000;
@@ -37,5 +37,23 @@ describe('promotion sur une impression', () => {
     expect(isValidPromotion({ ...free, endsAt: start })).toBe(false);
     expect(readPromotionDraft(promotionDraft(free))).toEqual(free);
     expect(readPromotionDraft({ ...promotionDraft(free), enabled: false })).toBeNull();
+  });
+
+  it('choisit la meilleure offre éligible sans cumuler les remises', () => {
+    const pricing = { promotions: [percent, free] };
+    expect(estimatePriceFromPrint({ grams: 100, hours: 2, quantity: 3, now: start }, pricing))
+      .toMatchObject({ total: 11, promotion: { originalTotal: 16.5, discount: 5.5 } });
+    expect(buildQuote({ grams: 300, hours: 6, quantity: 6, now: start }, pricing))
+      .toMatchObject({ total: 13.2, promotion: { originalTotal: 16.5, discount: 3.3 } });
+    expect(priceGrid(pricing, 'pla', 3, start).examples[0])
+      .toMatchObject({ grams: 30, hours: 3, total: 3.5, promotion: { originalTotal: 5.25, discount: 1.75 } });
+  });
+
+  it('ignore les offres désactivées et planifiées, et lit l’ancien format sans les cumuler', () => {
+    expect(configuredPromotions({ promotion: percent })).toEqual([percent]);
+    expect(configuredPromotions({ promotions: [], promotion: percent })).toEqual([]);
+    const inactive = [{ ...percent, value: 100, enabled: false }, { ...percent, value: 80, startsAt: start + 1 }];
+    expect(priceAfterPromotion(20, 1, [percent, ...inactive], start))
+      .toMatchObject({ total: 16, promotion: { discount: 4 } });
   });
 });

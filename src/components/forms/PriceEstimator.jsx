@@ -3,6 +3,7 @@
 
 import { Euro, Clock, Weight, Info } from 'lucide-react';
 import { formatEuros } from '../../lib/utils';
+import PreviousPrice from './PreviousPrice';
 
 export default function PriceEstimator({ estimate, format }) {
   if (!estimate) {
@@ -30,12 +31,12 @@ export default function PriceEstimator({ estimate, format }) {
         )}
       </div>
 
-      <div className="text-3xl font-bold text-zinc-900 font-mono mb-3">
+      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 text-3xl font-bold text-zinc-900 font-mono">
+        <PreviousPrice price={estimate} className="text-base font-medium" />
         ≈ {formatEuros(estimate.total)}
       </div>
       {estimate.promotion && (
-        <p className="mb-3 text-sm text-violet-950">
-          <s className="mr-2 text-zinc-600">{formatEuros(estimate.promotion.originalTotal)}</s>
+        <p className="mb-3 text-sm font-medium text-violet-900">
           {estimate.promotion.label} · {formatEuros(estimate.promotion.discount)} d’économie
         </p>
       )}

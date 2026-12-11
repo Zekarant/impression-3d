@@ -5,14 +5,17 @@ import Field from '../ui/Field';
 import { detectWebhookType, testWebhook } from '../../lib/webhook';
 import { DEFAULT_PRICING } from '../../lib/pricing';
 import { MATERIALS } from '../../constants/materials';
-import { isValidPromotion, promotionDraft, readPromotionDraft } from '../../lib/promotions';
+import { configuredPromotions, isValidPromotion, promotionDraft, readPromotionDraft } from '../../lib/promotions';
+import { uid } from '../../lib/utils';
 import PromotionSettings from './PromotionSettings';
 
 export default function SettingsModal({ currentUrl, currentPricing, onSave, onClose }) {
   const [tab, setTab] = useState('webhook');
   const [url, setUrl] = useState(currentUrl || '');
   const [pricing, setPricing] = useState({ ...DEFAULT_PRICING, ...(currentPricing || {}) });
-  const [promotion, setPromotion] = useState(() => promotionDraft(currentPricing?.promotion));
+  const [promotions, setPromotions] = useState(() => configuredPromotions(currentPricing)
+    .map(offer => ({ ...promotionDraft(offer), id: uid() })));
+  const [editingPromotion, setEditingPromotion] = useState(null);
   const [promotionError, setPromotionError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
@@ -31,16 +34,18 @@ export default function SettingsModal({ currentUrl, currentPricing, onSave, onCl
   };
 
   const handleSave = async () => {
-    const offer = readPromotionDraft(promotion);
-    if (promotion.enabled && !isValidPromotion(offer)) {
+    const offers = promotions.map(draft => ({ ...readPromotionDraft({ ...draft, enabled: true }), enabled: draft.enabled }));
+    const invalid = offers.findIndex(offer => !isValidPromotion(offer));
+    if (invalid !== -1) {
       setPromotionError(true);
+      setEditingPromotion(promotions[invalid].id);
       setTab('promotion');
       return;
     }
     setSaving(true);
     setSaveError(false);
     try {
-      await onSave({ webhookUrl: url.trim(), pricing: { ...pricing, promotion: offer } });
+      await onSave({ webhookUrl: url.trim(), pricing: { ...pricing, promotion: null, promotions: offers } });
     } catch {
       setSaveError(true);
     } finally {
@@ -59,7 +64,7 @@ export default function SettingsModal({ currentUrl, currentPricing, onSave, onCl
       <div className="flex flex-wrap gap-1 mb-5 border-b border-zinc-200">
         <TabBtn active={tab === 'webhook'} onClick={() => setTab('webhook')} icon={Webhook}>Notifications</TabBtn>
         <TabBtn active={tab === 'pricing'} onClick={() => setTab('pricing')} icon={Euro}>Tarifs</TabBtn>
-        <TabBtn active={tab === 'promotion'} onClick={() => setTab('promotion')} icon={Tag}>Promotion</TabBtn>
+        <TabBtn active={tab === 'promotion'} onClick={() => setTab('promotion')} icon={Tag}>Promotions</TabBtn>
       </div>
 
       {tab === 'webhook' && (
@@ -77,8 +82,9 @@ export default function SettingsModal({ currentUrl, currentPricing, onSave, onCl
         <PricingSettings pricing={pricing} setPricing={setPricing} />
       )}
       {tab === 'promotion' && (
-        <PromotionSettings draft={promotion} error={promotionError}
-          onChange={draft => { setPromotion(draft); setPromotionError(false); }} />
+        <PromotionSettings drafts={promotions} selected={editingPromotion} error={promotionError}
+          onSelect={id => { setEditingPromotion(id); setPromotionError(false); }}
+          onChange={drafts => { setPromotions(drafts); setPromotionError(false); }} />
       )}
 
       {saveError && <p role="alert" className="mt-4 text-sm text-rose-700">L’enregistrement a échoué. Réessaie.</p>}

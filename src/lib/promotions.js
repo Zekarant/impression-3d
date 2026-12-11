@@ -10,7 +10,12 @@ export function isValidPromotion(promotion) {
 }
 
 export function activePromotion(promotion, now = Date.now()) {
-  return isValidPromotion(promotion) && promotion.startsAt <= now && now < promotion.endsAt ? promotion : null;
+  return promotion?.enabled !== false && isValidPromotion(promotion) &&
+    promotion.startsAt <= now && now < promotion.endsAt ? promotion : null;
+}
+
+export function configuredPromotions(pricing) {
+  return Array.isArray(pricing?.promotions) ? pricing.promotions : pricing?.promotion ? [pricing.promotion] : [];
 }
 
 export function promotionLabel(promotion) {
@@ -27,7 +32,7 @@ function localInput(timestamp) {
 
 export function promotionDraft(promotion) {
   return {
-    enabled: Boolean(promotion),
+    enabled: Boolean(promotion && promotion.enabled !== false),
     type: promotion?.type ?? 'percent',
     percent: promotion?.type === 'percent' ? String(promotion.value) : '',
     free: promotion?.type === 'free' ? String(promotion.value) : '1',
@@ -47,15 +52,24 @@ export function readPromotionDraft(draft) {
   } : null;
 }
 
-export function priceAfterPromotion(total, quantity, promotion, now) {
-  const offer = activePromotion(promotion, now);
-  if (!offer || !(total > 0) || (offer.type === 'free' && quantity < offer.minimumQuantity)) return { total };
+export function priceAfterPromotion(total, quantity, promotions, now = Date.now()) {
+  if (!(total > 0)) return { total };
   const cents = Math.round(total * 100);
-  const ratio = offer.type === 'percent' ? offer.value / 100 : offer.value / quantity;
-  const discount = Math.round(cents * ratio);
+  let best = null;
+  let discount = 0;
+  for (const candidate of Array.isArray(promotions) ? promotions : [promotions]) {
+    const offer = activePromotion(candidate, now);
+    if (!offer || (offer.type === 'free' && !(quantity >= offer.minimumQuantity))) continue;
+    const ratio = offer.type === 'percent' ? offer.value / 100 : offer.value / quantity;
+    const savings = Math.round(cents * ratio);
+    if (savings > discount) {
+      best = offer;
+      discount = savings;
+    }
+  }
   if (!discount) return { total };
   return {
     total: (cents - discount) / 100,
-    promotion: { label: promotionLabel(offer), discount: discount / 100, originalTotal: cents / 100 },
+    promotion: { label: promotionLabel(best), discount: discount / 100, originalTotal: cents / 100 },
   };
 }

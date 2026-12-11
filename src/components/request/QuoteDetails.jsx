@@ -1,5 +1,6 @@
 import { formatEuros } from '../../lib/utils';
 import { quoteGcodeLines, quoteMeasures, quotePriceLines } from '../../lib/quote-details';
+import PreviousPrice from '../forms/PreviousPrice';
 
 export default function QuoteDetails({ quote, title, children, gcode = quote?.gcode, live = false }) {
   const breakdown = quote?.breakdown;
@@ -11,7 +12,8 @@ export default function QuoteDetails({ quote, title, children, gcode = quote?.gc
       <div aria-live={live ? 'polite' : undefined}>
         <div className="atelier-quote-total">
           <div className="font-semibold">{title}</div>
-          <div className="font-mono text-2xl sm:text-3xl font-semibold">
+          <div className="flex flex-wrap items-baseline justify-end gap-x-2 font-mono text-2xl sm:text-3xl font-semibold">
+            <PreviousPrice price={quote} className="text-sm font-medium sm:text-base" />
             {quote?.total === 0 ? 'Gratuit' : formatEuros(quote?.total)}
           </div>
         </div>

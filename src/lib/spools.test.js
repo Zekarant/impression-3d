@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  isLow, suggestSpool, buildUsageRows, computeDeductions, computeRefunds,
+  isLow, suggestSpool, buildUsageRows, usageBySpool, computeDeductions, computeRefunds,
   formatFilamentUsed, totalFilamentGrams,
 } from './spools';
 
@@ -93,6 +93,65 @@ describe('buildUsageRows', () => {
       estimate: { perFilament: [10, 5, 0, 0] },
     }, SPOOLS);
     expect(rows.map((r) => r.grams)).toEqual([10, 5]);
+  });
+});
+
+describe('buildUsageRows depuis le devis', () => {
+  const black = { name: 'Noir', hex: '#1a1a1a' };
+  const red = { name: 'Rouge', hex: '#dc2626' };
+  const request = (estimate, over = {}) => ({
+    material: 'pla', quantity: 2, colorType: 'multi', colors: [black, red],
+    estimate: { source: 'quote', total: 5, ...estimate }, ...over,
+  });
+
+  it('reprend les lignes du devis (totaux de la demande) et propose les bobines', () => {
+    const rows = buildUsageRows(request({ breakdown: { filaments: [
+      { label: 'Noir', hex: '#1a1a1a', material: 'pla', grams: 42.5 },
+      { label: 'Rouge', hex: null, material: 'pla', grams: 12 },
+      { label: 'Vide', hex: null, material: 'pla', grams: 0 },
+    ] } }), SPOOLS);
+    expect(rows).toEqual([
+      { source: 'quote', unassigned: false, label: 'Noir', hex: '#1a1a1a', material: 'pla', spoolId: 'plaBlack', grams: 42.5 },
+      { source: 'quote', unassigned: false, label: 'Rouge', hex: '#dc2626', material: 'pla', spoolId: 'plaRed', grams: 12 },
+    ]);
+  });
+
+  it('sans couleur, retrouve une bobine du même nom et du même matériau', () => {
+    const rows = buildUsageRows(request({ breakdown: { filaments: [
+      { label: '  pla ROUGE ', hex: null, material: 'pla', grams: 8 },
+    ] } }, { colorType: 'mono', colors: [], color: null }), SPOOLS);
+    expect(rows[0]).toMatchObject({ label: '  pla ROUGE ', hex: null, spoolId: 'plaRed', grams: 8 });
+  });
+
+  it('anciens devis : lit le G-code, associe les couleurs et garde le reste non attribué', () => {
+    const rows = buildUsageRows(request({
+      grams: 30,
+      gcode: { perFilament: [10, 15, 0], filamentColors: ['#1A1A1AFF', null, null] },
+    }), SPOOLS);
+    expect(rows.map(row => [row.label, row.spoolId, row.grams, row.unassigned])).toEqual([
+      ['Noir', 'plaBlack', 10, false],
+      ['Rouge', 'plaRed', 15, false],
+      ['Filament restant', '', 5, true],
+    ]);
+  });
+
+  it('ignore un G-code incohérent et revient au calcul par exemplaire', () => {
+    const rows = buildUsageRows(request({ grams: 10, perFilament: [3, 2], gcode: { perFilament: [10, 15] } }), SPOOLS);
+    expect(rows.map(row => [row.source, row.grams])).toEqual([[undefined, 6], [undefined, 4]]);
+  });
+
+  it('pour un échec, ne reprend pas les poids du devis', () => {
+    const rows = buildUsageRows(request({ breakdown: { filaments: [{ label: 'Noir', hex: '#1a1a1a', grams: 40 }] } }), SPOOLS, { fromQuote: false });
+    expect(rows.every(row => row.source === undefined)).toBe(true);
+  });
+});
+
+describe('usageBySpool', () => {
+  it('additionne les grammes par bobine et ignore les lignes vides', () => {
+    expect([...usageBySpool([
+      { spoolId: 'plaBlack', grams: '12.5' }, { spoolId: 'plaBlack', grams: 7.5 },
+      { spoolId: 'plaRed', grams: 0 }, { spoolId: '', grams: 3 },
+    ])]).toEqual([['plaBlack', 20]]);
   });
 });
 

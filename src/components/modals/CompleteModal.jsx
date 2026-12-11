@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { CheckCircle2, AlertTriangle, Camera } from 'lucide-react';
 import Modal from '../ui/Modal';
 import { materialName } from '../../constants/materials';
-import { buildUsageRows } from '../../lib/spools';
+import { buildUsageRows, usageBySpool } from '../../lib/spools';
 import { prepareCompletionPhoto } from '../../lib/completion-photo';
 
 // Ouverte quand le propriétaire termine une impression : il indique quelle
@@ -13,7 +13,7 @@ import { prepareCompletionPhoto } from '../../lib/completion-photo';
 export default function CompleteModal({ request, spools, onConfirm, onClose, failed = false, canAttachPhoto = false }) {
   const titleId = useId();
   const [rows, setRows] = useState(() => {
-    const suggested = buildUsageRows(request, spools);
+    const suggested = buildUsageRows(request, spools, { fromQuote: !failed });
     return failed ? suggested.map(row => ({ ...row, grams: '' })) : suggested;
   });
   const [saving, setSaving] = useState(false);
@@ -26,6 +26,8 @@ export default function CompleteModal({ request, spools, onConfirm, onClose, fai
   const setRow = (i, patch) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const spoolById = (id) => spools.find((s) => s.id === id);
   const hasUsage = rows.some((r) => r.spoolId && Number(r.grams) > 0);
+  const wanted = usageBySpool(rows);
+  const quoteRows = rows.some(row => row.source === 'quote');
 
   const choosePhoto = async (event) => {
     const file = event.target.files?.[0];
@@ -62,7 +64,9 @@ export default function CompleteModal({ request, spools, onConfirm, onClose, fai
       {showUsage && <p className="text-sm text-zinc-500 mb-4">
         {failed
           ? 'Indique le filament consommé pendant cette tentative. La pièce retourne en file avec son devis.'
-          : "Indique les bobines utilisées et leur consommation. Tu trouveras le poids dans ton slicer ou sur l’écran de l’imprimante."}
+          : quoteRows
+            ? 'Les poids viennent du devis. Vérifie les bobines et corrige les grammes avant de décompter.'
+            : "Indique les bobines utilisées et leur consommation. Tu trouveras le poids dans ton slicer ou sur l’écran de l’imprimante."}
       </p>}
 
       <form onSubmit={(event) => {
@@ -73,7 +77,8 @@ export default function CompleteModal({ request, spools, onConfirm, onClose, fai
       {showUsage && <fieldset className="space-y-3" disabled={saving}>
         {rows.map((r, i) => {
           const spool = spoolById(r.spoolId);
-          const over = spool && Number(r.grams) > spool.remainingGrams;
+          const over = spool && wanted.get(spool.id) > spool.remainingGrams;
+          const requestedMaterial = materialName(r.material) || r.material;
           return (
             <div key={i} className="rounded-xl border border-zinc-200 p-3">
               <div className="flex items-center gap-2 mb-2 text-sm font-medium text-zinc-800">
@@ -81,13 +86,14 @@ export default function CompleteModal({ request, spools, onConfirm, onClose, fai
                   className="w-4 h-4 rounded ring-1 ring-zinc-300 shrink-0"
                   style={{ background: r.hex || '#e4e4e7' }}
                 />
-                {rows.length > 1 ? `Couleur ${i + 1} · ` : 'Couleur demandée : '}{r.label}
+                {!r.source && (rows.length > 1 ? `Couleur ${i + 1} · ` : 'Couleur demandée : ')}{r.label}
+                {requestedMaterial && <span className="text-xs font-normal text-zinc-500">· {requestedMaterial}</span>}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {spools.length > 0 && <select
                   className="field text-sm flex-1 min-w-[180px]"
                   value={r.spoolId}
-                  aria-label={`Bobine, couleur ${i + 1}`}
+                  aria-label={`Bobine ${i + 1}, ${r.label}`}
                   onChange={(e) => setRow(i, { spoolId: e.target.value })}
                 >
                   <option value="">{failed ? 'Noter sans bobine' : '— Ne pas décompter —'}</option>
@@ -100,8 +106,8 @@ export default function CompleteModal({ request, spools, onConfirm, onClose, fai
                 <input
                   type="number"
                   min="0"
-                  step="0.1"
-                  aria-label={`Grammes consommés, couleur ${i + 1}`}
+                  step="any"
+                  aria-label={`Grammes consommés ${i + 1}, ${r.label}`}
                   className="field text-sm font-mono text-center"
                   style={{ width: '96px' }}
                   placeholder="grammes"
@@ -113,7 +119,7 @@ export default function CompleteModal({ request, spools, onConfirm, onClose, fai
               {over && (
                 <div className="mt-2 flex items-center gap-1.5 text-xs text-amber-700">
                   <AlertTriangle className="w-3.5 h-3.5" />
-                  Plus que le stock restant ({Math.round(spool.remainingGrams)} g) : la bobine sera mise à 0.
+                  Total pour cette bobine supérieur au stock restant ({Math.round(spool.remainingGrams)} g). La bobine sera mise à 0.
                 </div>
               )}
             </div>

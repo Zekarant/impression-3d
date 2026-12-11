@@ -9,7 +9,7 @@ de l'imprimante de les valider, suivre et facturer.
 - 📋 **File d'attente publique** : statuts, positions et délais estimés. Les détails et les fichiers d'une demande sont accessibles à son auteur et au propriétaire de l'atelier en mode cloud.
 - 🎨 **Multi-couleurs** : support du système CFS du K2 Combo (jusqu'à 4 couleurs ordonnées)
 - 🔐 **Connexion Google requise** pour soumettre une demande et accéder à « Mes demandes » (filtrage automatique par compte). La file d'attente reste visible publiquement. *Si Firebase n'est pas configuré, l'app reste totalement ouverte (mode local).*
-- 🔒 **Mode propriétaire** : protégé par PIN, valide / refuse / lance / termine les impressions
+- 🔒 **Administration** : ouverte automatiquement au compte Google propriétaire (`VITE_ADMIN_EMAILS`, vérifié aussi par les règles Firestore) ; protégée par PIN en mode local. Onglets Demandes, Imprimante, Stock, Galerie, Historique et Réglages
 - 💶 **Estimation automatique du prix** : si un fichier STL ou 3MF est joint, le volume est calculé côté client et le prix estimé selon les tarifs admin
 - 🧪 **Choix du matériau** (PLA ou PETG) : la densité réelle affine l'estimation du poids/prix
 - 📦 **Aperçu 3D** du STL/3MF directement dans la carte (Three.js, chargé à la demande)
@@ -237,9 +237,9 @@ Le workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaqu
      | `publicReviews/{id}` (avis de l'accueil) | publique | publication automatique par l'auteur avec son avis (ou par le propriétaire) : la note, et le commentaire seulement si l'auteur l'accepte ; retrait par l'auteur ou le propriétaire |
      | `gallery/{id}`, `galleryPhotos/{id}` | publique | propriétaire |
      | `users/{uid}` | soi-même ou propriétaire | soi-même |
-     | `queue/main` (ancien format) | propriétaire | aucune |
+     | `queue/main` (ancien format) | propriétaire | suppression par le propriétaire après la migration |
 
-   > ⚠️ **Migration depuis l'ancien format** (document unique `queue/main`) : après avoir publié les règles et déployé cette version, **connecte-toi une première fois avec le compte propriétaire**. Les demandes, bobines, tarifs et webhook sont alors copiés automatiquement vers les nouvelles collections (opération unique, marqueur `config/migration`). Tant que ce n'est pas fait, les autres utilisateurs voient une file vide. L'ancien document n'est pas modifié ; supprime-le une fois la migration vérifiée (il contient l'ancien PIN en clair).
+   > ⚠️ **Migration depuis l'ancien format** (document unique `queue/main`) : après avoir publié les règles et déployé cette version, **connecte-toi une première fois avec le compte propriétaire**. Les demandes, bobines, tarifs et webhook sont alors copiés automatiquement vers les nouvelles collections (opération unique, marqueur `config/migration`). Tant que ce n'est pas fait, les autres utilisateurs voient une file vide. L'ancien document n'est pas modifié. Une fois la migration vérifiée, supprime-le depuis **Administration → Réglages** (il contient l'ancien PIN en clair).
    >
    > **Mise à jour d'une installation existante** : publie les nouvelles règles avec cette version du site et de l’API de notification. La première connexion du propriétaire recrée les fiches publiques et attribue à leur auteur les anciennes pièces jointes qui correspondent à une seule demande. Les fichiers sans auteur identifiable restent accessibles au propriétaire. Les liens externes conservent les permissions de leur hébergeur.
    > 💡 **100 % gratuit, sans carte bancaire** : tout passe par Firestore (plan
@@ -263,8 +263,8 @@ Le workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaqu
    VITE_FIREBASE_MESSAGING_SENDER_ID=123456789
    VITE_FIREBASE_APP_ID=1:123456789:web:abc…
 
-   # Liste des emails autorisés à activer le mode propriétaire (CSV).
-   # Si défini, le PIN est désactivé : seul un email de la liste passe admin.
+   # Liste des emails propriétaires (CSV) : leur compte Google ouvre l'administration.
+   # Le PIN ne sert qu'en mode local, sans Firebase.
    VITE_ADMIN_EMAILS=colin42660@gmail.com
 
    ```

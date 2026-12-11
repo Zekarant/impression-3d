@@ -24,7 +24,7 @@
 //   setConfig(patch)                   pricing | queuePausedUntil | webhookUrl | lastAdminSeen | adminPin
 
 import {
-  collection, doc, onSnapshot, query, orderBy, where, limit, setDoc, getDoc, updateDoc,
+  collection, doc, onSnapshot, query, orderBy, where, limit, setDoc, getDoc, updateDoc, deleteDoc,
   writeBatch, serverTimestamp, getDocFromServer, getDocsFromServer, runTransaction,
   getAggregateFromServer, count, average,
 } from 'firebase/firestore';
@@ -127,6 +127,7 @@ const localBackend = (() => {
       return this.subscribe({}, state => onChange(state.requests.find(r => r.id === id)?.statusHistory ?? []));
     },
     loadReviewSummary: async () => ({ count: 0, average: null }),
+    hasLegacyBackup: async () => false,
     // La galerie n'existe qu'en mode cloud (photos trop lourdes pour localStorage).
     subscribeGallery(onChange) {
       onChange([]);
@@ -576,6 +577,22 @@ const firestoreBackend = {
     });
     const { count: total, average: mean } = snapshot.data();
     return { count: total, average: total > 0 ? mean : null };
+  },
+
+  // Ancien document unique `queue/main` : sauvegarde d'avant la migration,
+  // avec l'ancien PIN en clair. Supprimable seulement une fois migré.
+  async hasLegacyBackup() {
+    const [legacy, marker] = await Promise.all([
+      getDocFromServer(doc(db, 'queue', 'main')), getDocFromServer(doc(db, 'config', 'migration')),
+    ]);
+    return legacy.exists() && marker.exists();
+  },
+
+  async deleteLegacyBackup() {
+    if (!(await getDocFromServer(doc(db, 'config', 'migration'))).exists()) {
+      throw new Error('La migration n’est pas terminée.');
+    }
+    await deleteDoc(doc(db, 'queue', 'main'));
   },
 
   // Propriétaire : publie les avis enregistrés avant la publication

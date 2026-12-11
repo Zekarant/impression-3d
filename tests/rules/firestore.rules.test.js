@@ -512,6 +512,25 @@ describe('avis masqué par le propriétaire', () => {
   });
 });
 
+describe('ancienne sauvegarde queue/main', () => {
+  const legacy = db => doc(db, 'queue', 'main');
+
+  it('n’est supprimable que par l’admin, et seulement après la migration', async () => {
+    await seed(db => setDoc(doc(db, 'queue', 'main'), { adminPin: '1234', requests: [] }));
+    stockContext.db = admin();
+    expect(await storage.hasLegacyBackup()).toBe(false);
+    await assertFails(deleteDoc(legacy(admin())));
+    await expect(storage.deleteLegacyBackup()).rejects.toThrow();
+
+    await seed(db => setDoc(doc(db, 'config', 'migration'), { migratedAt: 1 }));
+    expect(await storage.hasLegacyBackup()).toBe(true);
+    for (const db of [anon(), ada(), fakeAdmin()]) await assertFails(deleteDoc(legacy(db)));
+    await assertFails(setDoc(legacy(admin()), { adminPin: '0000' }));
+    await assertSucceeds(storage.deleteLegacyBackup());
+    expect(await storage.hasLegacyBackup()).toBe(false);
+  });
+});
+
 describe('galerie publique', () => {
   const JPEG = 'data:image/jpeg;base64,/9j/AAAA';
   const photos = { thumb: JPEG, image: JPEG };

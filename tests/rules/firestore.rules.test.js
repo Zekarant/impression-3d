@@ -462,6 +462,36 @@ describe('avis publiés sur l’accueil', () => {
 describe('avis masqué par le propriétaire', () => {
   const review = (db, id = 'r1') => doc(db, 'publicReviews', id);
 
+  it('publie en une fois les anciens avis, sauf ceux déjà publiés ou masqués', async () => {
+    const old = (id, over = {}) => ({ ...newRequest({ id, status: 'picked_up', ...over }) });
+    const requests = [old('a1'), old('a2'), old('a3', { reviewHidden: true }), old('a4'), old('a5', { status: 'completed' })];
+    await seed(async db => {
+      for (const request of requests) await setDoc(doc(db, 'requests', request.id), request);
+      for (const [id, shareConsent] of [['a1', false], ['a2', true], ['a3', true], ['a5', true]]) {
+        await setDoc(doc(db, 'requests', id, 'feedback', 'print'), { rating: 4, comment: 'Bien', shareConsent, updatedAt: serverTimestamp() });
+      }
+      await setDoc(doc(db, 'publicReviews', 'a2'), { rating: 4, comment: 'Bien', publishedAt: serverTimestamp() });
+    });
+    stockContext.db = admin();
+    expect(await storage.publishMissingReviews(requests)).toBe(1);
+    expect((await getDoc(review(anon(), 'a1'))).data()).toMatchObject({ rating: 4, comment: '' });
+    for (const id of ['a3', 'a4', 'a5']) expect((await getDoc(review(anon(), id))).exists()).toBe(false);
+    expect(await storage.publishMissingReviews(requests)).toBe(0);
+  });
+
+  it('calcule la moyenne des notes publiées pour tous les visiteurs', async () => {
+    stockContext.db = anon();
+    expect(await storage.loadReviewSummary()).toEqual({ count: 0, average: null });
+    await seed(async db => {
+      for (const [id, rating] of [['m1', 5], ['m2', 4], ['m3', 4]]) {
+        await setDoc(doc(db, 'publicReviews', id), { rating, comment: '', publishedAt: serverTimestamp() });
+      }
+    });
+    const summary = await storage.loadReviewSummary();
+    expect(summary.count).toBe(3);
+    expect(summary.average).toBeCloseTo(13 / 3);
+  });
+
   it('reste masqué quand son auteur le modifie, jusqu’à ce que l’admin le réaffiche', async () => {
     await seedRequest({ status: 'picked_up' });
     stockContext.db = ada();

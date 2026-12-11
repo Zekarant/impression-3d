@@ -26,6 +26,7 @@
 import {
   collection, doc, onSnapshot, query, orderBy, where, limit, setDoc, getDoc, updateDoc,
   writeBatch, serverTimestamp, getDocFromServer, getDocsFromServer, runTransaction,
+  getAggregateFromServer, count, average,
 } from 'firebase/firestore';
 import { auth, db, isFirebaseEnabled } from '../firebase/config';
 import { isAdminEmail } from '../constants/admin';
@@ -125,6 +126,7 @@ const localBackend = (() => {
     subscribeStatusHistory(id, onChange) {
       return this.subscribe({}, state => onChange(state.requests.find(r => r.id === id)?.statusHistory ?? []));
     },
+    loadReviewSummary: async () => ({ count: 0, average: null }),
     // La galerie n'existe qu'en mode cloud (photos trop lourdes pour localStorage).
     subscribeGallery(onChange) {
       onChange([]);
@@ -564,6 +566,32 @@ const firestoreBackend = {
     const snapshot = await getDocFromServer(feedbackRef(id));
     const review = buildPublicReview(snapshot.exists() ? snapshot.data() : null);
     await setDoc(publicReviewRef(id), { ...review, publishedAt: serverTimestamp() });
+  },
+
+  // Moyenne et nombre de notes publiées, calculés par Firestore (une lecture
+  // par tranche de 1 000 avis, sans télécharger les avis eux-mêmes).
+  async loadReviewSummary() {
+    const snapshot = await getAggregateFromServer(collection(db, 'publicReviews'), {
+      count: count(), average: average('rating'),
+    });
+    const { count: total, average: mean } = snapshot.data();
+    return { count: total, average: total > 0 ? mean : null };
+  },
+
+  // Propriétaire : publie les avis enregistrés avant la publication
+  // automatique (ou restés sans copie publique), sauf ceux qu'il a masqués.
+  async publishMissingReviews(requests) {
+    let published = 0;
+    for (const request of requests) {
+      if (request.status !== 'picked_up' || request.reviewHidden === true) continue;
+      const [feedback, review] = await Promise.all([
+        getDocFromServer(feedbackRef(request.id)), getDocFromServer(publicReviewRef(request.id)),
+      ]);
+      if (!feedback.exists() || review.exists()) continue;
+      await setDoc(publicReviewRef(request.id), { ...buildPublicReview(feedback.data()), publishedAt: serverTimestamp() });
+      published += 1;
+    }
+    return published;
   },
 
   // Propriétaire : masque un avis pour de bon (même si son auteur le modifie),

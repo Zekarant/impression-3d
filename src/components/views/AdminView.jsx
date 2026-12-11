@@ -19,6 +19,7 @@ import AdminQueue from '../admin/AdminQueue';
 import AdminHistory from '../admin/AdminHistory';
 import PrinterMonitor from '../admin/PrinterMonitor';
 import AdminGallery from '../admin/AdminGallery';
+import AdminReviews from '../admin/AdminReviews';
 import { backendName } from '../../lib/storage';
 import { compareQueueOrder } from '../../lib/queue-order';
 import { canManagePayment } from '../../lib/payments';
@@ -217,6 +218,7 @@ export default function AdminView({
             <Settings2 size={16} aria-hidden="true" /> Modifier
           </button>
         </section>
+        {backendName === 'cloud' && <AdminReviews requests={requests} />}
         <AdminMembers members={members} />
       </>)}
       </div>

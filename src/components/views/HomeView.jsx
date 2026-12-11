@@ -1,5 +1,7 @@
 import { ArrowRight, Star, Upload } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { formatDate } from '../../lib/utils';
+import { storage } from '../../lib/storage';
 import { VIEW_LINKS } from '../../constants/views';
 import QueuePauseNotice from '../request/QueuePauseNotice';
 import PromotionNotice from '../forms/PromotionNotice';
@@ -21,10 +23,34 @@ function ReviewStars({ rating }) {
   );
 }
 
+// Recalculée quand la liste des derniers avis change (nouvel avis publié ou masqué).
+function useReviewSummary(reviews) {
+  const [summary, setSummary] = useState(null);
+  const key = reviews.map(review => `${review.id}:${review.rating}`).join(',');
+  useEffect(() => {
+    let active = true;
+    storage.loadReviewSummary().then(next => { if (active) setSummary(next); },
+      error => console.warn('Moyenne des avis indisponible :', error));
+    return () => { active = false; };
+  }, [key]);
+  return summary;
+}
+
+const formatAverage = value => value.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
 function HomeReviews({ reviews }) {
+  const summary = useReviewSummary(reviews);
   return (
     <section className="atelier-home-reviews" aria-labelledby="home-reviews-title">
       <h2 id="home-reviews-title" className="atelier-display text-2xl font-bold">Ce qu’en disent les demandeurs</h2>
+      {summary?.count > 0 && (
+        <p className="mt-1 flex items-center gap-2 text-sm text-stone-600">
+          <Star size={16} aria-hidden="true" className="text-violet-700" fill="currentColor" />
+          <span><strong className="font-mono text-base text-stone-900">{formatAverage(summary.average)}</strong> sur 5</span>
+          <span aria-hidden="true">·</span>
+          <span>{summary.count} avis</span>
+        </p>
+      )}
       <ul>
         {reviews.map(({ id, rating, comment, publishedAt }) => (
           <li key={id}>

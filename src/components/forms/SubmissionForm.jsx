@@ -60,9 +60,11 @@ const initialForm = (user, repeatSource) => {
 
 export default function SubmissionForm({ onSubmit, pricing, promotions, stockColors, user, repeatSource }) {
   const [form, setForm] = useState(() => initialForm(user, repeatSource));
-  const unavailableMaterial = repeatSource && !Object.hasOwn(MATERIALS, repeatSource.material);
+  // Une photo de la galerie ne donne qu'un nom et une description : on part du début.
+  const fromGallery = repeatSource?.fromGallery === true;
+  const unavailableMaterial = repeatSource && !fromGallery && !Object.hasOwn(MATERIALS, repeatSource.material);
   const [step, setStep] = useState(() => {
-    if (!repeatSource?.partName?.trim()) return 0;
+    if (fromGallery || !repeatSource?.partName?.trim()) return 0;
     return unavailableMaterial ? 1 : REVIEW_STEP;
   });
   const [editingFromReview, setEditingFromReview] = useState(false);
@@ -236,9 +238,11 @@ export default function SubmissionForm({ onSubmit, pricing, promotions, stockCol
       <header className="mb-5 space-y-3">
         <h1 className="atelier-display text-4xl font-bold">Nouvelle demande</h1>
         <PromotionNotice promotions={promotions} />
-        {repeatSource && <p className="mt-2 text-sm text-stone-700">{unavailableMaterial
-          ? 'Le matériau d’origine est indisponible. Choisis du PLA ou du PETG pour cette nouvelle demande.'
-          : 'Les réglages de la pièce d’origine sont repris. Tu recevras un nouveau devis.'}</p>}
+        {repeatSource && <p className="mt-2 text-sm text-stone-700">{fromGallery
+          ? 'Demande inspirée d’une pièce de la galerie. Joins le fichier du modèle si tu l’as, ou décris ce que tu veux changer.'
+          : unavailableMaterial
+            ? 'Le matériau d’origine est indisponible. Choisis du PLA ou du PETG pour cette nouvelle demande.'
+            : 'Les réglages de la pièce d’origine sont repris. Tu recevras un nouveau devis.'}</p>}
       </header>
 
       <ol aria-label="Progression de la demande" className="mb-5 grid grid-cols-3 gap-1.5 sm:gap-3">

@@ -317,7 +317,10 @@ export default function PrintQueueApp() {
       <main className="atelier-container py-8 sm:py-10">
         {tab === 'home' && <HomeView stats={stats} pausedUntil={pausedUntil} promotions={promotions} reviews={publicReviews} />}
         {tab === 'pricing' && <PricingView pricing={data.pricing} promotions={promotions} />}
-        {tab === 'gallery' && <GalleryView />}
+        {tab === 'gallery' && <GalleryView onRequest={(source) => {
+          setRepeatSource(source);
+          window.location.hash = VIEW_LINKS.new;
+        }} />}
         {tab === 'queue' && (
           <QueueView
             pausedUntil={pausedUntil}
@@ -346,7 +349,7 @@ export default function PrintQueueApp() {
               promotions={promotions}
               stockColors={stockColors}
               user={auth.user}
-              repeatSource={!auth.enabled || repeatSource?.ownerUid === auth.user?.uid ? repeatSource : null}
+              repeatSource={!auth.enabled || repeatSource?.fromGallery || repeatSource?.ownerUid === auth.user?.uid ? repeatSource : null}
             />
           </AuthGate>
         )}

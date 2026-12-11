@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest';
-import { buildGalleryText, jpegDataUrlToBlob, MAX_GALLERY_DESCRIPTION, MAX_GALLERY_TITLE } from './gallery';
+import { buildGalleryText, gallerySource, jpegDataUrlToBlob, MAX_GALLERY_DESCRIPTION, MAX_GALLERY_TITLE } from './gallery';
+
+it('prépare une demande « Je veux la même » à partir d’une photo', () => {
+  expect(gallerySource({ title: 'Vase', description: 'PLA soie' })).toEqual({
+    fromGallery: true, partName: 'Vase', description: 'Comme la pièce « Vase » de la galerie.\n\nPLA soie',
+  });
+  expect(gallerySource({ title: 'Vase', description: '' }).description).toBe('Comme la pièce « Vase » de la galerie.');
+  expect(gallerySource({ title: 'Vase', description: 'x'.repeat(MAX_GALLERY_DESCRIPTION) }).description).toHaveLength(2000);
+});
 
 it('reconvertit une photo JPEG enregistrée en fichier', async () => {
   const blob = jpegDataUrlToBlob(`data:image/jpeg;base64,${btoa('\xff\xd8\xff\xe0abc')}`);

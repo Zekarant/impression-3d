@@ -22,6 +22,16 @@ export async function prepareGalleryPhotos(file) {
   return { thumb, image };
 }
 
+// Point de départ d'une demande « Je veux la même » : nom et description seulement.
+export function gallerySource(item) {
+  const intro = `Comme la pièce « ${item.title} » de la galerie.`;
+  return {
+    fromGallery: true,
+    partName: item.title,
+    description: (item.description ? `${intro}\n\n${item.description}` : intro).slice(0, 2000),
+  };
+}
+
 export function jpegDataUrlToBlob(dataUrl) {
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith(JPEG_PREFIX)) throw new Error('Photo introuvable.');
   const bytes = Uint8Array.from(atob(dataUrl.slice(JPEG_PREFIX.length)), char => char.charCodeAt(0));

@@ -2,11 +2,12 @@ import { useEffect, useId, useState } from 'react';
 import { Images } from 'lucide-react';
 import { useGallery } from '../../hooks/useGallery';
 import { storage } from '../../lib/storage';
+import { gallerySource } from '../../lib/gallery';
 import EmptyState from '../ui/EmptyState';
 import Modal from '../ui/Modal';
 import SectionHeader from '../ui/SectionHeader';
 
-function GalleryPhotoModal({ item, onClose }) {
+function GalleryPhotoModal({ item, onRequest, onClose }) {
   const titleId = useId();
   const [photo, setPhoto] = useState('');
   const [error, setError] = useState(false);
@@ -25,14 +26,17 @@ function GalleryPhotoModal({ item, onClose }) {
       {error && <p role="alert" className="mb-2 text-sm text-rose-700">La photo en grand est indisponible, voici la vignette.</p>}
       <h2 id={titleId} className="atelier-display text-2xl font-bold">{item.title}</h2>
       {item.description && <p className="mt-2 whitespace-pre-wrap text-sm text-stone-700 [overflow-wrap:anywhere]">{item.description}</p>}
-      <div className="mt-4 flex justify-end">
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button type="button" className="btn btn-secondary" onClick={onClose}>Fermer</button>
+        {onRequest && <button type="button" className="btn btn-primary" onClick={() => onRequest(gallerySource(item))}>
+          Je veux la même
+        </button>}
       </div>
     </Modal>
   );
 }
 
-export default function GalleryView() {
+export default function GalleryView({ onRequest }) {
   const { items, error } = useGallery();
   const [openId, setOpenId] = useState(null);
   const open = items?.find(item => item.id === openId);
@@ -61,7 +65,7 @@ export default function GalleryView() {
           ))}
         </ul>
       )}
-      {open && <GalleryPhotoModal item={open} onClose={() => setOpenId(null)} />}
+      {open && <GalleryPhotoModal item={open} onRequest={onRequest} onClose={() => setOpenId(null)} />}
     </div>
   );
 }

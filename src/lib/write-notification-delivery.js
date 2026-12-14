@@ -3,16 +3,20 @@ import { randomUUID } from 'node:crypto';
 const storageUnavailable = 'journal_unavailable';
 
 async function writeEntry(url, headers, entry, updateTime) {
-  const condition = updateTime
-    ? `currentDocument.updateTime=${encodeURIComponent(updateTime)}`
-    : 'currentDocument.exists=false';
-  return fetch(`${url}?${condition}`, {
-    method: 'PATCH',
+  const endpoint = new URL(url);
+  const name = endpoint.pathname.slice('/v1/'.length);
+  endpoint.pathname = `${endpoint.pathname.split('/documents/')[0]}/documents:commit`;
+  const fields = Object.fromEntries(Object.entries(entry).map(([field, value]) => [
+    field, field === 'attemptedAt' ? { timestampValue: value } : { stringValue: value },
+  ]));
+  return fetch(endpoint.href, {
+    method: 'POST',
     headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      fields: Object.fromEntries(Object.entries(entry).map(([field, value]) => [
-        field, field === 'attemptedAt' ? { timestampValue: value } : { stringValue: value },
-      ])),
+      writes: [{
+        update: { name, fields },
+        currentDocument: updateTime ? { updateTime } : { exists: false },
+      }],
     }),
   });
 }
@@ -60,7 +64,7 @@ export async function recordNotificationDelivery({
       if (reserved.status === 403) return unavailable();
       return { error: storageUnavailable };
     }
-    reservation = (await reserved.json()).updateTime;
+    reservation = (await reserved.json()).writeResults?.[0]?.updateTime;
     if (!reservation) return { error: storageUnavailable };
   } catch {
     return { error: storageUnavailable };

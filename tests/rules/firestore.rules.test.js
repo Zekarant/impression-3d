@@ -2,6 +2,7 @@
 // Lancer avec : npm run test:rules   (Java requis, voir README)
 
 import { readFileSync } from 'node:fs';
+import { createMockUserToken } from '@firebase/util';
 import { describe, it, beforeAll, afterAll, beforeEach, expect, vi } from 'vitest';
 import {
   initializeTestEnvironment, assertSucceeds, assertFails,
@@ -12,6 +13,7 @@ import {
 import { storage } from '../../src/lib/storage';
 import { computeSchedule, publicQueueFields } from '../../src/lib/schedule';
 import { planQueueMove } from '../../src/lib/queue-order';
+import { recordNotificationDelivery } from '../../src/lib/write-notification-delivery';
 
 const stockContext = vi.hoisted(() => ({ db: null, actors: new WeakMap() }));
 vi.mock('../../src/firebase/config', () => ({
@@ -73,6 +75,34 @@ describe('suivi des notifications', () => {
   const record = {
     event: 'ready', channel: 'email', version: 'audit-1:0', attemptId: 'a'.repeat(36), status: 'failed',
   };
+
+  it('finalise les écritures REST et relance un seul canal après son échec', async () => {
+    await seedRequest({ status: 'quoted' });
+    const project = 'demo-impression-rules';
+    const requestUrl = `http://127.0.0.1:8189/v1/projects/${project}/databases/(default)/documents/requests/r1`;
+    const token = createMockUserToken({
+      sub: 'uid_admin', email: ADMIN_EMAIL, email_verified: true,
+    }, project);
+    const base = { requestUrl, headers: { Authorization: `Bearer ${token}` }, event: 'quote_sent', version: 'audit-1:0' };
+    const outcomes = await Promise.all([
+      recordNotificationDelivery({ ...base, channel: 'email', send: async () => 'sent' }),
+      recordNotificationDelivery({ ...base, channel: 'push', send: async () => 'failed' }),
+    ]);
+    expect(outcomes).toEqual([{ status: 'sent', journalError: false }, { status: 'failed', journalError: false }]);
+    const owner = admin();
+    const pushRef = doc(owner, 'requests', 'r1', 'notificationDelivery', 'quote_sent_push');
+    const emailRef = doc(owner, 'requests', 'r1', 'notificationDelivery', 'quote_sent_email');
+    const previous = (await getDoc(pushRef)).data();
+    const email = (await getDoc(emailRef)).data();
+    expect(previous.status).toBe('failed');
+    expect(email.status).toBe('sent');
+    const retry = await recordNotificationDelivery({
+      ...base, channel: 'push', retry: { attemptId: previous.attemptId }, send: async () => 'sent',
+    });
+    expect(retry).toEqual({ status: 'sent', journalError: false });
+    expect((await getDoc(pushRef)).data().status).toBe('sent');
+    expect((await getDoc(emailRef)).data()).toEqual(email);
+  });
 
   it('réserve la lecture et les écritures à l’admin et refuse les données supplémentaires', async () => {
     await seedRequest({ status: 'completed' });

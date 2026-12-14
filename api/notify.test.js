@@ -52,21 +52,22 @@ const setupFetch = ({ lookup, doc, hook, devices, feedback, journal = new Map(),
     if (u.includes('/feedback/print')) {
       return feedback ?? { ok: false, status: 404, json: async () => ({}) };
     }
-    if (u.includes('/notificationDelivery/')) {
+    if (u.endsWith('/documents:commit')) {
       if (journalDenied) return { ok: false, status: 403 };
-      const parsed = new URL(u);
-      const key = parsed.pathname.split('/').pop();
+      const { update, currentDocument } = JSON.parse(init.body).writes[0];
+      const key = update.name.split('/').pop();
       const previous = journal.get(key);
-      if (init?.method !== 'PATCH') {
-        return previous ? { ok: true, json: async () => previous } : { ok: false, status: 404 };
-      }
-      const expected = parsed.searchParams.get('currentDocument.updateTime');
-      if (previous ? previous.updateTime !== expected : parsed.searchParams.get('currentDocument.exists') !== 'false') {
+      if (previous ? previous.updateTime !== currentDocument.updateTime : currentDocument.exists !== false) {
         return { ok: false, status: 400, json: async () => ({ error: { status: 'FAILED_PRECONDITION' } }) };
       }
-      const next = { ...JSON.parse(init.body), updateTime: String(Number(previous?.updateTime ?? 0) + 1) };
+      const next = { fields: update.fields, updateTime: String(Number(previous?.updateTime ?? 0) + 1) };
       journal.set(key, next);
-      return { ok: true, json: async () => next };
+      return { ok: true, json: async () => ({ writeResults: [{ updateTime: next.updateTime }] }) };
+    }
+    if (u.includes('/notificationDelivery/')) {
+      if (journalDenied) return { ok: false, status: 403 };
+      const previous = journal.get(u.split('/').pop());
+      return previous ? { ok: true, json: async () => previous } : { ok: false, status: 404 };
     }
     if (u.includes('firestore.googleapis.com')) {
       return doc ?? { ok: true, status: 200, json: async () => firestoreDoc() };

@@ -66,8 +66,10 @@ dans `lib/`. Aucun composant ne dépend directement de Firebase : l'abstraction
 
 ## Installation locale
 
+Utilise la version de Node indiquée dans [`.nvmrc`](.nvmrc), la même que dans la CI.
+
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
@@ -203,7 +205,7 @@ Couvrent la logique métier pure : estimation de prix (volume et G-code), lectur
 npm run test:rules
 ```
 
-Les 45 tests de [`tests/rules`](tests/rules/firestore.rules.test.js) vérifient `firestore.rules` contre l'émulateur Firestore (port 8189) : un visiteur ou un autre utilisateur ne peut ni valider, ni modifier, ni supprimer une demande, lire le webhook ou les bobines, écraser un fichier joint ou lister les membres ; l'email propriétaire doit être vérifié et exact. **Java 21 requis** (`winget install Microsoft.OpenJDK.21` sous Windows) ; l'émulateur est téléchargé au premier lancement. Si tu changes ton email dans `isAdmin()`, mets à jour `ADMIN_EMAIL` en tête du fichier de test. Ces tests ne tournent pas avec `npm test`.
+Les tests de [`tests/rules`](tests/rules/firestore.rules.test.js) vérifient `firestore.rules` contre l'émulateur Firestore (port 8189). Le script utilise la version de Firebase CLI épinglée dans `package.json` et installée par `npm ci`. **Java 21 minimum** (`winget install Microsoft.OpenJDK.21` sous Windows). L’émulateur est téléchargé au premier lancement. Si tu changes ton email dans `isAdmin()`, mets à jour `ADMIN_EMAIL` en tête du fichier de test. Ces tests se lancent avec `npm run test:rules`.
 La commande utilise une locale Java anglaise pour l'émulateur. Certaines versions de l'émulateur ne peuvent pas formater des refus d'accès avec une locale française et bloquent la réponse.
 
 ### Intégration continue
@@ -281,7 +283,7 @@ Le workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaqu
 
 1. **Pousser le code sur GitHub** (repo public ou privé)
 2. Va sur [vercel.com](https://vercel.com/) → « Add New… » → « Project »
-3. Importe le repo GitHub → Vercel détecte Vite automatiquement
+3. Importe le repo GitHub → Vercel détecte Vite, utilise Node 24.x et installe les dépendances avec `npm ci`
 4. **Variables d'environnement** : avant de cliquer « Deploy », ajoute toutes les `VITE_FIREBASE_*` de ton `.env.local`
 5. Clique « Deploy » → ~1 minute plus tard, l'app est en ligne
 6. Retourne dans la **console Firebase → Authentication → Settings → Authorized domains** et ajoute le domaine Vercel (`ton-app.vercel.app`), sinon le sign-in échouera.

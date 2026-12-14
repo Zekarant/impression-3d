@@ -1,8 +1,10 @@
 import { assertRequestVersion } from './request-edits';
 import { computeDeductions, isLow } from './spools';
+import { assertBatchProgressVersion } from './batch-progress';
 
 export function buildPrintOutcome(current, expected, rows, now, spools, failed) {
   assertRequestVersion(current, expected);
+  assertBatchProgressVersion(current, expected);
   if ((failed && current.status !== 'printing') ||
       (current.failedAttempts?.length ?? 0) !== (expected.failedAttempts?.length ?? 0)) {
     const error = new Error('Cette tentative a déjà changé. Rouvre la demande avant de continuer.');

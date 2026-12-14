@@ -24,6 +24,7 @@ import LegacyBackupCleanup from '../admin/LegacyBackupCleanup';
 import { backendName } from '../../lib/storage';
 import { compareQueueOrder } from '../../lib/queue-order';
 import { canManagePayment } from '../../lib/payments';
+import { batchQuantity } from '../../lib/batch-progress';
 
 const DAY = 86_400_000;
 const fmtAge = (ms) => (ms < 3_600_000 ? 'moins d\'une heure'
@@ -54,7 +55,7 @@ export default function AdminView({
   section = 'demandes', onSettings,
   requests, queuePositions, schedule = {}, members = [],
   spools = [], onAddSpool, onUpdateSpool, onDeleteSpool,
-  onUpdate, onQuote, onPayment, onRemind, onDelete, onReorder, onReject, onDiscussion, onPrintFailure,
+  onUpdate, onQuote, onPayment, onRemind, onDelete, onReorder, onReject, onDiscussion, onPrintFailure, onPrintedQuantity,
   pausedUntil, onQueuePause,
 }) {
   const [now] = useState(() => Date.now()); // âge des devis, figé au montage de la vue
@@ -156,10 +157,12 @@ export default function AdminView({
         emptyMsg="Aucune impression en cours."
       >
         {printing.map(req => (
-          <AdminCard key={req.id} req={req} onDiscussion={onDiscussion} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}>
+          <AdminCard key={req.id} req={req} onDiscussion={onDiscussion} onPrintedQuantity={onPrintedQuantity}
+            position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}>
             <AdminActions
               primary={[
-                { label: 'TERMINÉ', icon: CheckCircle2, color: 'green', onClick: () => onUpdate(req.id, { status: 'completed' }) },
+                { label: batchQuantity(req) > 1 ? 'TERMINER LE LOT' : 'TERMINÉ', icon: CheckCircle2, color: 'green',
+                  onClick: () => onUpdate(req.id, { status: 'completed' }) },
               ]}
               secondary={[
                 { label: 'Impression échouée', icon: AlertTriangle, onClick: () => onPrintFailure(req) },
@@ -198,7 +201,7 @@ export default function AdminView({
       {section === 'imprimante' && <PrinterMonitor />}
 
       {section === 'stock' && (
-        <AdminSpools spools={spools} onAdd={onAddSpool} onUpdate={onUpdateSpool} onDelete={onDeleteSpool} />
+        <AdminSpools spools={spools} requests={requests} onAdd={onAddSpool} onUpdate={onUpdateSpool} onDelete={onDeleteSpool} />
       )}
 
       {section === 'galerie' && backendName === 'cloud' && <AdminGallery />}

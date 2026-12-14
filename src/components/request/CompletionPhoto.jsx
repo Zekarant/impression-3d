@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ImageIcon } from 'lucide-react';
 import { loadCompletionPhoto } from '../../lib/completion-photo';
 
-export default function CompletionPhoto({ requestId }) {
+export default function CompletionPhoto({ requestId, version = null }) {
   const [photo, setPhoto] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -11,7 +11,7 @@ export default function CompletionPhoto({ requestId }) {
     setLoading(true);
     setError(false);
     try {
-      setPhoto(await loadCompletionPhoto(requestId));
+      setPhoto(await loadCompletionPhoto(requestId, version));
     } catch {
       setError(true);
     } finally {

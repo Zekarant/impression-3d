@@ -9,6 +9,7 @@ import { useAuth } from './hooks/useAuth';
 import { useMembers } from './hooks/useMembers';
 import { useToast } from './hooks/useToast';
 import { useStatusNotifications } from './hooks/useStatusNotifications';
+import { useInAppNotifications } from './hooks/useInAppNotifications';
 import { useActivePromotions } from './hooks/useActivePromotions';
 
 import Header from './components/layout/Header';
@@ -26,6 +27,7 @@ import SubmissionForm from './components/forms/SubmissionForm';
 import AuthGate from './components/auth/AuthGate';
 
 import PinModal from './components/modals/PinModal';
+import NotificationsModal from './components/modals/NotificationsModal';
 import { isAdminEmail, ADMIN_WHITELIST_ENABLED } from './constants/admin';
 import { getAdminSection, getCurrentView, VIEW_LINKS } from './constants/views';
 import AdminGate from './components/auth/AdminGate';
@@ -41,6 +43,7 @@ import RequestDiscussionModal from './components/modals/RequestDiscussionModal';
 import EditRequestModal from './components/modals/EditRequestModal';
 import { formatEuros } from './lib/utils';
 import { needsNewQuote } from './lib/request-edits';
+import { batchQuantity } from './lib/batch-progress';
 import { paymentPatch } from './lib/payments';
 
 export default function PrintQueueApp() {
@@ -50,14 +53,15 @@ export default function PrintQueueApp() {
   const canAdmin = auth.enabled && auth.user?.emailVerified === true && isAdminEmail(auth.user.email);
   const {
     data, loading, publicQueue, publicReviews, queuePositions, schedule, pausedUntil, spools, stockColors, stats, unseenCount,
-    addRequest, updateRequest, editRequest, recordPrintOutcome, deleteRequest, cancelRequest, reorderQueue, notifyServerEvent,
+    addRequest, updateRequest, editRequest, recordPrintOutcome, setPrintedQuantity, deleteRequest, cancelRequest, reorderQueue, notifyServerEvent,
     addSpool, updateSpool, deleteSpool,
     setAdminPin, markAdminSeen, setWebhookUrl, setPricing, setQueuePause,
   } = useRequests({ admin: canAdmin, ownerUid: auth.user?.uid });
   const promotions = useActivePromotions(data.pricing);
   const members = useMembers(canAdmin ? auth.user : null);
   const { toast, show: showToast } = useToast();
-  const statusNotifs = useStatusNotifications(data.requests, auth.user);
+  useStatusNotifications(data.requests, auth.user);
+  const notifications = useInAppNotifications(data.requests, auth.user?.uid);
 
   const [currentView, setCurrentView] = useState(getCurrentView);
   const [adminSection, setAdminSection] = useState(getAdminSection);
@@ -102,6 +106,7 @@ export default function PrintQueueApp() {
   const [editSource, setEditSource] = useState(null);
   const [cancellingId, setCancellingId] = useState(null);
   const [discussion, setDiscussion] = useState(null);
+  const [notificationsUid, setNotificationsUid] = useState(null);
   const discussionRequest = auth.user && discussion && data.requests.find(r =>
     r.id === discussion.id && (discussion.role === 'owner' ? isAdmin : r.ownerUid === auth.user.uid),
   );
@@ -109,12 +114,6 @@ export default function PrintQueueApp() {
   // Ouvrir l'administration marque les nouvelles demandes comme vues.
   useEffect(() => {
     if (tab === 'admin') markAdminSeen();
-  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Quand l'utilisateur ouvre l'onglet "Mes demandes", on remet le compteur
-  // de changements de statut à zéro.
-  useEffect(() => {
-    if (tab === 'mine') statusNotifs.markAllSeen();
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const queueRequests = isAdmin ? data.requests : publicQueue;
@@ -191,7 +190,7 @@ export default function PrintQueueApp() {
     }
     if (req && patch.status === 'completed') {
       if (req.status === 'completed') return;
-      if ((spools.length > 0 && !req.filamentUsed?.length) || (auth.enabled && req.ownerUid)) {
+      if (batchQuantity(req) > 1 || (spools.length > 0 && !req.filamentUsed?.length) || (auth.enabled && req.ownerUid)) {
         setPrintOutcome({ request: req, failed: false });
         return;
       }
@@ -230,7 +229,7 @@ export default function PrintQueueApp() {
         : quote ? { status: 'accepted', estimate: quote } : { status: 'accepted' }, quoteSource);
       if (paid) notifyServerEvent(id, 'quote_sent'); // e-mail au demandeur
       showToast(paid
-        ? `Devis envoyé · ${formatEuros(quote.total)}, en attente de réponse`
+        ? `Devis disponible · ${formatEuros(quote.total)}, en attente de réponse`
         : quote ? 'Demande validée · gratuit' : 'Demande validée');
     } catch (e) {
       console.error('Échec de la validation:', e);
@@ -244,7 +243,8 @@ export default function PrintQueueApp() {
       const { lowSpools, used } = await recordPrintOutcome(request, rows, failed, photo);
       setPrintOutcome(null);
       if (!failed) notifyServerEvent(request.id, 'ready');
-      const status = failed ? 'Échec enregistré · pièce remise en file' : 'Impression terminée';
+      const part = batchQuantity(request) > 1 ? 'lot remis en file' : 'pièce remise en file';
+      const status = failed ? `Échec enregistré · ${part}` : 'Impression terminée';
       showToast(status + (lowSpools.length ? ` · stock bas : ${lowSpools.join(', ')}` : used.length ? ' · stock mis à jour' : ''));
     } catch (e) {
       console.error('Échec de l’enregistrement de la tentative :', e);
@@ -291,6 +291,35 @@ export default function PrintQueueApp() {
     showToast('Demande refusée');
   };
 
+  const remindQuote = async (id) => {
+    if (!auth.enabled) {
+      showToast('Relance impossible en mode local', 'error');
+      return;
+    }
+    const result = await notifyServerEvent(id, 'quote_sent');
+    const { email, push } = result?.delivery ?? {};
+    if (email === 'sent' || push === 'sent') {
+      const sent = [email === 'sent' && 'e-mail', push === 'sent' && 'push'].filter(Boolean).join(' et ');
+      const failed = [email === 'failed' && 'e-mail', push === 'failed' && 'push'].filter(Boolean).join(' et ');
+      const journal = result.journalError ? ' · suivi incomplet' : '';
+      showToast(`Relance transmise · ${sent}${failed ? ` · échec ${failed}` : ''}${journal}`);
+      return;
+    }
+    const reason = {
+      mail_not_configured: 'Aucun canal de notification configuré.',
+      no_email: 'Aucun canal disponible pour ce demandeur.',
+      not_quoted: 'Ce devis n’est plus en attente de réponse.',
+      delivery_in_progress: 'Une relance est déjà en cours.',
+      retry_obsolete: 'Une autre relance vient de modifier le suivi.',
+      journal_unavailable: 'Le suivi est momentanément indisponible.',
+      mail_failed: push === 'failed' ? 'Échec de la relance par e-mail et push.' : 'Échec de la relance par e-mail.',
+      push_failed: 'Échec de la relance par push.',
+    }[result?.error];
+    showToast(reason || (email === 'none' && push === 'none'
+      ? 'Aucun appareil disponible pour la relance.'
+      : 'Relance non confirmée. Réessaie.'), 'error');
+  };
+
   const handleSaveSettings = async ({ webhookUrl, pricing }) => {
     if (webhookUrl !== data.webhookUrl) await setWebhookUrl(webhookUrl);
     await setPricing(pricing);
@@ -315,7 +344,8 @@ export default function PrintQueueApp() {
         stats={stats}
         unseenCount={unseenCount}
         auth={auth}
-        myUnseenChanges={statusNotifs.unseen}
+        unreadNotifications={notifications.unreadCount}
+        onNotifications={() => setNotificationsUid(auth.user.uid)}
       />
 
       <main className="atelier-container py-8 sm:py-10">
@@ -400,11 +430,9 @@ export default function PrintQueueApp() {
             onQuote={(id) => setQuoteSource(data.requests.find(req => req.id === id) ?? null)}
             onPayment={setPaymentSource}
             onPrintFailure={(request) => setPrintOutcome({ request, failed: true })}
+            onPrintedQuantity={setPrintedQuantity}
             onDiscussion={auth.enabled ? (id) => setDiscussion({ id, role: 'owner' }) : undefined}
-            onRemind={(id) => {
-              notifyServerEvent(id, 'quote_sent');
-              showToast(auth.enabled ? 'Relance envoyée par e-mail' : "Relance impossible en mode local", auth.enabled ? undefined : 'error');
-            }}
+            onRemind={remindQuote}
             onDelete={(id) => setConfirmDeleteId(id)}
             onReorder={reorderQueue}
             onReject={(id) => setRejectingId(id)}
@@ -415,6 +443,14 @@ export default function PrintQueueApp() {
 
       <Footer />
 
+      {auth.user && notificationsUid === auth.user.uid && (
+        <NotificationsModal entries={notifications.entries} onRead={notifications.markRead}
+          onClose={() => setNotificationsUid(null)}
+          onDiscussion={(id) => {
+            window.location.hash = VIEW_LINKS.mine;
+            setDiscussion({ id, role: 'requester' });
+          }} />
+      )}
       {discussionRequest && (
         <RequestDiscussionModal key={discussionRequest.id} request={discussionRequest}
           role={discussion.role} onClose={() => setDiscussion(null)} />

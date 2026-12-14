@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { User, Layers, Link2, ExternalLink, Euro, CalendarClock, Weight, Check, MessageSquare, History, Star } from 'lucide-react';
+import { User, Layers, Link2, ExternalLink, Euro, CalendarClock, Weight, Check, MessageSquare, History, Star, Bell, Camera, NotebookPen } from 'lucide-react';
 import { formatDateTime, formatEuros } from '../../lib/utils';
 import { materialName } from '../../constants/materials';
 import { formatFilamentUsed } from '../../lib/spools';
@@ -7,16 +7,23 @@ import { paymentMethodLabel } from '../../lib/payments';
 import ColorSwatches from '../request/ColorSwatches';
 import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
+import BatchProgress from '../request/BatchProgress';
 import FileAttachment from '../request/FileAttachment';
 import UrgentBadge from '../request/UrgentBadge';
 import CompletionPhoto from '../request/CompletionPhoto';
 import StatusAuditModal from '../modals/StatusAuditModal';
+import NotificationDeliveryModal from '../modals/NotificationDeliveryModal';
+import EditCompletionPhotoModal from '../modals/EditCompletionPhotoModal';
 import PrintFeedbackModal from '../modals/PrintFeedbackModal';
+import PrintRecipeModal from '../modals/PrintRecipeModal';
 import { backendName } from '../../lib/storage';
+import { canAttachCompletionPhoto } from '../../lib/completion-photo-access';
+import { batchQuantity } from '../../lib/batch-progress';
 
-export default function AdminCard({ req, position, scheduleEntry, compact, children, onDiscussion, showCompletionDate }) {
+export default function AdminCard({ req, position, scheduleEntry, compact, children, onDiscussion, onPrintedQuantity, showCompletionDate }) {
   const [dialog, setDialog] = useState(null);
   const canViewFeedback = req.status === 'picked_up' && backendName === 'cloud';
+  const canEditPhoto = backendName === 'cloud' && canAttachCompletionPhoto(req);
   return (
     <div className="card p-3">
       <div className="flex flex-wrap items-start gap-3">
@@ -93,8 +100,11 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
               )}
             </div>
           )}
-          {!compact && req.status === 'printing' && <PrintProgress req={req} showEstimateLabel />}
-          {req.hasCompletionPhoto && ['completed', 'picked_up'].includes(req.status) && <CompletionPhoto requestId={req.id} />}
+          <BatchProgress request={req} onUpdate={onPrintedQuantity} />
+          {!compact && req.status === 'printing' && <PrintProgress req={req} showEstimateLabel timeOnly={batchQuantity(req) > 1} />}
+          {canEditPhoto && req.hasCompletionPhoto && (
+            <CompletionPhoto key={req.completionPhotoVersion ?? 'legacy'} requestId={req.id} version={req.completionPhotoVersion} />
+          )}
           {!compact && req.status === 'accepted' && scheduleEntry && (
             <div className="mt-1.5 text-[11px] font-mono text-zinc-500 inline-flex items-center gap-1.5">
               <CalendarClock className="w-3 h-3 text-zinc-400" />
@@ -122,11 +132,27 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
             <button type="button" onClick={() => setDialog('audit')} className="atelier-link text-sm">
               <History size={15} aria-hidden="true" /> Historique des statuts
             </button>
+            <button type="button" onClick={() => setDialog('recipe')} className="atelier-link text-sm">
+              <NotebookPen size={15} aria-hidden="true" /> {req.repeatOf ? 'Fiche de réimpression' : 'Fiche d’impression'}
+            </button>
+            {backendName === 'cloud' && (
+              <button type="button" onClick={() => setDialog('delivery')} className="atelier-link text-sm">
+                <Bell size={15} aria-hidden="true" /> Notifications
+              </button>
+            )}
+            {canEditPhoto && (
+              <button type="button" onClick={() => setDialog('photo')} className="atelier-link min-h-11 text-sm">
+                <Camera size={15} aria-hidden="true" /> {req.hasCompletionPhoto ? 'Remplacer la photo' : 'Ajouter une photo'}
+              </button>
+            )}
             {canViewFeedback && <button type="button" onClick={() => setDialog('feedback')} className="atelier-link text-sm">
               <Star size={15} aria-hidden="true" /> Voir le retour
             </button>}
           </div>
           {dialog === 'audit' && <StatusAuditModal request={req} onClose={() => setDialog(null)} />}
+          {dialog === 'recipe' && <PrintRecipeModal request={req} onClose={() => setDialog(null)} />}
+          {dialog === 'delivery' && <NotificationDeliveryModal request={req} onClose={() => setDialog(null)} />}
+          {dialog === 'photo' && <EditCompletionPhotoModal request={req} onClose={() => setDialog(null)} />}
           {dialog === 'feedback' && canViewFeedback && <PrintFeedbackModal request={req} readOnly canPublish onClose={() => setDialog(null)} />}
         </div>
         <div className="shrink-0">{children}</div>

@@ -40,15 +40,21 @@ export async function notifyWebhook(webhookUrl, req) {
 // d'être créée ; la route api/notify vérifie le jeton Firebase et que la
 // demande appartient bien à l'appelant avant d'envoyer quoi que ce soit.
 // `event` : 'new' (défaut), 'quote_sent' (e-mail du devis) ou 'quote_answered'.
-export async function notifyRequestEvent(idToken, requestId, event = 'new') {
+export async function notifyRequestEvent(idToken, requestId, event = 'new', retry) {
   try {
-    await fetch('/api/notify', {
+    const response = await fetch('/api/notify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-      body: JSON.stringify({ requestId, event }),
+      body: JSON.stringify({ requestId, event, retry }),
     });
+    const result = await response.json().catch(() => null);
+    return {
+      delivery: result?.delivery, error: result?.error, journalError: result?.journalError,
+      ok: response.ok && result?.ok === true,
+    };
   } catch (e) {
-    console.warn('Webhook notification failed:', e);
+    console.warn('Notification failed:', e);
+    return { ok: false };
   }
 }
 

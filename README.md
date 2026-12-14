@@ -84,7 +84,11 @@ L'application installée ouvre **Mes demandes**. Sur les appareils compatibles, 
 
 ### Notifications push
 
-Une fois connecté, ouvre **Mes demandes** et active les notifications sur chaque appareil souhaité. Les devis et les pièces prêtes déclenchent un push, même si le site est fermé. Sur iPhone et iPad, utilise l’application ajoutée à l’écran d’accueil et iOS ou iPadOS 16.4 ou ultérieur.
+Une fois connecté, la cloche affiche le dernier statut utile de chaque demande et le dernier message s’il vient du propriétaire. Ces informations restent accessibles si le site était fermé au moment du changement. L’état de lecture est enregistré par compte dans le navigateur.
+
+Dans **Mes demandes**, tu peux aussi activer les notifications push sur chaque appareil. Les devis, les démarrages, les pièces prêtes, les refus et les retraits peuvent déclencher un push même si le site est fermé. Sur iPhone et iPad, utilise l’application ajoutée à l’écran d’accueil et iOS ou iPadOS 16.4 ou ultérieur.
+
+Dans l’administration, **Notifications** affiche le dernier résultat d’envoi par événement et par canal. Le bouton **Réessayer** relance uniquement un envoi échoué dont le statut de la demande est toujours d’actualité. L’acceptation par Gmail ou le service push indique que le fournisseur a pris en charge l’envoi. Publie les règles Firestore de cette version pour activer le suivi.
 
 Pour activer l’envoi en production, génère une paire de clés avec `npx web-push generate-vapid-keys`. Dans Vercel, renseigne `VITE_WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY` et `WEB_PUSH_SUBJECT` (par exemple `mailto:ton.adresse@example.org`). Publie les règles Firestore puis redéploie. Conserve la même paire entre les déploiements pour que les abonnements existants restent valides.
 

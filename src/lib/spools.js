@@ -62,16 +62,20 @@ const MATCH_THRESHOLD = 70;
 
 // Id de la bobine la plus proche de `hex` (en privilégiant le même matériau),
 // ou '' si rien ne correspond (ex. « Au choix » ou aucune bobine de cette couleur).
-export function suggestSpool(spools, hex, material) {
+export function suggestSpool(spools, hex, material, { planning = false } = {}) {
   if (!hex) return '';
   let best = null;
   for (const s of spools) {
-    if (s.remainingGrams <= 0) continue;
+    const otherMaterial = material && s.material !== material;
+    if (planning && otherMaterial) continue;
+    if (!planning && s.remainingGrams <= 0) continue;
     const d = colorDistance(hex, s.colorHex);
     if (d > MATCH_THRESHOLD) continue;
     // Matériau différent : pénalité, sans exclure (le PLA noir peut dépanner).
-    const score = d + (material && s.material !== material ? 1000 : 0);
-    if (!best || score < best.score) best = { id: s.id, score };
+    const score = d + (otherMaterial ? 1000 : 0);
+    if (!best || score < best.score || (planning && score === best.score && s.remainingGrams > best.remainingGrams)) {
+      best = { id: s.id, score, remainingGrams: s.remainingGrams };
+    }
   }
   return best?.id || '';
 }
@@ -101,21 +105,22 @@ function quotedFilaments(quote, colors) {
   ];
 }
 
-function quoteUsageRows(lines, colors, spools, defaultMaterial) {
+function quoteUsageRows(lines, colors, spools, defaultMaterial, planning) {
   return lines.map((line, index) => {
     const name = comparableName(line.label);
     const requestColor = name && colors.find(color => comparableName(color?.name) === name);
     const material = line.material || defaultMaterial || null;
     const hex = filamentHex(line.hex) ?? filamentHex(requestColor?.hex);
     const available = spools.filter(spool => !material || spool.material === material);
-    const names = name && !hex ? available.filter(spool => spool.remainingGrams > 0 && comparableName(spool.name) === name) : [];
+    const names = name && !hex ? available.filter(spool =>
+      (planning || spool.remainingGrams > 0) && comparableName(spool.name) === name) : [];
     return {
       source: 'quote',
       unassigned: Boolean(line.unassigned),
       label: line.label || (line.unassigned ? 'Filament restant' : `Filament ${index + 1}`),
       hex,
       material,
-      spoolId: line.unassigned ? '' : suggestSpool(available, hex, material) || (names.length === 1 ? names[0].id : ''),
+      spoolId: line.unassigned ? '' : suggestSpool(available, hex, material, { planning }) || (names.length === 1 ? names[0].id : ''),
       grams: line.unassigned ? Number(line.grams.toFixed(6)) : line.grams,
     };
   });
@@ -123,13 +128,13 @@ function quoteUsageRows(lines, colors, spools, defaultMaterial) {
 
 // Les lignes du devis donnent les totaux de la demande entière. L’ancien
 // `estimate.perFilament` de la demande reste une mesure par exemplaire.
-export function buildUsageRows(req, spools, { fromQuote = true } = {}) {
+export function buildUsageRows(req, spools, { fromQuote = true, planning = false } = {}) {
   const colors = req.colorType === 'multi' && req.colors?.length
     ? req.colors
     : [req.color || null];
   if (fromQuote && req.estimate?.source === 'quote') {
     const lines = quotedFilaments(req.estimate, colors);
-    if (lines.length) return quoteUsageRows(lines, colors, spools, req.material);
+    if (lines.length) return quoteUsageRows(lines, colors, spools, req.material, planning);
   }
   const qty = req.quantity || 1;
   const per = req.estimate?.perFilament;
@@ -139,12 +144,13 @@ export function buildUsageRows(req, spools, { fromQuote = true } = {}) {
 
   return colors.map((c, i) => {
     let grams = '';
-    if (usePer) grams = round1(usePer[i] * qty);
-    else if (colors.length === 1 && req.estimate?.grams > 0) grams = round1(req.estimate.grams);
+    if (usePer) grams = usePer[i] * qty;
+    else if (colors.length === 1 && req.estimate?.grams > 0) grams = Number(req.estimate.grams);
+    if (!planning && grams !== '') grams = round1(grams);
     return {
       label: c?.name || 'Au choix',
       hex: c?.hex || null,
-      spoolId: suggestSpool(spools, c?.hex, req.material),
+      spoolId: suggestSpool(spools, c?.hex, req.material, { planning }),
       grams,
     };
   });
@@ -166,32 +172,66 @@ export function usageBySpool(rows) {
 }
 
 const RESERVING = ['quoted', 'accepted', 'printing'];
+const roundForecast = grams => Math.round(grams * 100) / 100;
+const stockWeightFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
+export const formatStockGrams = grams => `${stockWeightFormat.format(grams)} g`;
 
-// Alerte au moment du devis : filament demandé par bobine, comparé à ce qui
-// reste une fois retiré ce que réservent les autres demandes en cours
-// (devis envoyés, en file, en impression). Renvoie des lignes
-//   { kind: 'short', spoolName, needed, available } (pas assez de filament)
-//   { kind: 'missing', label }                     (aucune bobine de cette couleur)
-export function quoteStockWarnings(request, quote, spools, requests = []) {
-  if (!spools.length || !quote) return [];
-  const rows = buildUsageRows({ ...request, estimate: quote }, spools)
-    .filter(row => !row.unassigned && Number(row.grams) > 0);
-  const reserved = new Map();
-  for (const other of requests) {
-    if (other.id === request.id || !RESERVING.includes(other.status) || other.filamentUsed?.length) continue;
-    for (const [id, grams] of usageBySpool(buildUsageRows(other, spools))) {
-      reserved.set(id, (reserved.get(id) || 0) + grams);
+function plannedUsage(request, spools) {
+  const rows = buildUsageRows(request, spools, { planning: true })
+    .filter(row => Number.isFinite(row.grams) && row.grams > 0);
+  const total = rows.reduce((sum, row) => sum + row.grams, 0);
+  const estimate = request.estimate?.grams;
+  const remaining = Number.isFinite(estimate) ? Math.max(0, estimate - total) : 0;
+  return { rows, weight: total + remaining, remaining };
+}
+
+// Les devis envoyés restent pris en compte jusqu’à leur acceptation, leur
+// annulation ou leur remplacement. Le stock réel est décompté à la clôture.
+export function buildStockForecast(spools, requests = [], excludeId = null) {
+  const planned = new Map();
+  let unassigned = 0;
+  let withoutWeight = 0;
+  for (const request of requests) {
+    if (request.id === excludeId || !RESERVING.includes(request.status) || request.filamentUsed?.length) continue;
+    const { rows, weight, remaining } = plannedUsage(request, spools);
+    if (weight === 0) withoutWeight++;
+    unassigned += remaining;
+    for (const row of rows) {
+      if (row.spoolId) planned.set(row.spoolId, (planned.get(row.spoolId) || 0) + row.grams);
+      else unassigned += row.grams;
     }
   }
+  const bySpool = new Map(spools.map(spool => {
+    const onHand = roundForecast(spool.remainingGrams);
+    const expected = roundForecast(planned.get(spool.id) || 0);
+    return [spool.id, {
+      onHand,
+      planned: expected,
+      available: roundForecast(Math.max(0, onHand - expected)),
+      shortage: roundForecast(Math.max(0, expected - onHand)),
+    }];
+  }));
+  return { bySpool, unassigned: roundForecast(unassigned), withoutWeight };
+}
+
+export function quoteStockWarnings(request, quote, spools, requests = [], forecast) {
+  if (!spools.length || !quote) return [];
+  const { bySpool } = forecast ?? buildStockForecast(spools, requests, request.id);
+  const { rows, remaining } = plannedUsage({ ...request, estimate: quote }, spools);
+  const wanted = usageBySpool(rows);
   const warnings = [];
-  for (const [id, needed] of usageBySpool(rows)) {
-    const spool = spools.find(s => s.id === id);
-    const available = round1(Math.max(0, (spool?.remainingGrams ?? 0) - (reserved.get(id) || 0)));
-    if (spool && needed > available) warnings.push({ kind: 'short', spoolName: spool.name, needed: round1(needed), available });
+  for (const spool of spools) {
+    const needed = roundForecast(wanted.get(spool.id) || 0);
+    const available = bySpool.get(spool.id)?.available ?? 0;
+    if (needed > available) warnings.push({ kind: 'short', spoolName: spool.name, needed, available });
   }
+  let unassigned = remaining;
   for (const row of rows) {
-    if (!row.spoolId && row.hex) warnings.push({ kind: 'missing', label: row.label });
+    if (row.spoolId) continue;
+    if (row.hex) warnings.push({ kind: 'missing', label: row.label });
+    else unassigned += row.grams;
   }
+  if (roundForecast(unassigned) > 0) warnings.push({ kind: 'unassigned', grams: roundForecast(unassigned) });
   return warnings;
 }
 

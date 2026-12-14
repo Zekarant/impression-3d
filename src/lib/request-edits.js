@@ -1,3 +1,5 @@
+import { printedQuantity } from './batch-progress';
+
 export const MAX_REQUEST_QUANTITY = 1000;
 export const MAX_REQUEST_FILE_BYTES = 10 * 1024 * 1024;
 const EDITABLE_STATUSES = ['pending', 'quoted', 'accepted'];
@@ -45,7 +47,9 @@ export function assertRequestVersion(current, expected) {
 
 export function requestEditPatch(current, expected, changes) {
   assertRequestVersion(current, expected);
-  if (!canEditRequest(current.status)) throw new Error('Cette demande ne peut plus être modifiée.');
+  if (!canEditRequest(current.status) || printedQuantity(current) > 0) {
+    throw new Error('Cette demande ne peut plus être modifiée.');
+  }
   const patch = Object.fromEntries(EDITABLE_FIELDS.filter(key => Object.hasOwn(changes, key)).map(key => [key, changes[key]]));
   if (!Object.keys(patch).length) return {};
   return {

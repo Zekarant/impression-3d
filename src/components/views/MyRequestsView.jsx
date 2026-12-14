@@ -4,6 +4,7 @@ import { STATUSES, STATUS_TONES } from '../../constants/statuses';
 import { materialName } from '../../constants/materials';
 import { formatDate, formatDateTime, formatEuros, cls } from '../../lib/utils';
 import { canEditRequest } from '../../lib/request-edits';
+import { batchQuantity, printedQuantity } from '../../lib/batch-progress';
 import { canDownloadQuote } from '../../lib/quote-details';
 import { paidAmount, paymentMethodLabel } from '../../lib/payments';
 import Field from '../ui/Field';
@@ -11,6 +12,7 @@ import EmptyState from '../ui/EmptyState';
 import SectionHeader from '../ui/SectionHeader';
 import StatusBadge from '../ui/StatusBadge';
 import PrintProgress from '../request/PrintProgress';
+import BatchProgress from '../request/BatchProgress';
 import QuoteDetails from '../request/QuoteDetails';
 import RequestPdfButton from '../request/RequestPdfButton';
 import PrintFeedbackModal from '../modals/PrintFeedbackModal';
@@ -127,7 +129,9 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
   const hasTotal = Number.isFinite(req.estimate?.total);
   const hasQuote = hasTotal && req.estimate.source === 'quote';
   // Pour un devis, « Refuser » annule déjà la demande.
-  const showCancelLink = Boolean(onCancel) && (isPending || req.status === 'accepted');
+  const canChange = printedQuantity(req) === 0;
+  const showCancelLink = Boolean(onCancel) && canChange && (isPending || req.status === 'accepted');
+  const showEditLink = Boolean(onEdit) && canChange && canEditRequest(req.status);
   const quoteTitle = isQuoted ? 'Devis à valider' : isPending || req.status === 'cancelled' || req.status === 'rejected' ? 'Devis proposé' : 'Prix convenu';
   const isMulti = req.colorType === 'multi' && Array.isArray(req.colors) && req.colors.length > 0;
   const received = paidAmount(req);
@@ -239,7 +243,8 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
           </InfoBlock>
         )}
 
-        {req.status === 'printing' && <PrintProgress req={req} />}
+        <BatchProgress request={req} />
+        {req.status === 'printing' && <PrintProgress req={req} timeOnly={batchQuantity(req) > 1} />}
 
         {hasTotal && (!isQuoted || !hasQuote) && (hasQuote ? (
             <QuoteDetails quote={req.estimate} title={quoteTitle}>
@@ -264,11 +269,13 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
 
         {isPickedUp && paymentText && <div className="mt-2">{paymentText}</div>}
         {received !== null && <RequestPdfButton request={req} receipt />}
-        {(isReady || isPickedUp) && req.hasCompletionPhoto && <CompletionPhoto requestId={req.id} />}
+        {(isReady || isPickedUp) && req.hasCompletionPhoto && (
+          <CompletionPhoto key={req.completionPhotoVersion ?? 'legacy'} requestId={req.id} version={req.completionPhotoVersion} />
+        )}
 
-        {(showCancelLink || (onEdit && canEditRequest(req.status))) && (
+        {(showCancelLink || showEditLink) && (
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            {onEdit && canEditRequest(req.status) && (
+            {showEditLink && (
               <button type="button" className="atelier-link text-sm" disabled={responding} onClick={() => onEdit(req)}>
                 <Pencil size={15} aria-hidden="true" /> Modifier la demande
               </button>

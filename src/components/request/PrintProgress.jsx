@@ -8,7 +8,7 @@ import { Loader } from 'lucide-react';
 import { itemHours } from '../../lib/schedule';
 import { formatDuration } from '../../lib/utils';
 
-export default function PrintProgress({ req, showEstimateLabel = false }) {
+export default function PrintProgress({ req, showEstimateLabel = false, timeOnly = false }) {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -25,6 +25,15 @@ export default function PrintProgress({ req, showEstimateLabel = false }) {
   const elapsed = Math.max(0, now - start);
   const pct = Math.min(100, Math.round((elapsed / totalMs) * 100));
   const remainingMs = Math.max(0, totalMs - elapsed);
+
+  if (timeOnly) {
+    return (
+      <p className="mt-1 text-xs text-stone-600">
+        {remainingMs > 0 ? `Temps estimé restant ≈ ${formatDuration(remainingMs)}` : 'Durée estimée écoulée'}
+        {!hasEstimate && ' (estimation par défaut)'}
+      </p>
+    );
+  }
 
   return (
     <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-3 mt-2">

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   isLow, suggestSpool, buildUsageRows, usageBySpool, computeDeductions, computeRefunds,
-  formatFilamentUsed, totalFilamentGrams, quoteStockWarnings,
+  formatFilamentUsed, totalFilamentGrams, buildStockForecast, quoteStockWarnings,
 } from './spools';
 
 const spool = (over = {}) => ({
@@ -164,13 +164,64 @@ describe('quoteStockWarnings', () => {
       { ...request, id: 'counted', status: 'printing', filamentUsed: [{ spoolId: 'plaBlack', grams: 300 }], estimate: quote([black(300)]) },
       { ...request, id: 'new', status: 'pending', estimate: quote([black(300)]) },
     ];
-    expect(quoteStockWarnings(request, quote([black(250)]), SPOOLS, others))
-      .toEqual([{ kind: 'short', spoolName: 'PLA noir', needed: 250, available: 200 }]);
+    expect(quoteStockWarnings(request, quote([black(250)]), SPOOLS, others)).toEqual([
+      { kind: 'short', spoolName: 'PLA noir', needed: 250, available: 200 },
+    ]);
   });
 
   it('signale une couleur sans bobine', () => {
     expect(quoteStockWarnings(request, quote([{ label: 'Bleu', hex: '#2563eb', material: 'pla', grams: 20 }]), SPOOLS))
       .toEqual([{ kind: 'missing', label: 'Bleu' }]);
+  });
+
+  it('utilise le même disponible dans le devis que dans le stock et exclut le devis révisé', () => {
+    const spools = [spool({ id: 'plaBlack', remainingGrams: 420 })];
+    const requests = [
+      { ...request, id: 'active', status: 'accepted', estimate: quote([black(310)]) },
+      { ...request, status: 'quoted', estimate: quote([black(20)]) },
+    ];
+    expect(buildStockForecast(spools, requests).bySpool.get('plaBlack'))
+      .toEqual({ onHand: 420, planned: 330, available: 90, shortage: 0 });
+    const forecast = buildStockForecast(spools, requests, request.id);
+    expect(forecast.bySpool.get('plaBlack')).toEqual({ onHand: 420, planned: 310, available: 110, shortage: 0 });
+    expect(quoteStockWarnings(request, quote([black(150)]), spools, requests, forecast)).toEqual([
+      { kind: 'short', spoolName: 'PLA noir', needed: 150, available: 110 },
+    ]);
+  });
+
+  it('conserve les besoins d’une bobine vide et signale les quantités sans affectation', () => {
+    const spools = [spool({ id: 'plaBlack', remainingGrams: 0 }), SPOOLS[1]];
+    const estimates = [
+      quote([black(30), { label: 'Purge', grams: 5, unassigned: true }]),
+      { source: 'quote', grams: 10 },
+      { source: 'quote', grams: 0 },
+    ];
+    const forecast = buildStockForecast(spools, estimates.map((estimate, i) => ({
+      ...request, id: String(i), status: 'printing', estimate,
+      ...(i === 1 && { material: 'pla', color: { name: 'Rouge', hex: '#dc2626' } }),
+    })));
+    expect(forecast.bySpool.get('plaBlack')).toEqual({ onHand: 0, planned: 30, available: 0, shortage: 30 });
+    expect(forecast.bySpool.get('petgBlack').planned).toBe(0);
+    expect(forecast).toMatchObject({ unassigned: 15, withoutWeight: 1 });
+    expect(quoteStockWarnings(request, quote([black(12)]), spools, [], forecast)).toEqual([
+      { kind: 'short', spoolName: 'PLA noir', needed: 12, available: 0 },
+    ]);
+  });
+
+  it('libère la prévision après le décompte physique', () => {
+    const spools = [spool({ id: 'plaBlack', remainingGrams: 420 })];
+    const active = { ...request, status: 'printing', estimate: quote([black(310)]) };
+    const { patches, used } = computeDeductions([{ spoolId: 'plaBlack', grams: 300 }], spools);
+    expect(buildStockForecast([{ ...spools[0], ...patches[0] }], [{ ...active, status: 'completed', filamentUsed: used }]).bySpool
+      .get('plaBlack')).toEqual({ onHand: 120, planned: 0, available: 120, shortage: 0 });
+  });
+
+  it('conserve les centièmes connus même pour un ancien devis mono sans détail', () => {
+    const active = { ...request, status: 'accepted', estimate: { source: 'quote', grams: 20.04 } };
+    const forecast = buildStockForecast(SPOOLS, [active]);
+    expect(forecast.bySpool.get('plaBlack').planned).toBe(20.04);
+    expect(forecast.unassigned).toBe(0);
+    expect(buildUsageRows(active, SPOOLS)[0].grams).toBe(20);
   });
 });
 

@@ -40,6 +40,9 @@ import { assertPaymentVersion } from './payments';
 import { applyLocalStatusChange, statusAuditEntry } from './status-audit';
 import { buildFeedback, buildPublicReview, HOME_REVIEW_LIMIT } from './feedback';
 import { buildGalleryText } from './gallery';
+import { canAttachCompletionPhoto, hasPhotoConsent } from './completion-photo-access';
+import { batchCompletionPatch, printedQuantityPatch } from './batch-progress';
+import { findPreviousPrintRecipe, updatePrintRecipe } from './print-recipe';
 
 const LOCAL_KEY = 'creality_k2_queue_v1';
 export const MAX_MESSAGE_LENGTH = 1000;
@@ -49,6 +52,7 @@ const DEFAULT_STATE = {
   publicQueue: [],
   publicReviews: [],
   spools: [],
+  printRecipes: {},
   adminPin: null,
   webhookUrl: '',
   lastAdminSeen: 0,
@@ -122,7 +126,33 @@ const localBackend = (() => {
         spools: refunds ? s.spools.map(spool => ({ ...spool, ...refunds.get(spool.id) })) : s.spools,
       };
     }),
-    deleteRequest: (id) => mutate((s) => ({ ...s, requests: s.requests.filter((r) => r.id !== id) })),
+    deleteRequest: (id) => mutate((s) => {
+      const printRecipes = { ...s.printRecipes };
+      delete printRecipes[id];
+      return { ...s, printRecipes, requests: s.requests.filter(r => r.id !== id) };
+    }),
+    async loadPrintRecipe(request) {
+      const { requests, printRecipes } = read();
+      const previous = await findPreviousPrintRecipe(request, id => requests.find(source => source.id === id), id => printRecipes[id]);
+      return { own: printRecipes[request.id] ?? null, previous };
+    },
+    async savePrintRecipe(id, draft, expectedRevision) {
+      let saved;
+      await mutate(s => {
+        const request = s.requests.find(entry => entry.id === id);
+        if (!request) throw new Error('Demande introuvable.');
+        saved = updatePrintRecipe(request, s.printRecipes[id], draft, expectedRevision);
+        return { ...s, printRecipes: { ...s.printRecipes, [id]: saved } };
+      });
+      return saved;
+    },
+    setPrintedQuantity: (expected, quantity) => mutate((s) => {
+      const current = s.requests.find(r => r.id === expected.id);
+      if (!current) throw new Error('Demande introuvable.');
+      assertRequestVersion(current, expected);
+      const patch = printedQuantityPatch(current, expected, quantity);
+      return { ...s, requests: s.requests.map(r => r.id === expected.id ? { ...r, ...patch } : r) };
+    }),
     subscribeStatusHistory(id, onChange) {
       return this.subscribe({}, state => onChange(state.requests.find(r => r.id === id)?.statusHistory ?? []));
     },
@@ -239,18 +269,27 @@ const publicQueueRef = (id) => doc(db, 'publicQueue', id);
 const photoRef = (id) => doc(db, 'requests', id, 'photos', 'completion');
 const messagesRef = (id) => collection(db, 'requests', id, 'messages');
 const statusHistoryRef = (id) => collection(db, 'requests', id, 'statusHistory');
+const notificationDeliveryRef = (id) => collection(db, 'requests', id, 'notificationDelivery');
+const printRecipeRef = (id) => doc(db, 'requests', id, 'printRecipes', 'settings');
 const feedbackRef = (id) => doc(db, 'requests', id, 'feedback', 'print');
 const publicReviewRef = (id) => doc(db, 'publicReviews', id);
 const galleryPhotoRef = (id) => doc(db, 'galleryPhotos', id);
 
+const readPrintRecipe = async id => (await getDocFromServer(printRecipeRef(id))).data();
+
+function writeCompletionPhoto(writer, id, image) {
+  const version = uid();
+  writer.set(photoRef(id), { image, version });
+  return { hasCompletionPhoto: true, completionPhotoVersion: version };
+}
+
 function writeCloudRequest(transaction, id, current, patch, photo) {
-  let next = patch;
+  let next = { ...patch, ...batchCompletionPatch(current, patch.status) };
   if (photo) {
-    transaction.set(photoRef(id), { image: photo });
-    next = { ...patch, hasCompletionPhoto: true };
+    next = { ...next, ...writeCompletionPhoto(transaction, id, photo) };
   } else if (current.hasCompletionPhoto && patch.status && !['completed', 'picked_up'].includes(patch.status)) {
     transaction.delete(photoRef(id));
-    next = { ...patch, hasCompletionPhoto: false };
+    next = { ...next, hasCompletionPhoto: false, completionPhotoVersion: null };
   }
   if (next.status && next.status !== current.status) {
     const user = auth.currentUser;
@@ -498,6 +537,17 @@ const firestoreBackend = {
       changeCloudRequest(expected.id, current => requestEditPatch(current, expected, changes)));
   },
 
+  setPrintedQuantity(expected, quantity) {
+    return runTransaction(db, async transaction => {
+      const ref = requestRef(expected.id);
+      const current = (await transaction.get(ref)).data();
+      if (!current) throw new Error('Demande introuvable.');
+      assertRequestVersion(current, expected);
+      const patch = printedQuantityPatch(current, expected, quantity);
+      if (Object.keys(patch).length) transaction.update(ref, patch);
+    });
+  },
+
   recordPrintOutcome(expected, rows, failed, photo) {
     const now = Date.now();
     if (!failed && rows === null) {
@@ -525,13 +575,53 @@ const firestoreBackend = {
     batch.delete(publicQueueRef(id));
     batch.delete(photoRef(id));
     batch.delete(feedbackRef(id));
+    batch.delete(printRecipeRef(id));
     batch.delete(publicReviewRef(id));
     await batch.commit();
     try {
-      await Promise.all([deleteRequestEntries(messagesRef(id)), deleteRequestEntries(statusHistoryRef(id))]);
+      await Promise.all([
+        deleteRequestEntries(messagesRef(id)),
+        deleteRequestEntries(statusHistoryRef(id)),
+        deleteRequestEntries(notificationDeliveryRef(id)),
+      ]);
     } catch (error) {
       console.warn('Nettoyage des entrées privées de la demande impossible :', error);
     }
+  },
+
+  async loadPrintRecipe(request) {
+    const [own, previous] = await Promise.all([
+      readPrintRecipe(request.id),
+      findPreviousPrintRecipe(request, async id => (await getDocFromServer(requestRef(id))).data(), readPrintRecipe),
+    ]);
+    return { own: own ?? null, previous };
+  },
+
+  savePrintRecipe(id, draft, expectedRevision) {
+    return runTransaction(db, async transaction => {
+      const recipe = printRecipeRef(id);
+      const [request, current] = await Promise.all([
+        transaction.get(requestRef(id)), transaction.get(recipe),
+      ]);
+      if (!request.exists()) throw new Error('Demande introuvable.');
+      const saved = updatePrintRecipe(request.data(), current.data(), draft, expectedRevision);
+      transaction.set(recipe, saved);
+      return saved;
+    });
+  },
+
+  setCompletionPhoto(expected, image) {
+    return runTransaction(db, async transaction => {
+      const ref = requestRef(expected.id);
+      const current = (await transaction.get(ref)).data();
+      if (!canAttachCompletionPhoto(current)) throw new Error('La demande doit être prête ou récupérée.');
+      assertRequestVersion(current, expected);
+      if ((current.completionPhotoVersion ?? null) !== (expected.completionPhotoVersion ?? null)
+        || current.completedAt !== expected.completedAt) {
+        throw new Error('La demande ou sa photo a changé. Rouvre la fiche et réessaie.');
+      }
+      transaction.update(ref, writeCompletionPhoto(transaction, expected.id, image));
+    });
   },
 
   subscribeStatusHistory(id, onChange, onError) {
@@ -539,6 +629,15 @@ const firestoreBackend = {
       onChange(snapshot.docs.map(entry => {
         const { changedAt, ...data } = entry.data();
         return { ...data, id: entry.id, changedAt: changedAt?.toMillis() ?? null };
+      }));
+    }, onError);
+  },
+
+  subscribeNotificationDelivery(id, onChange, onError) {
+    return onSnapshot(query(notificationDeliveryRef(id), orderBy('attemptedAt', 'desc')), (snapshot) => {
+      onChange(snapshot.docs.map(entry => {
+        const { attemptedAt, ...data } = entry.data();
+        return { ...data, id: entry.id, attemptedAt: attemptedAt.toMillis() };
       }));
     }, onError);
   },
@@ -554,15 +653,16 @@ const firestoreBackend = {
       getDocFromServer(feedbackRef(id)), getDocFromServer(publicReviewRef(id)),
     ]);
     if (!snapshot.exists()) return null;
-    const { rating, comment, updatedAt, shareConsent = false, photoConsent = false } = snapshot.data();
-    return { rating, comment, shareConsent, photoConsent, published: review.exists(), updatedAt: updatedAt?.toMillis() ?? null };
+    const { rating, comment, updatedAt, shareConsent = false, photoConsent = false, photoConsentVersion } = snapshot.data();
+    return { rating, comment, shareConsent, photoConsent, photoConsentVersion, published: review.exists(), updatedAt: updatedAt?.toMillis() ?? null };
   },
 
   // L'avis public suit le retour : la note toujours, le commentaire
   // seulement avec le consentement de l'auteur. Un avis masqué par le
   // propriétaire (`reviewHidden` sur la demande) n'est pas republié.
-  async saveFeedback(id, rating, comment, shareConsent = false, photoConsent = false) {
+  async saveFeedback(id, rating, comment, shareConsent = false, photoConsent = false, photoVersion = null) {
     const feedback = buildFeedback(rating, comment, shareConsent, photoConsent);
+    if (feedback.photoConsent && photoVersion !== null) feedback.photoConsentVersion = photoVersion;
     const hidden = (await getDocFromServer(requestRef(id))).data()?.reviewHidden === true;
     const batch = writeBatch(db);
     batch.set(feedbackRef(id), { ...feedback, updatedAt: serverTimestamp() });
@@ -659,13 +759,30 @@ const firestoreBackend = {
     return image;
   },
 
-  async addGalleryItem({ title, description }, { thumb, image }) {
+  async addGalleryItem({ title, description }, { thumb, image }, completion) {
     const text = buildGalleryText(title, description);
     const ref = doc(collection(db, 'gallery'));
-    const batch = writeBatch(db);
-    batch.set(ref, { ...text, thumb, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-    batch.set(galleryPhotoRef(ref.id), { image });
-    await batch.commit();
+    const write = writer => {
+      writer.set(ref, { ...text, thumb, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      writer.set(galleryPhotoRef(ref.id), { image });
+    };
+    if (completion) {
+      await runTransaction(db, async transaction => {
+        const [request, feedback] = await Promise.all([
+          transaction.get(requestRef(completion.id)), transaction.get(feedbackRef(completion.id)),
+        ]);
+        const current = request.data();
+        if (!canAttachCompletionPhoto(current) || !hasPhotoConsent(current, feedback.data())
+          || (current.completionPhotoVersion ?? null) !== completion.version) {
+          throw new Error('Le demandeur doit donner son accord pour cette photo.');
+        }
+        write(transaction);
+      });
+    } else {
+      const batch = writeBatch(db);
+      write(batch);
+      await batch.commit();
+    }
     return ref.id;
   },
 

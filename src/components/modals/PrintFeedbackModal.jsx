@@ -3,12 +3,14 @@ import { Star } from 'lucide-react';
 import { MAX_FEEDBACK_LENGTH } from '../../lib/feedback';
 import { buildGalleryText, galleryPhotosFromCompletion, MAX_GALLERY_DESCRIPTION, MAX_GALLERY_TITLE } from '../../lib/gallery';
 import { loadCompletionPhoto } from '../../lib/completion-photo';
+import { hasPhotoConsent } from '../../lib/completion-photo-access';
 import { storage } from '../../lib/storage';
 import { notifyRequestEvent } from '../../lib/webhook';
 import { auth } from '../../firebase/config';
 import { formatDate } from '../../lib/utils';
 import Field from '../ui/Field';
 import Modal from '../ui/Modal';
+import CompletionPhoto from '../request/CompletionPhoto';
 
 const SCORES = [1, 2, 3, 4, 5];
 
@@ -19,10 +21,12 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [shareConsent, setShareConsent] = useState(false);
-  const [photoConsent, setPhotoConsent] = useState(false);
+  const [consentVersion, setConsentVersion] = useState(undefined);
   const [galleryDraft, setGalleryDraft] = useState(null);
   const [galleryState, setGalleryState] = useState('idle'); // idle | saving | added | error | { message }
   const hasPhoto = request.hasCompletionPhoto === true;
+  const photoVersion = request.completionPhotoVersion ?? null;
+  const photoConsent = hasPhoto && consentVersion === photoVersion;
   const [loadError, setLoadError] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -44,7 +48,7 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
     setRating(feedback.rating);
     setComment(feedback.comment);
     setShareConsent(feedback.shareConsent);
-    setPhotoConsent(feedback.photoConsent);
+    setConsentVersion(hasPhotoConsent(request, feedback) ? photoVersion : undefined);
     setSaved(false);
     setSaveError(false);
     setEditing(true);
@@ -56,7 +60,7 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
     setSaving(true);
     setSaveError(false);
     try {
-      const written = await storage.saveFeedback(request.id, rating, comment, shareConsent, hasPhoto && photoConsent);
+      const written = await storage.saveFeedback(request.id, rating, comment, shareConsent, photoConsent, photoVersion);
       setFeedback({ ...written, updatedAt: Date.now() });
       auth?.currentUser?.getIdToken()
         .then(token => notifyRequestEvent(token, request.id, 'feedback'))
@@ -70,7 +74,8 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
     }
   };
 
-  const canAddToGallery = canPublish && hasPhoto && feedback?.photoConsent === true;
+  const photoApproved = hasPhotoConsent(request, feedback);
+  const canAddToGallery = canPublish && photoApproved;
 
   const addToGallery = async event => {
     event.preventDefault();
@@ -78,8 +83,8 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
     setGalleryState('saving');
     try {
       const text = buildGalleryText(galleryDraft.title, galleryDraft.description);
-      const photos = await galleryPhotosFromCompletion(await loadCompletionPhoto(request.id));
-      await storage.addGalleryItem(text, photos);
+      const photos = await galleryPhotosFromCompletion(await loadCompletionPhoto(request.id, photoVersion));
+      await storage.addGalleryItem(text, photos, { id: request.id, version: photoVersion });
       setGalleryDraft(null);
       setGalleryState('added');
     } catch (error) {
@@ -142,11 +147,14 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
             <span>J’accepte que mon commentaire soit aussi affiché sans mon nom sur la page d’accueil.</span>
           </label>
           {hasPhoto && (
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-0.5 size-4 accent-violet-700" checked={photoConsent} disabled={saving}
-                onChange={event => setPhotoConsent(event.target.checked)} />
-              <span>J’accepte que la photo de ma pièce soit ajoutée à la galerie du site, sans mon nom.</span>
-            </label>
+            <div className="space-y-2">
+              <CompletionPhoto key={photoVersion ?? 'legacy'} requestId={request.id} version={photoVersion} />
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-0.5 size-4 accent-violet-700" checked={photoConsent} disabled={saving}
+                  onChange={event => setConsentVersion(event.target.checked ? photoVersion : undefined)} />
+                <span>J’accepte que cette photo de ma pièce soit ajoutée à la galerie du site, sans mon nom.</span>
+              </label>
+            </div>
           )}
           {saveError && <p role="alert" className="text-sm text-rose-700">Le retour n’a pas pu être enregistré. Réessaie.</p>}
           <div className="flex flex-wrap justify-end gap-2">
@@ -176,7 +184,7 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
           </p>
           {hasPhoto && (
             <p className="mt-1 text-sm text-stone-600">
-              {feedback.photoConsent ? 'Photo de la pièce : ajout à la galerie accepté.' : 'Photo de la pièce : ajout à la galerie non accepté.'}
+              {photoApproved ? 'Ajout de cette photo à la galerie accepté.' : 'Cette photo reste privée.'}
             </p>
           )}
           {canAddToGallery && galleryDraft && (

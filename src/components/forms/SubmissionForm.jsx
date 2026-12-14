@@ -6,6 +6,7 @@ import { parseModel } from '../../lib/model-parser';
 import { parseGcode } from '../../lib/gcode-parser';
 import { estimatePrice, estimatePriceFromPrint, DEFAULT_PRICING } from '../../lib/pricing';
 import { MAX_REQUEST_FILE_BYTES } from '../../lib/request-edits';
+import { repeatRequestId } from '../../lib/print-recipe';
 import { cls } from '../../lib/utils';
 import SubmissionPiece from './SubmissionPiece';
 import SubmissionSettings from './SubmissionSettings';
@@ -201,6 +202,7 @@ export default function SubmissionForm({ onSubmit, pricing, promotions, stockCol
     }
 
     const estimate = calculateEstimate();
+    const repeatOf = repeatRequestId(repeatSource);
     const request = {
       firstName: form.firstName.trim(),
       lastName: form.lastName.trim(),
@@ -225,6 +227,7 @@ export default function SubmissionForm({ onSubmit, pricing, promotions, stockCol
       volumeCm3,
       ownerUid: user?.uid || null,
       ownerEmail: user?.email || null,
+      ...(repeatOf && { repeatOf }),
     };
     setSubmitting(true);
     try {

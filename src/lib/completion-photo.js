@@ -43,9 +43,11 @@ export async function preparePhoto(file, { maxSide = MAX_SIDE, maxLength = MAX_D
   throw new Error('La photo reste trop volumineuse. Essaie avec une image plus petite.');
 }
 
-export async function loadCompletionPhoto(requestId) {
+export async function loadCompletionPhoto(requestId, version = null) {
   const snap = await getDocFromServer(doc(db, 'requests', requestId, 'photos', 'completion'));
-  const image = snap.data()?.image;
+  const photo = snap.data();
+  if ((photo?.version ?? null) !== version) throw new Error('La photo a changé. Rouvre la demande.');
+  const image = photo?.image;
   if (typeof image !== 'string' || !image.startsWith(JPEG_PREFIX)) throw new Error('Photo introuvable.');
   return image;
 }

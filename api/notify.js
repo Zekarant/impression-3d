@@ -16,7 +16,7 @@
 //
 // Variables d'env côté serveur :
 //   WEBHOOK_URL                      (événements new, quote_answered)
-//   GMAIL_USER, GMAIL_APP_PASSWORD   (événement quote_sent) ; APP_URL optionnel
+//   GMAIL_USER, GMAIL_APP_PASSWORD   (e-mails au demandeur) ; APP_URL optionnel
 //   VITE_ADMIN_EMAILS                (déjà présente : qui est propriétaire)
 //   VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID
 
@@ -26,18 +26,20 @@ import {
   buildPickedUpEmail, buildPrintingEmail, buildQuoteEmail, buildReadyEmail, buildRejectedEmail,
 } from '../src/lib/mail-payload.js';
 import { sendRequestPush } from '../src/lib/send-push.js';
+import { notificationEvents, notificationVersion } from '../src/lib/notification-delivery.js';
+import { recordNotificationDelivery } from '../src/lib/write-notification-delivery.js';
 
 const MAX_AGE_MS = 10 * 60 * 1000;
 
 // Événements envoyés au demandeur par le propriétaire : statut exigé et e-mail.
-const REQUESTER_EVENTS = {
-  quote_sent: { status: 'quoted', mail: buildQuoteEmail, error: 'not_quoted' },
-  printing: { status: 'printing', mail: buildPrintingEmail, error: 'not_printing' },
-  ready: { status: 'completed', mail: buildReadyEmail, error: 'not_completed' },
-  rejected: { status: 'rejected', mail: buildRejectedEmail, error: 'not_rejected' },
-  picked_up: { status: 'picked_up', mail: buildPickedUpEmail, error: 'not_picked_up' },
+const requesterMail = {
+  quote_sent: buildQuoteEmail,
+  printing: buildPrintingEmail,
+  ready: buildReadyEmail,
+  rejected: buildRejectedEmail,
+  picked_up: buildPickedUpEmail,
 };
-const EVENTS = ['new', 'quote_answered', 'feedback', ...Object.keys(REQUESTER_EVENTS)];
+const EVENTS = ['new', 'quote_answered', 'feedback', ...Object.keys(notificationEvents)];
 
 // Anti-rejeu au mieux (mémoire de l'instance) : une réponse = une alerte.
 const answered = new Set();
@@ -76,11 +78,14 @@ async function sendWebhook(webhookUrl, payload) {
 
 async function sendEmail(request, event, req) {
   const appUrl = process.env.APP_URL || `https://${req.headers['x-forwarded-host'] || req.headers.host || ''}`;
-  const mail = REQUESTER_EVENTS[event].mail(request, appUrl);
   try {
+    const mail = requesterMail[event](request, appUrl);
     const transport = nodemailer.createTransport({
       service: 'gmail',
       auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD },
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 30_000,
     });
     await transport.sendMail({ from: '"Impression 3D" <' + process.env.GMAIL_USER + '>', to: request.ownerEmail, ...mail });
     return true;
@@ -94,6 +99,12 @@ export default async function handler(req, res) {
 
   const event = req.body?.event ?? 'new';
   if (!EVENTS.includes(event)) return res.status(400).json({ error: 'bad_request' });
+  const requesterEvent = notificationEvents[event];
+  const retry = req.body?.retry;
+  if (retry !== undefined && (!requesterEvent || !['email', 'push'].includes(retry?.channel)
+    || typeof retry.attemptId !== 'string' || !/^[\da-f-]{36}$/.test(retry.attemptId))) {
+    return res.status(400).json({ error: 'bad_request' });
+  }
 
   const webhookUrl = process.env.WEBHOOK_URL;
   const apiKey = process.env.VITE_FIREBASE_API_KEY;
@@ -105,11 +116,7 @@ export default async function handler(req, res) {
     privateKey: process.env.WEB_PUSH_PRIVATE_KEY,
   };
   const pushConfigured = Boolean(vapidDetails.subject && vapidDetails.publicKey && vapidDetails.privateKey);
-  if (event in REQUESTER_EVENTS) {
-    if (!mailConfigured && !pushConfigured) {
-      return res.status(503).json({ error: 'mail_not_configured' });
-    }
-  } else if (!webhookUrl) {
+  if (!requesterEvent && !webhookUrl) {
     return res.status(503).json({ error: 'webhook_not_configured' });
   }
   if (!apiKey || !projectId) return res.status(500).json({ error: 'firebase_not_configured' });
@@ -136,10 +143,9 @@ export default async function handler(req, res) {
 
   // 2. Lire la demande avec les droits Firestore de l'appelant.
   const documentsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents`;
-  const docRes = await fetch(
-    `${documentsUrl}/requests/${encodeURIComponent(requestId)}`,
-    { headers: { Authorization: `Bearer ${idToken}` } },
-  );
+  const requestUrl = `${documentsUrl}/requests/${encodeURIComponent(requestId)}`;
+  const headers = { Authorization: `Bearer ${idToken}` };
+  const docRes = await fetch(requestUrl, { headers });
   if (docRes.status === 403) return res.status(403).json({ error: 'request_forbidden' });
   if (docRes.status === 404) return res.status(404).json({ error: 'request_not_found' });
   if (!docRes.ok) return res.status(502).json({ error: 'firestore_error' });
@@ -197,20 +203,43 @@ export default async function handler(req, res) {
   // et seulement quand la demande est dans le statut correspondant.
   const isAdmin = caller.emailVerified === true && adminEmails().includes(String(caller.email || '').toLowerCase());
   if (!isAdmin) return res.status(403).json({ error: 'not_admin' });
-  const expected = REQUESTER_EVENTS[event];
-  if (request.status !== expected.status || (event === 'quote_sent' && !hasQuote)) {
-    return res.status(409).json({ error: expected.error });
+  if (request.status !== requesterEvent.status || (event === 'quote_sent' && !hasQuote)) {
+    return res.status(409).json({ error: retry ? 'retry_obsolete' : `not_${requesterEvent.status}` });
   }
-  const canMail = mailConfigured && request.ownerEmail;
-  const canPush = pushConfigured && request.ownerUid;
-  if (!canMail && !canPush) return res.status(409).json({ error: 'no_email' });
 
-  const [mailed, pushed] = await Promise.all([
-    canMail ? sendEmail(request, event, req) : null,
-    canPush ? sendRequestPush({ documentsUrl, idToken, ownerUid: request.ownerUid, requestId, event, vapidDetails }) : 'none',
-  ]);
-  if (mailed || pushed === 'sent' || (mailed === null && pushed === 'none')) {
-    return res.status(200).json({ ok: true });
+  const channels = {
+    email: async () => {
+      if (!mailConfigured) return 'unconfigured';
+      if (!request.ownerEmail) return 'no_recipient';
+      return await sendEmail(request, event, req) ? 'sent' : 'failed';
+    },
+    push: async () => {
+      if (!pushConfigured) return 'unconfigured';
+      if (!request.ownerUid) return 'no_recipient';
+      const result = await sendRequestPush({ documentsUrl, idToken, ownerUid: request.ownerUid, requestId, event, vapidDetails });
+      return result === 'none' ? 'no_device' : result;
+    },
+  };
+  const version = notificationVersion(request, event);
+  const results = await Promise.all((retry ? [retry.channel] : Object.keys(channels)).map(async channel => [
+    channel, await recordNotificationDelivery({ requestUrl, headers, event, channel, version, retry, send: channels[channel] }),
+  ]));
+  const legacyState = status => ['sent', 'failed'].includes(status) ? status : 'none';
+  const delivery = { email: 'none', push: 'none' };
+  for (const [channel, result] of results) delivery[channel] = legacyState(result.status);
+  const transportResults = results.map(([, result]) => result);
+  const details = { delivery, journalError: transportResults.some(result => result.journalError) };
+  if (Object.values(delivery).includes('sent')) return res.status(200).json({ ok: true, ...details });
+  const error = transportResults.find(result => result.error)?.error;
+  if (error) return res.status(error === 'journal_unavailable' ? 503 : 409).json({ error, ...details });
+  if (delivery.email === 'failed' || delivery.push === 'failed') {
+    return res.status(502).json({ error: delivery.email === 'failed' ? 'mail_failed' : 'push_failed', ...details });
   }
-  return res.status(502).json({ error: mailed === false ? 'mail_failed' : 'push_failed' });
+  if (transportResults.every(result => result.status === 'unconfigured')) {
+    return res.status(503).json({ error: 'mail_not_configured', ...details });
+  }
+  if (transportResults.some(result => result.status === 'no_device')) {
+    return retry ? res.status(409).json({ error: 'no_device', ...details }) : res.status(200).json({ ok: true, ...details });
+  }
+  return res.status(409).json({ error: 'no_email', ...details });
 }

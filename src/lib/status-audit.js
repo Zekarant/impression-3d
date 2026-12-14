@@ -1,3 +1,5 @@
+import { batchCompletionPatch } from './batch-progress';
+
 export function statusAuditEntry(current, next, actor, changedAt) {
   if (!next.status || next.status === current.status) return null;
   return {
@@ -15,6 +17,7 @@ export function applyLocalStatusChange(request, patch, id, changedAt) {
   return {
     ...request,
     ...patch,
+    ...batchCompletionPatch(request, patch.status),
     ...(entry && { statusHistory: [{ id, ...entry }, ...(request.statusHistory ?? [])] }),
   };
 }

@@ -1,15 +1,15 @@
 // Gestion du stock de filament (bobines) — réservé au mode propriétaire.
 // Permet d'ajouter, ajuster et supprimer des bobines, avec une alerte de stock bas.
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Boxes, Plus, Trash2, AlertTriangle } from 'lucide-react';
 import { MATERIALS, DEFAULT_MATERIAL, materialName } from '../../constants/materials';
 import { PRESET_COLORS } from '../../constants/colors';
-import { isLow } from '../../lib/spools';
+import { buildStockForecast, formatStockGrams, isLow } from '../../lib/spools';
 
 const swatchColors = PRESET_COLORS.filter(c => c.hex);
 
-export default function AdminSpools({ spools = [], onAdd, onUpdate, onDelete }) {
+export default function AdminSpools({ spools = [], requests, onAdd, onUpdate, onDelete }) {
   const [draft, setDraft] = useState({
     name: '', material: DEFAULT_MATERIAL, colorHex: '#1a1a1a', totalGrams: 1000,
   });
@@ -17,6 +17,7 @@ export default function AdminSpools({ spools = [], onAdd, onUpdate, onDelete }) 
   const [error, setError] = useState('');
 
   const lowCount = spools.filter(isLow).length;
+  const forecast = useMemo(() => buildStockForecast(spools, requests), [spools, requests]);
 
   const save = async (change) => {
     setError('');
@@ -50,6 +51,17 @@ export default function AdminSpools({ spools = [], onAdd, onUpdate, onDelete }) 
         )}
       </div>
       {error && <p role="alert" className="mb-3 text-sm text-rose-700">{error}</p>}
+      {spools.length > 0 && (
+        <p className="mb-3 text-sm text-stone-600">Les grammes prévus couvrent les devis envoyés et les impressions en file ou en cours.</p>
+      )}
+      {(forecast.unassigned > 0 || forecast.withoutWeight > 0) && (
+        <ul className="mb-3 space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          {forecast.unassigned > 0 && <li>{formatStockGrams(forecast.unassigned)} prévus sans bobine identifiée.</li>}
+          {forecast.withoutWeight > 0 && (
+            <li>{forecast.withoutWeight === 1 ? '1 demande sans poids estimé.' : `${forecast.withoutWeight} demandes sans poids estimé.`}</li>
+          )}
+        </ul>
+      )}
 
       {/* Liste des bobines */}
       <div className="space-y-2 mb-4">
@@ -59,6 +71,7 @@ export default function AdminSpools({ spools = [], onAdd, onUpdate, onDelete }) 
           spools.map((s) => {
             const pct = s.totalGrams > 0 ? Math.max(0, Math.min(100, Math.round((s.remainingGrams / s.totalGrams) * 100))) : 0;
             const low = isLow(s);
+            const { onHand, planned, available, shortage } = forecast.bySpool.get(s.id);
             return (
               <div key={s.id} className="card p-3 flex flex-wrap items-center gap-3">
                 <span
@@ -79,7 +92,7 @@ export default function AdminSpools({ spools = [], onAdd, onUpdate, onDelete }) 
                     />
                   </div>
                   <div className={`mt-1 text-[11px] font-mono ${low ? 'text-amber-700' : 'text-zinc-500'}`}>
-                    {Math.round(s.remainingGrams)} / {Math.round(s.totalGrams)} g · {pct}%
+                    {pct} % du poids initial
                     {low && ' · stock bas'}
                   </div>
                 </div>
@@ -89,20 +102,21 @@ export default function AdminSpools({ spools = [], onAdd, onUpdate, onDelete }) 
                     key={s.remainingGrams}
                     type="number"
                     min="0"
-                    step="10"
-                    defaultValue={Math.round(s.remainingGrams)}
+                    step="any"
+                    inputMode="decimal"
+                    defaultValue={s.remainingGrams}
                     onBlur={async ({ currentTarget: input }) => {
-                      const remainingGrams = Math.max(0, parseInt(input.value, 10) || 0);
+                      const remainingGrams = Number.isFinite(input.valueAsNumber) ? Math.max(0, input.valueAsNumber) : s.remainingGrams;
                       input.value = remainingGrams;
-                      if (remainingGrams !== Math.round(s.remainingGrams) &&
+                      if (remainingGrams !== s.remainingGrams &&
                           !(await save(() => onUpdate(s.id, { remainingGrams })))) {
-                        input.value = Math.round(s.remainingGrams);
+                        input.value = s.remainingGrams;
                       }
                     }}
                     onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                     className="field text-center font-mono text-sm"
                     style={{ width: '84px' }}
-                    title="Grammes restants"
+                    aria-label={`Stock physique en grammes · ${s.name}`}
                   />
                   <span className="text-[11px] text-zinc-400 font-mono">g</span>
                   <button
@@ -114,6 +128,27 @@ export default function AdminSpools({ spools = [], onAdd, onUpdate, onDelete }) 
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
+                <dl className="grid w-full grid-cols-3 gap-2 border-t border-stone-100 pt-2 text-sm tabular-nums">
+                  <div>
+                    <dt className="text-xs text-stone-600">Stock physique</dt>
+                    <dd className="font-semibold">{formatStockGrams(onHand)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-stone-600">Prévus</dt>
+                    <dd className="font-semibold">{formatStockGrams(planned)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-stone-600">Disponibles</dt>
+                    <dd className={shortage > 0 ? 'font-semibold text-amber-800' : 'font-semibold text-violet-800'}>
+                      {formatStockGrams(available)}
+                    </dd>
+                  </div>
+                </dl>
+                {shortage > 0 && (
+                  <p className="flex items-center gap-1.5 text-sm font-medium text-amber-800">
+                    <AlertTriangle size={15} aria-hidden="true" /> Manque prévu de {formatStockGrams(shortage)}
+                  </p>
+                )}
               </div>
             );
           })

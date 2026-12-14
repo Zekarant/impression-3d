@@ -37,7 +37,7 @@ const mockReq = (over = {}) => ({
 });
 
 // Route chaque appel fetch selon l'URL appelée.
-const setupFetch = ({ lookup, doc, hook, devices, feedback } = {}) => {
+const setupFetch = ({ lookup, doc, hook, devices, feedback, journal = new Map(), journalDenied = false } = {}) => {
   const calls = [];
   const fn = vi.fn(async (url, init) => {
     calls.push({ url: String(url), init });
@@ -51,6 +51,22 @@ const setupFetch = ({ lookup, doc, hook, devices, feedback } = {}) => {
     }
     if (u.includes('/feedback/print')) {
       return feedback ?? { ok: false, status: 404, json: async () => ({}) };
+    }
+    if (u.includes('/notificationDelivery/')) {
+      if (journalDenied) return { ok: false, status: 403 };
+      const parsed = new URL(u);
+      const key = parsed.pathname.split('/').pop();
+      const previous = journal.get(key);
+      if (init?.method !== 'PATCH') {
+        return previous ? { ok: true, json: async () => previous } : { ok: false, status: 404 };
+      }
+      const expected = parsed.searchParams.get('currentDocument.updateTime');
+      if (previous ? previous.updateTime !== expected : parsed.searchParams.get('currentDocument.exists') !== 'false') {
+        return { ok: false, status: 400, json: async () => ({ error: { status: 'FAILED_PRECONDITION' } }) };
+      }
+      const next = { ...JSON.parse(init.body), updateTime: String(Number(previous?.updateTime ?? 0) + 1) };
+      journal.set(key, next);
+      return { ok: true, json: async () => next };
     }
     if (u.includes('firestore.googleapis.com')) {
       return doc ?? { ok: true, status: 200, json: async () => firestoreDoc() };
@@ -92,10 +108,14 @@ describe('api/notify · push au demandeur', () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it.each([['quote_sent', 'quoted'], ['ready', 'completed']])('envoie %s à l’appareil du demandeur même sans Gmail', async (event, status) => {
+  it.each([
+    ['quote_sent', 'quoted'], ['ready', 'completed'], ['printing', 'printing'],
+    ['rejected', 'rejected'], ['picked_up', 'picked_up'],
+  ])('envoie %s à l’appareil du demandeur même sans Gmail', async (event, status) => {
     const calls = setupFetch({ lookup: ownerLookup, doc: docWith({ status: str(status) }), devices: [device(endpoint)] });
     const res = await run(mockReq({ body: { ...body(event, 'req_1'), ownerUid: 'bob', text: 'texte fourni par le client' } }));
     expect(res.statusCode).toBe(200);
+    expect(res.body.delivery).toEqual({ email: 'none', push: 'sent' });
     expect(calls.find(call => call.url.includes('/pushSubscriptions/')).url).toContain('/uid_ada/devices');
     expect(sendNotification).toHaveBeenCalledExactlyOnceWith(
       { endpoint, keys: { p256dh: 'public-device-key', auth: 'device-auth' } },
@@ -110,7 +130,9 @@ describe('api/notify · push au demandeur', () => {
     setupFetch({ lookup: ownerLookup, doc: docWith({ status: str('accepted') }), devices: [device(endpoint)] });
     expect((await run(mockReq({ body: body('ready', 'req_1') }))).statusCode).toBe(409);
     setupFetch({ lookup: ownerLookup, doc: docWith({ status: str('completed') }), devices: [device('https://example.org/push')] });
-    expect((await run(mockReq({ body: body('ready', 'req_1') }))).statusCode).toBe(200);
+    const res = await run(mockReq({ body: body('ready', 'req_1') }));
+    expect(res.statusCode).toBe(200);
+    expect(res.body.delivery).toEqual({ email: 'none', push: 'none' });
     expect(sendNotification).not.toHaveBeenCalled();
   });
 
@@ -120,6 +142,39 @@ describe('api/notify · push au demandeur', () => {
     const res = await run(mockReq({ body: body('ready', 'req_1') }));
     expect(res.statusCode).toBe(200);
     expect(calls.find(call => call.init?.method === 'DELETE')?.url).toContain(`/uid_ada/devices/${deviceId}`);
+  });
+
+  it('conserve les résultats par canal et ne rejoue que le push en échec, une seule fois', async () => {
+    vi.stubEnv('GMAIL_USER', 'owner@example.org');
+    vi.stubEnv('GMAIL_APP_PASSWORD', 'test');
+    sendMail.mockClear().mockResolvedValue({});
+    sendNotification.mockRejectedValueOnce(new Error('push refusé'));
+    const journal = new Map();
+    setupFetch({ lookup: ownerLookup, journal, devices: [device(endpoint)], doc: docWith({
+      status: str('completed'), ownerEmail: str('ada@example.org'), lastStatusChangeId: str('audit-1'),
+    }) });
+    const original = body('ready', 'req_1');
+    const first = await run(mockReq({ body: original }));
+    expect(first.body.delivery).toEqual({ email: 'sent', push: 'failed' });
+    const entry = journal.get('ready_push').fields;
+    expect(entry.status.stringValue).toBe('failed');
+    expect(journal.get('ready_email').fields.status.stringValue).toBe('sent');
+    expect(Object.keys(entry).sort()).toEqual(['attemptId', 'attemptedAt', 'channel', 'event', 'status', 'version']);
+    const retry = mockReq({ body: { ...original, retry: { channel: 'push', attemptId: entry.attemptId.stringValue } } });
+    const responses = await Promise.all([run(retry), run(retry)]);
+    expect(responses.map(res => res.statusCode).sort()).toEqual([200, 409]);
+    expect(sendMail).toHaveBeenCalledTimes(1);
+    expect(sendNotification).toHaveBeenCalledTimes(2);
+    expect(journal.get('ready_push').fields.status.stringValue).toBe('sent');
+  });
+
+  it('poursuit l’envoi normal si les règles du journal sont absentes et refuse la relance ciblée', async () => {
+    setupFetch({ lookup: ownerLookup, journalDenied: true, devices: [device(endpoint)], doc: docWith({ status: str('completed') }) });
+    const original = body('ready', 'req_1');
+    expect((await run(mockReq({ body: original }))).body).toMatchObject({ ok: true, journalError: true });
+    const retry = { channel: 'push', attemptId: 'a'.repeat(36) };
+    expect((await run(mockReq({ body: { ...original, retry } }))).body.error).toBe('journal_unavailable');
+    expect(sendNotification).toHaveBeenCalledTimes(1);
   });
 });
 afterEach(() => {
@@ -330,7 +385,9 @@ describe('api/notify · quote_sent (e-mail au demandeur)', () => {
 
   it('le propriétaire envoie l\'e-mail au demandeur, contenu issu de Firestore', async () => {
     setupFetch({ lookup: adminLookup, doc: quoted({ partName: str('<b>Pièce</b>') }) });
-    expect((await go()).statusCode).toBe(200);
+    const res = await go();
+    expect(res.statusCode).toBe(200);
+    expect(res.body.delivery).toEqual({ email: 'sent', push: 'none' });
     const mail = sendMail.mock.calls[0][0];
     expect(mail.to).toBe('ada@exemple.fr');
     expect(mail.from).toContain('boss@gmail.com');
@@ -363,6 +420,7 @@ describe('api/notify · quote_sent (e-mail au demandeur)', () => {
     setupFetch({ lookup: adminLookup, doc: quoted() });
     const res = await go();
     expect(res.statusCode).toBe(502);
+    expect(res.body.delivery).toEqual({ email: 'failed', push: 'none' });
     expect(JSON.stringify(res.body)).not.toContain('abcd');
   });
 

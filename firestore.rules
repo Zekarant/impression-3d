@@ -24,7 +24,7 @@ service cloud.firestore {
           'id', 'createdAt', 'order', 'status', 'ownerNotes',
           'firstName', 'lastName', 'partName', 'description', 'quantity',
           'material', 'colorType', 'color', 'colors', 'link', 'file',
-          'estimate', 'volumeCm3', 'ownerUid', 'ownerEmail'
+          'estimate', 'volumeCm3', 'ownerUid', 'ownerEmail', 'repeatOf'
         ])
         && d.id == id
         && d.ownerUid == request.auth.uid
@@ -39,7 +39,16 @@ service cloud.firestore {
         && d.description is string && d.description.size() <= 5000
         && d.link is string && d.link.size() <= 2000
         && validRequestFile(d.get('file', null))
+        && validRepeatSource(d)
         && d.quantity is number && d.quantity >= 1 && d.quantity <= 1000;
+    }
+
+    function validRepeatSource(data) {
+      let sourceId = data.get('repeatOf', null);
+      return sourceId == null || (sourceId is string
+        && sourceId.matches('^[A-Za-z0-9_-]{1,64}$')
+        && sourceId != data.id
+        && get(requestPath(sourceId)).data.ownerUid == request.auth.uid);
     }
 
     function validRequestFile(file) {
@@ -61,6 +70,7 @@ service cloud.firestore {
       return signedIn()
         && resource.data.ownerUid == request.auth.uid
         && resource.data.status in ['pending', 'quoted', 'accepted']
+        && resource.data.get('printedQuantity', 0) == 0
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'lastStatusChangeId'])
         && request.resource.data.status == 'cancelled';
     }
@@ -101,6 +111,7 @@ service cloud.firestore {
       let repricing = fields.hasAny(['file', 'link', 'quantity', 'colorType', 'colors']);
       return signedIn() && before.ownerUid == request.auth.uid
         && before.status in ['pending', 'quoted', 'accepted']
+        && before.get('printedQuantity', 0) == 0
         && fields.hasOnly(['file', 'link', 'quantity', 'colorType', 'color', 'colors',
           'editVersion', 'estimate', 'volumeCm3', 'quotedAt', 'status', 'lastStatusChangeId'])
         && (repricing || fields.hasAny(['color']))
@@ -157,6 +168,16 @@ service cloud.firestore {
           && entryId != previous
           && !exists(statusEntryPath(id, entryId))
           && validStatusEntry(getAfter(statusEntryPath(id, entryId)).data, before.status, after.status));
+    }
+
+    function validBatchProgress() {
+      let after = request.resource.data;
+      let printed = after.get('printedQuantity', 0);
+      let quantity = after.get('quantity', 1);
+      return !after.diff(resource.data).affectedKeys().hasAny(['printedQuantity'])
+        || (printed is int && quantity is int && quantity > 1 && printed >= 0 && printed <= quantity
+          && (printed == 0 || after.status == 'printing'
+            || (after.status in ['completed', 'picked_up'] && printed == quantity)));
     }
 
     function createsStatusAudit(id, entryId) {
@@ -245,12 +266,46 @@ service cloud.firestore {
       allow update: if (isAdmin() || ((isOwnerCancel() || isQuoteAccept() || isOwnerEdit())
         && matchesQueueEntry(getAfter(queuePath(requestId)).data, request.resource.data))
         || isRequesterMessageUpdate(requestId))
-        && hasStatusAudit(requestId);
+        && hasStatusAudit(requestId) && validBatchProgress();
       allow delete: if isAdmin();
 
       match /statusHistory/{entryId} {
         allow read: if isAdmin();
         allow create: if createsStatusAudit(requestId, entryId);
+        allow delete: if isAdmin() && !exists(requestPath(requestId));
+      }
+
+      match /printRecipes/{recipeId} {
+        function validPrintRecipe() {
+          let recipe = request.resource.data;
+          return recipe.keys().hasOnly(['profile', 'settings', 'filament', 'revision'])
+            && recipe.profile is string && recipe.profile.size() <= 120
+            && recipe.settings is string && recipe.settings.size() <= 2000
+            && recipe.filament is string && recipe.filament.size() <= 2000
+            && recipe.revision is int && recipe.revision > 0;
+        }
+
+        allow get: if recipeId == 'settings' && isAdmin();
+        allow create, update: if recipeId == 'settings' && isAdmin()
+          && exists(requestPath(requestId)) && validPrintRecipe();
+        allow delete: if recipeId == 'settings' && isAdmin() && !existsAfter(requestPath(requestId));
+      }
+
+      match /notificationDelivery/{entryId} {
+        function validDelivery() {
+          let entry = request.resource.data;
+          return entry.keys().hasOnly(['event', 'channel', 'version', 'attemptId', 'attemptedAt', 'status'])
+            && entry.event in ['quote_sent', 'printing', 'ready', 'rejected', 'picked_up']
+            && entry.channel in ['email', 'push']
+            && entryId == entry.event + '_' + entry.channel
+            && entry.version is string && entry.version.size() <= 100
+            && entry.attemptId is string && entry.attemptId.matches('^[0-9a-f-]{36}$')
+            && entry.attemptedAt is timestamp
+            && entry.status in ['sending', 'sent', 'failed', 'unconfigured', 'no_recipient', 'no_device'];
+        }
+
+        allow read: if isAdmin();
+        allow create, update: if isAdmin() && exists(requestPath(requestId)) && validDelivery();
         allow delete: if isAdmin() && !exists(requestPath(requestId));
       }
 
@@ -260,11 +315,15 @@ service cloud.firestore {
           let feedback = request.resource.data;
           return signedIn() && original is map && original.ownerUid == request.auth.uid
             && original.status == 'picked_up'
-            && feedback.keys().hasOnly(['rating', 'comment', 'shareConsent', 'photoConsent', 'updatedAt'])
+            && feedback.keys().hasOnly(['rating', 'comment', 'shareConsent', 'photoConsent', 'photoConsentVersion', 'updatedAt'])
             && feedback.rating is int && feedback.rating >= 1 && feedback.rating <= 5
             && feedback.comment is string && feedback.comment.size() <= 1000
             && feedback.get('shareConsent', false) is bool
             && feedback.get('photoConsent', false) is bool
+            && (feedback.get('photoConsent', false)
+              ? original.get('hasCompletionPhoto', false) == true
+                && feedback.get('photoConsentVersion', null) == original.get('completionPhotoVersion', null)
+              : !feedback.keys().hasAny(['photoConsentVersion']))
             && feedback.updatedAt == request.time;
         }
 
@@ -281,15 +340,17 @@ service cloud.firestore {
 
         function requesterCanReadPhoto() {
           let original = get(requestPath(requestId)).data;
-          return signedIn() && sharedCompletionPhoto(original) && original.ownerUid == request.auth.uid;
+          return signedIn() && sharedCompletionPhoto(original) && original.ownerUid == request.auth.uid
+            && resource.data.get('version', null) == original.get('completionPhotoVersion', null);
         }
 
         function validCompletionPhoto() {
           let original = getAfter(requestPath(requestId)).data;
           let data = request.resource.data;
-          return sharedCompletionPhoto(original) && original.status == 'completed' && original.ownerUid is string
-            && data.keys().hasOnly(['image']) && data.image is string && data.image.size() <= 800000
-            && data.image.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$');
+          return sharedCompletionPhoto(original) && original.ownerUid is string
+            && data.keys().hasOnly(['image', 'version']) && isJpegData(data.image, 800000)
+            && data.get('version', null) == original.get('completionPhotoVersion', null)
+            && (data.get('version', null) == null || data.version is string && data.version.size() <= 40);
         }
 
         allow get: if photoId == 'completion' && (isAdmin() || requesterCanReadPhoto());

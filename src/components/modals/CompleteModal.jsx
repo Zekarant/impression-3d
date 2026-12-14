@@ -1,9 +1,10 @@
 import { useId, useState } from 'react';
-import { CheckCircle2, AlertTriangle, Camera } from 'lucide-react';
+import { CheckCircle2, AlertTriangle } from 'lucide-react';
 import Modal from '../ui/Modal';
 import { materialName } from '../../constants/materials';
 import { buildUsageRows, usageBySpool } from '../../lib/spools';
-import { prepareCompletionPhoto } from '../../lib/completion-photo';
+import { batchQuantity } from '../../lib/batch-progress';
+import CompletionPhotoPicker from '../request/CompletionPhotoPicker';
 
 // Ouverte quand le propriétaire termine une impression : il indique quelle
 // bobine a servi et combien de grammes, pour décompter le stock.
@@ -19,7 +20,6 @@ export default function CompleteModal({ request, spools, onConfirm, onClose, fai
   const [saving, setSaving] = useState(false);
   const [photo, setPhoto] = useState('');
   const [preparingPhoto, setPreparingPhoto] = useState(false);
-  const [photoError, setPhotoError] = useState('');
   const showUsage = failed || spools.length > 0;
   const busy = saving || preparingPhoto;
 
@@ -28,21 +28,7 @@ export default function CompleteModal({ request, spools, onConfirm, onClose, fai
   const hasUsage = rows.some((r) => r.spoolId && Number(r.grams) > 0);
   const wanted = usageBySpool(rows);
   const quoteRows = rows.some(row => row.source === 'quote');
-
-  const choosePhoto = async (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    event.target.value = '';
-    setPhotoError('');
-    setPreparingPhoto(true);
-    try {
-      setPhoto(await prepareCompletionPhoto(file));
-    } catch (error) {
-      setPhotoError(error.message);
-    } finally {
-      setPreparingPhoto(false);
-    }
-  };
+  const quantity = batchQuantity(request);
 
   const save = async (rowsToRecord) => {
     if (busy) return;
@@ -61,9 +47,16 @@ export default function CompleteModal({ request, spools, onConfirm, onClose, fai
           : <><CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> Impression terminée</>}
       </div>
       <h3 className="text-2xl font-bold text-zinc-900 mb-1">{request.partName}</h3>
+      {!failed && quantity > 1 && (
+        <p className="mb-3 text-sm text-stone-700">
+          Confirme que les {quantity} exemplaires sont terminés. Si tu fais le décompte, indique le filament consommé pour tout le lot.
+        </p>
+      )}
       {showUsage && <p className="text-sm text-zinc-500 mb-4">
         {failed
-          ? 'Indique le filament consommé pendant cette tentative. La pièce retourne en file avec son devis.'
+          ? (quantity > 1
+            ? 'Indique le filament perdu pendant l’échec. Le lot retourne en file avec son devis et ses exemplaires déjà imprimés.'
+            : 'Indique le filament consommé pendant cette tentative. La pièce retourne en file avec son devis.')
           : quoteRows
             ? 'Les poids viennent du devis. Vérifie les bobines et corrige les grammes avant de décompter.'
             : "Indique les bobines utilisées et leur consommation. Tu trouveras le poids dans ton slicer ou sur l’écran de l’imprimante."}
@@ -131,20 +124,7 @@ export default function CompleteModal({ request, spools, onConfirm, onClose, fai
         <fieldset className="mt-4 space-y-2 rounded-xl border border-stone-200 p-3" disabled={busy}>
           <legend className="px-1 text-sm font-semibold">Photo de la pièce (facultative)</legend>
           <p className="text-sm text-stone-700">Visible dans « Mes demandes » par le demandeur.</p>
-          {photo && <img src={photo} alt="Aperçu de la photo à envoyer"
-            className="max-h-48 max-w-full rounded-lg object-contain" />}
-          <div className="flex flex-wrap gap-2">
-            <label className="btn btn-secondary min-h-11 cursor-pointer has-[:focus-visible]:outline-2">
-              <Camera size={17} aria-hidden="true" />
-              {photo ? 'Changer la photo' : 'Ajouter une photo'}
-              <input type="file" accept="image/*" className="sr-only" onChange={choosePhoto} />
-            </label>
-            {photo && <button type="button" className="btn btn-ghost" onClick={() => { setPhoto(''); setPhotoError(''); }}>
-              Retirer la photo
-            </button>}
-          </div>
-          {preparingPhoto && <p role="status" className="text-sm text-stone-600">Préparation de la photo…</p>}
-          {photoError && <p role="alert" className="text-sm text-rose-700">{photoError}</p>}
+          <CompletionPhotoPicker photo={photo} onPhoto={setPhoto} preparing={preparingPhoto} onPreparing={setPreparingPhoto} />
         </fieldset>
       )}
 
@@ -152,7 +132,8 @@ export default function CompleteModal({ request, spools, onConfirm, onClose, fai
         <button type="button" onClick={onClose} disabled={saving} className="btn btn-secondary">Annuler</button>
         {!failed && showUsage && <button type="button" onClick={() => save(null)} disabled={busy} className="btn btn-secondary">Terminer sans décompter</button>}
         <button type="submit" disabled={busy || (showUsage && !failed && !hasUsage)} className="btn btn-primary">
-          {saving ? 'Enregistrement…' : failed ? 'Remettre en file' : showUsage ? 'Terminer et décompter' : 'Marquer la pièce prête'}
+          {saving ? 'Enregistrement…' : failed ? 'Remettre en file' : showUsage ? 'Terminer et décompter'
+            : quantity > 1 ? 'Marquer le lot prêt' : 'Marquer la pièce prête'}
         </button>
       </div>
       </form>

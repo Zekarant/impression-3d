@@ -77,7 +77,7 @@ export function useRequests({ admin = false, ownerUid } = {}) {
   // Cloud uniquement ; sans effet (et sans erreur) si le serveur n'est pas configuré.
   const notifyServerEvent = useCallback((id, event) => {
     if (!isFirebaseEnabled) return;
-    auth?.currentUser?.getIdToken()
+    return auth?.currentUser?.getIdToken()
       .then((token) => notifyRequestEvent(token, id, event))
       .catch((e) => console.warn('Notification failed:', e));
   }, []);
@@ -104,6 +104,7 @@ export function useRequests({ admin = false, ownerUid } = {}) {
 
   const recordPrintOutcome = useCallback((request, rows, failed, photo) =>
     storage.recordPrintOutcome(request, rows, failed, photo), []);
+  const setPrintedQuantity = useCallback((request, quantity) => storage.setPrintedQuantity(request, quantity), []);
 
   // Annulation par l'auteur (règles Firestore : seulement si « pending »).
   const cancelRequest = useCallback((id) => storage.updateRequest(id, { status: 'cancelled' }), []);
@@ -233,6 +234,7 @@ export function useRequests({ admin = false, ownerUid } = {}) {
     updateRequest,
     editRequest,
     recordPrintOutcome,
+    setPrintedQuantity,
     deleteRequest,
     cancelRequest,
     notifyServerEvent,

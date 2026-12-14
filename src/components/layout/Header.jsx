@@ -1,4 +1,4 @@
-import { Printer, Lock, Unlock, LogIn, LogOut, ListOrdered, Plus, User, LayoutDashboard, House, Euro, Images } from 'lucide-react';
+import { Bell, Printer, Lock, Unlock, LogIn, LogOut, ListOrdered, Plus, User, LayoutDashboard, House, Euro, Images } from 'lucide-react';
 import { VIEW_LINKS } from '../../constants/views';
 import StatCell from '../ui/StatCell';
 import TabButton from '../ui/TabButton';
@@ -13,9 +13,11 @@ const navigation = [
 ];
 
 export default function Header({
-  tab, isAdmin, onAdminToggle, stats, unseenCount, auth, myUnseenChanges = 0,
+  tab, isAdmin, onAdminToggle, stats, unseenCount, auth, unreadNotifications = 0, onNotifications,
 }) {
   const accountName = auth.user?.displayName || auth.user?.email || '?';
+  const notificationsLabel = unreadNotifications === 1 ? 'Notifications (1 non lue)'
+    : unreadNotifications > 1 ? `Notifications (${unreadNotifications} non lues)` : 'Notifications';
 
   return (
     <header className="atelier-header">
@@ -34,6 +36,16 @@ export default function Header({
           <div className="flex flex-wrap items-center gap-2">
             {auth.enabled && (auth.user ? (
               <>
+                <button type="button" className="btn-icon relative min-h-11 min-w-11"
+                  aria-label={notificationsLabel}
+                  aria-haspopup="dialog" title="Notifications" onClick={onNotifications}>
+                  <Bell className="h-5 w-5" aria-hidden="true" />
+                  {unreadNotifications > 0 && (
+                    <span aria-hidden="true" className="absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--brand-solid)] px-1 text-[10px] font-bold text-white ring-2 ring-white">
+                      {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                    </span>
+                  )}
+                </button>
                 <div className="hidden sm:flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white">
                   {auth.user.photoURL ? (
                     <img src={auth.user.photoURL} alt="" referrerPolicy="no-referrer" className="w-5 h-5 rounded-full" />
@@ -79,7 +91,7 @@ export default function Header({
 
         <nav className="atelier-nav" aria-label="Navigation principale">
           {navigation.map(({ view, label, icon: Icon }) => (
-            <TabButton key={view} active={tab === view} href={VIEW_LINKS[view]} badge={view === 'mine' ? myUnseenChanges : undefined}>
+            <TabButton key={view} active={tab === view} href={VIEW_LINKS[view]}>
               <Icon className="w-4 h-4" aria-hidden="true" /> {label}
             </TabButton>
           ))}

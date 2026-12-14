@@ -1,8 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ThumbsUp, Link2, ExternalLink, Upload, AlertTriangle } from 'lucide-react';
-import { quoteStockWarnings } from '../../lib/spools';
-
-const formatGrams = (n) => `${String(n).replace('.', ',')} g`;
+import { buildStockForecast, formatStockGrams, quoteStockWarnings } from '../../lib/spools';
 import Modal from '../ui/Modal';
 import { buildQuote } from '../../lib/pricing';
 import { parseGcode } from '../../lib/gcode-parser';
@@ -41,7 +39,8 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
     grams, hours, total: custom, material: request.material, imported, quantity: request.quantity, filaments: rows,
   }, pricing, prev);
   const quote = calculateQuote();
-  const stockWarnings = quoteStockWarnings(request, quote, spools, requests);
+  const forecast = useMemo(() => buildStockForecast(spools, requests, request.id), [spools, requests, request.id]);
+  const stockWarnings = quoteStockWarnings(request, quote, spools, requests, forecast);
 
   const importPrintFile = async (event) => {
     const file = event.target.files?.[0];
@@ -154,14 +153,20 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
         <div role="status" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="w-4 h-4" aria-hidden="true" /> Stock de filament à vérifier</p>
           <ul className="mt-1 list-disc pl-5">
-            {stockWarnings.map(warning => warning.kind === 'short' ? (
-              <li key={`short-${warning.spoolName}`}>
-                {warning.spoolName} : {formatGrams(warning.needed)} demandés, {formatGrams(warning.available)} disponibles
-                une fois les demandes en cours servies.
-              </li>
-            ) : (
-              <li key={`missing-${warning.label}`}>{warning.label} : aucune bobine de cette couleur en stock.</li>
-            ))}
+            {stockWarnings.map((warning, index) => {
+              if (warning.kind === 'short') return (
+                <li key={`short-${index}`}>
+                  {warning.spoolName} · <strong>{formatStockGrams(warning.needed - warning.available)} manquants</strong>
+                  {' '}({formatStockGrams(warning.available)} disponibles pour {formatStockGrams(warning.needed)} nécessaires).
+                </li>
+              );
+              if (warning.kind === 'missing') return (
+                <li key={`missing-${index}`}>
+                  {warning.label} · aucune bobine correspondante.
+                </li>
+              );
+              return <li key="unassigned">{formatStockGrams(warning.grams)} restent à attribuer à une bobine.</li>;
+            })}
           </ul>
         </div>
       )}

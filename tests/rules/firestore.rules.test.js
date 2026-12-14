@@ -68,6 +68,31 @@ const newRequest = (over = {}) => ({
 const seedRequest = (over = {}) =>
   seed((db) => setDoc(doc(db, 'requests', over.id || 'r1'), newRequest(over)));
 
+describe('suivi des notifications', () => {
+  const delivery = (db, id = 'r1') => doc(db, 'requests', id, 'notificationDelivery', 'ready_email');
+  const record = {
+    event: 'ready', channel: 'email', version: 'audit-1:0', attemptId: 'a'.repeat(36), status: 'failed',
+  };
+
+  it('réserve la lecture et les écritures à l’admin et refuse les données supplémentaires', async () => {
+    await seedRequest({ status: 'completed' });
+    const owner = admin();
+    const payload = { ...record, attemptedAt: serverTimestamp() };
+    await assertFails(setDoc(delivery(owner), { ...payload, recipient: 'ada@example.com' }));
+    await assertFails(setDoc(delivery(owner, 'absent'), payload));
+    await assertSucceeds(setDoc(delivery(owner), payload));
+    expect((await assertSucceeds(getDoc(delivery(owner)))).data().status).toBe('failed');
+    for (const other of [ada(), bob(), anon(), fakeAdmin()]) {
+      await assertFails(getDoc(delivery(other)));
+      await assertFails(setDoc(delivery(other), payload));
+    }
+    await assertFails(deleteDoc(delivery(owner)));
+    stockContext.db = owner;
+    await assertSucceeds(storage.deleteRequest('r1'));
+    expect((await assertSucceeds(getDoc(delivery(owner)))).exists()).toBe(false);
+  });
+});
+
 function writeRequest(db, request, id = request.id) {
   const batch = writeBatch(db);
   batch.set(doc(db, 'requests', id), request);
@@ -76,6 +101,54 @@ function writeRequest(db, request, id = request.id) {
 }
 
 const historyRef = (db, id) => collection(db, 'requests', id, 'statusHistory');
+
+describe('fiche d’impression privée', () => {
+  const recipe = (db, id) => doc(db, 'requests', id, 'printRecipes', 'settings');
+  const settings = { profile: 'K2 PLA 0,20 mm', settings: 'Orientation à plat, 3 parois.' };
+
+  it('réserve la fiche à l’admin et la retrouve sur les réimpressions du même demandeur', async () => {
+    const owner = admin();
+    const requester = ada();
+    const finished = newRequest({
+      id: 'first', status: 'picked_up', filamentUsed: [{ spoolId: 's1', spoolName: 'PLA noir', grams: 32 }],
+    });
+    await assertSucceeds(writeRequest(owner, finished));
+    stockContext.db = owner;
+    await expect(storage.savePrintRecipe(finished.id, settings, 0)).resolves.toMatchObject({
+      ...settings, filament: '32 g · PLA noir', revision: 1,
+    });
+    await assertFails(setDoc(recipe(owner, finished.id), { ...settings, filament: '', revision: 2, extra: true }));
+    for (const other of [requester, bob(), anon(), fakeAdmin()]) {
+      await assertFails(getDoc(recipe(other, finished.id)));
+      await assertFails(setDoc(recipe(other, finished.id), { ...settings, filament: '', revision: 2 }));
+    }
+
+    const repeated = newRequest({ id: 'second', repeatOf: finished.id });
+    await assertSucceeds(writeRequest(requester, repeated));
+    await assertFails(updateDoc(doc(requester, 'requests', repeated.id), { repeatOf: 'somewhere' }));
+    expect((await getDoc(doc(anon(), 'publicQueue', repeated.id))).data()).toEqual(publicQueueFields(repeated));
+    expect((await getDoc(doc(anon(), 'publicQueue', repeated.id))).data()).not.toHaveProperty('repeatOf');
+    await assertSucceeds(changeRequest(owner, repeated.id, { status: 'completed' }));
+    const third = newRequest({ id: 'third', repeatOf: repeated.id });
+    await assertSucceeds(writeRequest(requester, third));
+    expect((await storage.loadPrintRecipe(third)).previous).toMatchObject({ ...settings, filament: '32 g · PLA noir' });
+
+    const changed = { profile: 'K2 PLA 0,16 mm', settings: '4 parois' };
+    await expect(storage.savePrintRecipe(repeated.id, changed, 0)).resolves.toMatchObject(changed);
+    expect((await storage.loadPrintRecipe(third)).previous).toMatchObject(changed);
+    await expect(storage.savePrintRecipe(repeated.id, settings, 0)).rejects.toThrow('La fiche a changé');
+    await assertSucceeds(storage.deleteRequest(finished.id));
+    expect((await getDoc(recipe(owner, finished.id))).exists()).toBe(false);
+  });
+
+  it('rejette une origine étrangère, absente ou autoréférente', async () => {
+    await seedRequest({ id: 'other', ownerUid: 'uid_bob', status: 'picked_up' });
+    const requester = ada();
+    for (const repeatOf of ['other', 'absent', 'clone', 'requests/other']) {
+      await assertFails(writeRequest(requester, newRequest({ id: 'clone', repeatOf })));
+    }
+  });
+});
 
 async function changeRequest(db, id, patch, auditOverrides = {}) {
   const current = (await getDoc(doc(admin(), 'requests', id))).data();
@@ -346,7 +419,7 @@ describe('retour privé sur impression', () => {
   const feedback = (db, id = 'r1') => doc(db, 'requests', id, 'feedback', 'print');
 
   it('permet au demandeur d’enregistrer et de corriger un retour après le retrait', async () => {
-    const request = newRequest({ status: 'picked_up' });
+    const request = newRequest({ status: 'picked_up', hasCompletionPhoto: true });
     await assertSucceeds(writeRequest(admin(), request));
     stockContext.db = ada();
     expect(await storage.loadFeedback(request.id)).toBeNull();
@@ -577,6 +650,62 @@ describe('galerie publique', () => {
     await assertFails(updateDoc(item(admin(), 'g1'), { thumb: 'data:image/jpeg;base64,/9j/BBBB', updatedAt: serverTimestamp() }));
     await assertFails(deleteDoc(item(ada(), 'g1')));
     await assertFails(deleteDoc(doc(ada(), 'galleryPhotos', 'g1')));
+  });
+});
+
+describe('suivi des exemplaires imprimés', () => {
+  it('protège le compteur privé et empêche deux onglets de compter les mêmes exemplaires', async () => {
+    const request = newRequest({ status: 'printing', quantity: 5, printStartedAt: 300 });
+    const owner = admin();
+    const privateRequest = doc(owner, 'requests', request.id);
+    await assertSucceeds(writeRequest(owner, request));
+    stockContext.db = owner;
+
+    await assertFails(updateDoc(doc(ada(), 'requests', request.id), { printedQuantity: 2 }));
+    await assertFails(updateDoc(privateRequest, { printedQuantity: 6 }));
+    await expect(storage.setPrintedQuantity(request, 1.5)).rejects.toThrow('nombre entier');
+
+    const results = await Promise.allSettled([
+      storage.setPrintedQuantity(request, 2),
+      storage.setPrintedQuantity(request, 2),
+    ]);
+    expect(results.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(results.find(result => result.status === 'rejected').reason.code).toBe('request-changed');
+    expect((await assertSucceeds(getDoc(doc(ada(), 'requests', request.id)))).data().printedQuantity).toBe(2);
+    await assertFails(getDoc(doc(bob(), 'requests', request.id)));
+    expect((await getDoc(doc(anon(), 'publicQueue', request.id))).data()).toEqual(publicQueueFields(request));
+    expect((await getDocs(historyRef(owner, request.id))).empty).toBe(true);
+  });
+
+  it('conserve les exemplaires après un échec et décompte le lot à sa clôture', async () => {
+    const request = newRequest({ status: 'printing', quantity: 5, printedQuantity: 2, printStartedAt: 300 });
+    const owner = admin();
+    const privateRequest = doc(owner, 'requests', request.id);
+    const spool = doc(owner, 'spools', 's1');
+    const readRequest = async () => (await getDoc(privateRequest)).data();
+    await assertSucceeds(writeRequest(owner, request));
+    stockContext.db = owner;
+    await storage.addSpool({ id: 's1', name: 'PLA noir', material: 'pla', colorHex: '#1a1a1a', remainingGrams: 100 });
+    await storage.recordPrintOutcome(request, [{ spoolId: 's1', grams: 10 }], true);
+    const requeued = await readRequest();
+    expect(requeued).toMatchObject({ status: 'accepted', printedQuantity: 2 });
+    await assertFails(changeRequest(ada(), request.id, { status: 'cancelled' }));
+    await assertFails(updateDoc(doc(ada(), 'requests', request.id), {
+      color: { name: 'Blanc', hex: '#ffffff' }, editVersion: 1,
+    }));
+    await storage.updateRequest(request.id, { status: 'printing', printStartedAt: 700 }, requeued);
+    const restarted = await readRequest();
+    await storage.setPrintedQuantity(restarted, 4);
+    expect((await getDoc(spool)).data().remainingGrams).toBe(90);
+    await expect(storage.recordPrintOutcome(restarted, null, false)).rejects.toMatchObject({ code: 'request-changed' });
+    const printing = await readRequest();
+    await storage.recordPrintOutcome(printing, [{ spoolId: 's1', grams: 50 }], false);
+    const ready = await readRequest();
+    expect(ready).toMatchObject({ status: 'completed', printedQuantity: 5, filamentUsed: [{ spoolId: 's1', grams: 50 }] });
+    expect((await getDoc(spool)).data().remainingGrams).toBe(40);
+    await storage.updateRequest(request.id, { status: 'accepted', filamentUsed: [] }, ready);
+    expect(await readRequest()).toMatchObject({ status: 'accepted', printedQuantity: 0 });
+    expect((await getDoc(spool)).data().remainingGrams).toBe(90);
   });
 });
 
@@ -895,6 +1024,59 @@ describe('photo privée de la pièce terminée', () => {
   const photoDoc = (db, id = 'r1') => doc(db, 'requests', id, 'photos', 'completion');
   const image = 'data:image/jpeg;base64,' + 'A'.repeat(650_000);
 
+  it.each(['completed', 'picked_up'])('permet de joindre une photo après coup au statut %s', async status => {
+    const request = newRequest({ status, completedAt: 12, filamentUsed: [{ spoolId: 'old', grams: 15 }] });
+    const owner = admin();
+    await assertSucceeds(writeRequest(owner, request));
+    const previousQueue = (await getDoc(doc(anon(), 'publicQueue', request.id))).data();
+    const jpeg = 'data:image/jpeg;base64,AAAA';
+    stockContext.db = ada();
+    await assertFails(storage.setCompletionPhoto(request, jpeg));
+    stockContext.db = owner;
+    await assertSucceeds(storage.setCompletionPhoto(request, jpeg));
+    await expect(storage.setCompletionPhoto(request, jpeg)).rejects.toThrow('a changé');
+    const updated = (await getDoc(doc(owner, 'requests', request.id))).data();
+    expect(updated).toMatchObject({ status, completedAt: 12, filamentUsed: request.filamentUsed, hasCompletionPhoto: true });
+    expect(updated.completionPhotoVersion).toEqual(expect.any(String));
+    expect((await assertSucceeds(getDoc(photoDoc(ada())))).data()).toEqual({
+      image: jpeg, version: updated.completionPhotoVersion,
+    });
+    await assertFails(getDoc(photoDoc(bob())));
+    await assertFails(getDoc(photoDoc(anon())));
+    expect((await getDoc(doc(anon(), 'publicQueue', request.id))).data()).toEqual(previousQueue);
+  });
+
+  it('conserve le retour et exige un nouvel accord pour remplacer une photo approuvée', async () => {
+    const request = newRequest({ status: 'picked_up', hasCompletionPhoto: true });
+    const first = 'data:image/jpeg;base64,AAAA';
+    const second = 'data:image/jpeg;base64,BBBB';
+    const owner = admin();
+    await assertSucceeds(writeRequest(owner, request));
+    await assertSucceeds(setDoc(photoDoc(owner), { image: first }));
+    stockContext.db = ada();
+    await assertSucceeds(storage.saveFeedback(request.id, 4, 'Merci', false, true));
+
+    stockContext.db = owner;
+    const galleryText = { title: 'Engrenage', description: '' };
+    const originalGalleryId = await storage.addGalleryItem(galleryText, { thumb: first, image: first }, { id: request.id, version: null });
+    await assertSucceeds(storage.setCompletionPhoto(request, second));
+    const updated = (await getDoc(doc(owner, 'requests', request.id))).data();
+    expect((await getDoc(photoDoc(ada()))).data().image).toBe(second);
+    expect((await storage.loadFeedback(request.id))).toMatchObject({ rating: 4, comment: 'Merci' });
+    expect(await storage.loadGalleryPhoto(originalGalleryId)).toBe(first);
+    await expect(storage.addGalleryItem(galleryText, { thumb: second, image: second }, {
+      id: request.id, version: updated.completionPhotoVersion,
+    })).rejects.toThrow('donner son accord');
+
+    stockContext.db = ada();
+    await assertFails(storage.saveFeedback(request.id, 4, 'Merci', false, true));
+    await assertSucceeds(storage.saveFeedback(request.id, 4, 'Merci', false, true, updated.completionPhotoVersion));
+    stockContext.db = owner;
+    await assertSucceeds(storage.addGalleryItem(galleryText, { thumb: second, image: second }, {
+      id: request.id, version: updated.completionPhotoVersion,
+    }));
+  });
+
   it('publie la photo dans la même opération que la fin, sans exposer de référence dans la file', async () => {
     const request = newRequest({ status: 'printing', printStartedAt: Date.now() });
     await seedRequest(request);
@@ -903,6 +1085,7 @@ describe('photo privée de la pièce terminée', () => {
     stockContext.db = owner;
 
     await assertFails(setDoc(photoDoc(owner), { image }));
+    await expect(storage.setCompletionPhoto(request, image)).rejects.toThrow('prête ou récupérée');
     await assertFails(setDoc(photoDoc(requester), { image }));
     await assertFails(changeRequest(requester, request.id, { hasCompletionPhoto: true }));
     await storage.recordPrintOutcome(request, null, false, image);

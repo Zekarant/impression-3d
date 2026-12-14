@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildPrintOutcome } from './print-outcome';
 import { computeRefunds } from './spools';
+import { applyLocalStatusChange } from './status-audit';
+import { printedQuantityPatch } from './batch-progress';
 
 const request = {
   id: 'r1', order: 12, status: 'printing', printStartedAt: 300, quotedAt: 180,
@@ -9,6 +11,17 @@ const request = {
 const spools = new Map([['black', { id: 'black', name: 'PLA noir', remainingGrams: 10 }]]);
 
 describe('enregistrement des tentatives d’impression', () => {
+  it('distingue la correction du compteur et la clôture du lot en mode local', () => {
+    const batch = { ...request, quantity: 5, printedQuantity: 2 };
+    const partial = { ...batch, ...printedQuantityPatch(batch, batch, 4) };
+    expect(partial).toMatchObject({ status: 'printing', printedQuantity: 4 });
+    const outcome = buildPrintOutcome(partial, partial, null, 500, spools, false);
+    const done = applyLocalStatusChange(partial, outcome.requestPatch, 'done', 500);
+    expect(done).toMatchObject({ status: 'completed', printedQuantity: 5 });
+    expect(applyLocalStatusChange(done, { status: 'accepted' }, 'reprint', 600).printedQuantity).toBe(0);
+    expect(() => printedQuantityPatch(partial, batch, 3)).toThrow('Le lot a changé');
+  });
+
   it('conserve le devis et note les grammes indépendamment du décompte en stock', () => {
     const outcome = buildPrintOutcome(request, request, [
       { spoolId: 'black', grams: '14.2' },

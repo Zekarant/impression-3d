@@ -354,6 +354,7 @@ En mode cloud, l'URL du webhook reste **secrète côté serveur** : la route [`a
 
 1. Vercel → ton projet → Settings → Environment Variables
 2. Ajoute `WEBHOOK_URL` = l'URL Discord/Slack (**sans** préfixe `VITE_`, jamais exposée dans le bundle). Cocher Production.
+   Si une ancienne URL a été configurée sous `VITE_DEFAULT_WEBHOOK_URL`, révoque-la chez le fournisseur, retire l’ancienne variable et redéploie avec la nouvelle URL côté serveur.
 3. Redéploie (Deployments → ⋯ → Redeploy).
 
 La même route gère aussi le devis (mode cloud) :
@@ -376,7 +377,7 @@ L'e-mail part de **ton compte Gmail** (pas besoin de domaine, environ 500 e-mail
 
 `VITE_ADMIN_EMAILS` doit aussi être présent : seul un propriétaire (e-mail Google vérifié) peut déclencher l'e-mail. Si ces variables manquent, la route répond 503 et le devis fonctionne quand même (notification navigateur seulement).
 
-Sans `WEBHOOK_URL`, aucune notification n'est envoyée (la route répond 503). En développement (`npm run dev`), `/api/notify` n'existe pas : utilise `vercel dev` pour la tester. Le champ « URL du webhook » des Paramètres ne sert qu'au mode local et au bouton « Tester ».
+Sans `WEBHOOK_URL`, les alertes Discord/Slack du mode cloud sont désactivées. En développement (`npm run dev`), `/api/notify` n'existe pas : utilise `vercel dev` pour la tester. Le champ « URL du webhook » des Paramètres ne sert qu'au mode local et au bouton « Tester ».
 
 ## Configurer les notifications Discord/Slack
 

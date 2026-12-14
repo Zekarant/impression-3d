@@ -1,34 +1,16 @@
-// Notifie un webhook Discord/Slack/générique à chaque nouvelle demande.
-//
-// Pour Discord, on construit un embed riche (couleur, champs, footer,
-// timestamp). Pour Slack ou un webhook inconnu, on reste sur un payload
-// texte qui passe partout.
-//
-// Ordre de priorité pour l'URL :
-//   1. URL configurée par l'admin via Paramètres → Notifications (Firestore)
-//   2. Fallback `VITE_DEFAULT_WEBHOOK_URL` (variable d'env Vite)
-// ⚠️ Sécurité : si tu mets l'URL en env var, elle sera incluse dans le
-// bundle JS public. N'importe qui inspectant le code peut récupérer l'URL
-// et l'utiliser pour spammer le canal. Préfère la configuration via l'UI
-// admin si tu veux la garder secrète.
-
-const DEFAULT_WEBHOOK_URL = import.meta.env.VITE_DEFAULT_WEBHOOK_URL || '';
-
 import { BRAND_COLOR, detectWebhookType, buildPayload } from './webhook-payload.js';
 
 export { detectWebhookType };
 
-// ----- API publique -----
-
+// Mode local : envoi avec l’URL saisie dans les paramètres de l’appareil.
 export async function notifyWebhook(webhookUrl, req) {
-  const url = webhookUrl || DEFAULT_WEBHOOK_URL;
-  if (!url) return;
+  if (!webhookUrl) return;
 
   try {
-    await fetch(url, {
+    await fetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildPayload(url, req)),
+      body: JSON.stringify(buildPayload(webhookUrl, req)),
     });
   } catch (e) {
     console.warn('Webhook notification failed:', e);

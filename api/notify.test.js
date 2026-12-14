@@ -3,7 +3,10 @@ import handler from './notify.js';
 
 // Gmail est simulé : on capture le message au lieu de l'envoyer.
 const sendMail = vi.hoisted(() => vi.fn(async () => ({})));
-vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail }) } }));
+const createTransport = vi.hoisted(() => vi.fn());
+vi.mock('nodemailer', () => ({
+  default: { createTransport: (options) => { createTransport(options); return { sendMail }; } },
+}));
 const sendNotification = vi.hoisted(() => vi.fn(async () => ({})));
 vi.mock('web-push', () => ({ sendNotification }));
 
@@ -373,7 +376,7 @@ describe('api/notify · feedback (alerte propriétaire)', () => {
 });
 
 describe('api/notify · quote_sent (e-mail au demandeur)', () => {
-  const MAIL_ENV = { GMAIL_USER: 'boss@gmail.com', GMAIL_APP_PASSWORD: 'abcd efgh', VITE_ADMIN_EMAILS: 'boss@exemple.fr', APP_URL: 'https://app.exemple.fr' };
+  const MAIL_ENV = { GMAIL_USER: 'boss@gmail.com', GMAIL_APP_PASSWORD: 'abcd efgh', GMAIL_APP_PASWWORD: '', VITE_ADMIN_EMAILS: 'boss@exemple.fr', APP_URL: 'https://app.exemple.fr' };
   const adminLookup = { ok: true, json: async () => ({ users: [{ localId: 'uid_boss', email: 'Boss@exemple.fr', emailVerified: true }] }) };
   const quoted = (over = {}) => docWith({ status: str('quoted'), ownerEmail: str('ada@exemple.fr'), ...over });
   const saved2 = {};
@@ -383,6 +386,19 @@ describe('api/notify · quote_sent (e-mail au demandeur)', () => {
   });
   afterEach(() => { for (const k of Object.keys(MAIL_ENV)) { if (saved2[k] === undefined) delete process.env[k]; else process.env[k] = saved2[k]; } });
   const go = () => run(mockReq({ body: body('quote_sent', 'qs_1') }));
+
+  it('utilise le secret de production existant quand le nom standard est absent', async () => {
+    delete process.env.GMAIL_APP_PASSWORD;
+    process.env.GMAIL_APP_PASWWORD = 'secret-de-test';
+    setupFetch({ lookup: adminLookup, doc: quoted() });
+    const res = await go();
+    expect(res.statusCode).toBe(200);
+    expect(res.body.delivery.email).toBe('sent');
+    expect(sendMail).toHaveBeenCalledTimes(1);
+    expect(createTransport).toHaveBeenLastCalledWith(expect.objectContaining({
+      auth: { user: MAIL_ENV.GMAIL_USER, pass: 'secret-de-test' },
+    }));
+  });
 
   it('le propriétaire envoie l\'e-mail au demandeur, contenu issu de Firestore', async () => {
     setupFetch({ lookup: adminLookup, doc: quoted({ partName: str('<b>Pièce</b>') }) });

@@ -76,18 +76,18 @@ async function sendWebhook(webhookUrl, payload) {
   }
 }
 
-async function sendEmail(request, event, req) {
+async function sendEmail(request, event, req, mailAuth) {
   const appUrl = process.env.APP_URL || `https://${req.headers['x-forwarded-host'] || req.headers.host || ''}`;
   try {
     const mail = requesterMail[event](request, appUrl);
     const transport = nodemailer.createTransport({
       service: 'gmail',
-      auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD },
+      auth: mailAuth,
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 30_000,
     });
-    await transport.sendMail({ from: '"Impression 3D" <' + process.env.GMAIL_USER + '>', to: request.ownerEmail, ...mail });
+    await transport.sendMail({ from: '"Impression 3D" <' + mailAuth.user + '>', to: request.ownerEmail, ...mail });
     return true;
   } catch {
     return false;
@@ -109,7 +109,12 @@ export default async function handler(req, res) {
   const webhookUrl = process.env.WEBHOOK_URL;
   const apiKey = process.env.VITE_FIREBASE_API_KEY;
   const projectId = process.env.VITE_FIREBASE_PROJECT_ID;
-  const mailConfigured = Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+  const mailAuth = {
+    user: process.env.GMAIL_USER,
+    // Compatibility with the existing write-only Production secret.
+    pass: process.env.GMAIL_APP_PASSWORD || process.env.GMAIL_APP_PASWWORD,
+  };
+  const mailConfigured = Boolean(mailAuth.user && mailAuth.pass);
   const vapidDetails = {
     subject: process.env.WEB_PUSH_SUBJECT,
     publicKey: process.env.VITE_WEB_PUSH_PUBLIC_KEY,
@@ -211,7 +216,7 @@ export default async function handler(req, res) {
     email: async () => {
       if (!mailConfigured) return 'unconfigured';
       if (!request.ownerEmail) return 'no_recipient';
-      return await sendEmail(request, event, req) ? 'sent' : 'failed';
+      return await sendEmail(request, event, req, mailAuth) ? 'sent' : 'failed';
     },
     push: async () => {
       if (!pushConfigured) return 'unconfigured';

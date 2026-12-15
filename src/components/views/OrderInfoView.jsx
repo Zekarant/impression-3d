@@ -15,8 +15,8 @@ export default function OrderInfoView() {
         )}
         <section className="space-y-2">
           <h2 className="atelier-display text-xl font-bold text-stone-900">Devis, paiement et retrait</h2>
-          <p>Colin s’occupe des impressions. La demande initiale sert à préparer un devis. Si un prix est proposé, tu retrouves le montant total et le détail du devis dans « Mes demandes » avant de décider.</p>
-          <p>Le paiement est dû lors de la remise en main propre. Tu peux consulter la date annoncée sur le devis et convenir du lieu et du créneau de retrait avec Colin.</p>
+          <p>Moi, c’est Colin. Envoie-moi ton modèle ou dis-moi ce que tu veux imprimer. Tu retrouveras le devis et le prix total dans « Mes demandes », où tu pourras l’accepter ou le refuser.</p>
+          <p>Tu paies quand je te remets ta pièce. Je t’indique sur le devis quand elle sera prête, puis on se met d’accord sur le lieu et l’heure du retrait.</p>
         </section>
         <section className="space-y-2">
           <h2 className="atelier-display text-xl font-bold text-stone-900">Modifier ou annuler une demande</h2>

@@ -4,6 +4,8 @@ import { PAYMENT_METHODS, paidAmount, paymentMethodLabel } from '../../lib/payme
 import { formatEuros } from '../../lib/utils';
 import Modal from '../ui/Modal';
 import Field from '../ui/Field';
+import RequestPdfButton from '../request/RequestPdfButton';
+import { seller } from '../../constants/order-info';
 
 export default function PaymentModal({ request, onSave, onClose }) {
   const [method, setMethod] = useState(paymentMethodLabel(request.paymentMethod) ? request.paymentMethod : '');
@@ -41,6 +43,14 @@ export default function PaymentModal({ request, onSave, onClose }) {
             {Object.entries(PAYMENT_METHODS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </Field>
+        {request.invoice ? (
+          <div className="text-sm text-stone-700">
+            <p>Facture <strong>{request.invoice.number}</strong> émise. Elle ne change pas si tu modifies ou annules ce paiement. En cas d’erreur, il faut établir un avoir.</p>
+            <RequestPdfButton request={request} receipt />
+          </div>
+        ) : seller.professional && (
+          <p className="text-sm text-stone-700">Une facture numérotée sera émise à l’enregistrement du paiement.</p>
+        )}
         {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>Fermer</button>

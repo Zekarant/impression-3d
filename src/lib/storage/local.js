@@ -5,6 +5,7 @@ import { assertQueueMoveRequest, compareQueueOrder } from '../queue-order';
 import { assertRequestVersion } from '../request-edits';
 import { buildPrintOutcome } from '../print-outcome';
 import { assertPaymentVersion } from '../payments';
+import { canIssueInvoice, nextInvoice } from '../invoices';
 import { applyLocalStatusChange } from '../status-audit';
 import { printedQuantityPatch } from '../batch-progress';
 import { findPreviousPrintRecipe, updatePrintRecipe } from '../print-recipe';
@@ -65,6 +66,25 @@ export const localBackend = (() => {
         spools: refunds ? s.spools.map(spool => ({ ...spool, ...refunds.get(spool.id) })) : s.spools,
       };
     }),
+    async issueInvoice(id, seller) {
+      let issued = null;
+      await mutate(s => {
+        const current = s.requests.find(r => r.id === id);
+        if (!current) throw new Error('Demande introuvable.');
+        if (current.invoice || !canIssueInvoice(current, seller)) {
+          issued = current.invoice ?? null;
+          return s;
+        }
+        const next = nextInvoice(s.invoiceCounter, current, seller);
+        issued = next.invoice;
+        return {
+          ...s,
+          invoiceCounter: next.counter,
+          requests: s.requests.map(r => r.id === id ? { ...r, invoice: next.invoice } : r),
+        };
+      });
+      return issued;
+    },
     deleteRequest: (id) => mutate((s) => {
       const printRecipes = { ...s.printRecipes };
       delete printRecipes[id];

@@ -7,6 +7,7 @@ import { parseGcode } from '../../lib/gcode-parser';
 import { MAX_SLICED_3MF_BYTES, parseSliced3mf } from '../../lib/sliced-3mf';
 import { materialDensity } from '../../constants/materials';
 import { orderInfo } from '../../constants/order-info';
+import { MODEL_RIGHTS, modelRight, rightsValue } from '../../constants/model-rights';
 import { localDay } from '../../lib/local-date';
 import { formatPickupDate } from '../../lib/quote-order';
 import QuoteDetails from '../request/QuoteDetails';
@@ -26,6 +27,8 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
   const [grams, setGrams] = useState(toInput(prev?.grams));
   const [hours, setHours] = useState(toInput(prev?.hours));
   const [pickupBy, setPickupBy] = useState(prev?.order?.pickupBy ?? '');
+  const [rightsStatus, setRightsStatus] = useState(prev?.rights?.status ?? '');
+  const [credit, setCredit] = useState(prev?.rights?.credit ?? '');
   const [today] = useState(() => localDay(Date.now()));
   const [imported, setImported] = useState(null);
   const [importing, setImporting] = useState(false);
@@ -46,13 +49,17 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
   const quote = calculateQuote();
   const validPickup = Boolean(formatPickupDate(pickupBy)) && pickupBy >= today;
   const paidQuote = quote?.total > 0;
+  const right = modelRight(rightsStatus);
+  const rightsBlocked = paidQuote && !right?.sellable;
   const forecast = useMemo(() => buildStockForecast(spools, requests, request.id), [spools, requests, request.id]);
   const stockWarnings = quoteStockWarnings(request, quote, spools, requests, forecast);
 
   function sendQuote() {
     const latest = calculateQuote();
-    if (!latest || (latest.total > 0 && !validPickup)) return;
-    onConfirm(latest.total > 0 ? { ...latest, order: { ...orderInfo, pickupBy } } : latest);
+    if (!latest || (latest.total > 0 && (!validPickup || !modelRight(rightsStatus)?.sellable))) return;
+    const rights = rightsValue(rightsStatus, credit);
+    const withRights = rights ? { ...latest, rights } : latest;
+    onConfirm(latest.total > 0 ? { ...withRights, order: { ...orderInfo, pickupBy } } : withRights);
   }
 
   const importPrintFile = async (event) => {
@@ -170,6 +177,24 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
         </label>
       )}
 
+      <fieldset className="mt-4 space-y-2 rounded-lg border border-stone-200 p-3">
+        <legend className="px-1 text-sm font-semibold text-stone-800">Droits sur le modèle</legend>
+        <p className="text-xs text-stone-600">Vérifie la licence sur la page du modèle avant d’envoyer un devis payant.</p>
+        <select className="field" aria-label="Droits sur le modèle" value={rightsStatus}
+          onChange={event => setRightsStatus(event.target.value)}>
+          <option value="">À vérifier</option>
+          {Object.entries(MODEL_RIGHTS).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        {right?.credit && (
+          <input className="field text-sm" maxLength={300} aria-label="Auteur à citer"
+            placeholder="Auteur à citer, ex. « Support casque » par Alex, CC BY 4.0"
+            value={credit} onChange={event => setCredit(event.target.value)} />
+        )}
+        {rightsStatus === 'blocked' && (
+          <p role="alert" className="text-sm text-rose-700">Ce modèle ne peut pas être vendu. Refuse la demande ou propose une alternative (licence libre, modèle générique, pièce « compatible avec » sans logo).</p>
+        )}
+      </fieldset>
+
       {stockWarnings.length > 0 && (
         <div role="status" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="w-4 h-4" aria-hidden="true" /> Stock de filament à vérifier</p>
@@ -196,7 +221,7 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
         <button onClick={onClose} className="btn btn-secondary">Annuler</button>
         <button onClick={onSkip} disabled={importing} className="btn btn-secondary">Valider sans prix</button>
         <button onClick={sendQuote}
-          disabled={importing || !quote || (paidQuote && !validPickup)} className="btn btn-primary">
+          disabled={importing || !quote || (paidQuote && !validPickup) || rightsBlocked} className="btn btn-primary">
           <ThumbsUp className="w-4 h-4" /> {quote && quote.total === 0 ? 'Valider gratuitement' : 'Envoyer le devis'}
         </button>
       </div>

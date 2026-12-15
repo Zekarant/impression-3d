@@ -27,9 +27,10 @@ function pdfFilename(request, prefix) {
 export const quotePdfFilename = request => pdfFilename(request, 'devis');
 export const receiptPdfFilename = request => pdfFilename(request, 'recu');
 
-function createRequestPdf(request, { receipt = false, total }) {
-  const title = receipt ? 'Reçu de paiement' : 'Devis';
-  const documentTitle = receipt ? 'Reçu de paiement · Impression 3D' : 'Devis d’impression 3D';
+function createRequestPdf(request, { receipt = false, invoice = null, total }) {
+  const title = invoice ? 'Facture' : receipt ? 'Reçu de paiement' : 'Devis';
+  const documentTitle = invoice ? `Facture ${invoice.number} · Impression 3D`
+    : receipt ? 'Reçu de paiement · Impression 3D' : 'Devis d’impression 3D';
   const pdf = new jsPDF({ format: 'a4', unit: 'mm', compress: true, putOnlyUsedFonts: true });
   pdf.setProperties({ title: documentTitle, creator: 'Impression 3D' });
   const width = pdf.internal.pageSize.getWidth();
@@ -107,8 +108,59 @@ function createRequestPdf(request, { receipt = false, total }) {
     y += 7;
   }
 
+  function totalBox(label, amount) {
+    reserve(20);
+    pdf.setFillColor(VIOLET).roundedRect(MARGIN, y, contentWidth, 19, 2.5, 2.5, 'F');
+    style(12, '#ffffff', 'bold');
+    pdf.text(label, MARGIN + 5, y + 11.7);
+    style(19, '#ffffff', 'bold');
+    pdf.text(pdfText(formatEuros(amount)), right - 5, y + 12.2, { align: 'right' });
+    y += 25;
+  }
+
+  function block(heading, text) {
+    reserve(15);
+    paragraph(heading, 11, INK, 'bold');
+    text.split('\n').forEach(line => paragraph(line));
+    y += 4;
+  }
+
+  function finish() {
+    const pages = pdf.getNumberOfPages();
+    for (let page = 1; page <= pages; page++) {
+      pdf.setPage(page);
+      pdf.setDrawColor(RULE).setLineWidth(0.2).line(MARGIN, height - 17, right, height - 17);
+      style(9, MUTED);
+      pdf.text(documentTitle, MARGIN, height - 11);
+      pdf.text(`${page} / ${pages}`, right, height - 11, { align: 'right' });
+    }
+    return pdf;
+  }
+
+  const longDate = value => formatDate(value, { day: 'numeric', month: 'long', year: 'numeric' });
   header(true);
+
+  if (invoice) {
+    paragraph(`Facture n° ${invoice.number}`, 18, INK, 'bold', 8);
+    paragraph(`Émise le ${longDate(invoice.issuedAt)}`);
+    if (request.id) paragraph(`Référence de la commande : ${request.id}`);
+    y += 6;
+    if (invoice.seller) block('Vendeur', invoice.seller);
+    if (invoice.customer) block('Client', invoice.customer);
+    table('Désignation', 'Montant', [{
+      label: `${invoice.designation.replace(/\n/g, ' · ')} · Quantité : ${invoice.quantity}`,
+      value: formatEuros(invoice.amount),
+    }]);
+    totalBox('Total payé', invoice.amount);
+    const paidOn = Number.isFinite(request.paidAt) && request.paidAt > 0 ? ` le ${longDate(request.paidAt)}` : '';
+    paragraph(`Payée${paidOn} · ${paymentMethodLabel(request.paymentMethod) ?? 'mode non renseigné'}`, 11, INK);
+    paragraph(invoice.vatNotice, 11, INK, 'bold');
+    return finish();
+  }
+
   paragraph(request.partName || 'Pièce à imprimer', 18, INK, 'bold', 8);
+  const credit = request.estimate?.rights?.credit;
+  if (credit) paragraph(`Modèle : ${credit}`);
   const client = [request.firstName, request.lastName].filter(Boolean).join(' ');
   if (client) paragraph(client, 11, INK);
   if (!receipt) paragraph([`Quantité : ${request.quantity ?? 1}`, materialName(request.material)].filter(Boolean).join(' · '));
@@ -144,13 +196,7 @@ function createRequestPdf(request, { receipt = false, total }) {
     table('Mesures du G-code', 'Poids', gcode);
   }
 
-  reserve(20);
-  pdf.setFillColor(VIOLET).roundedRect(MARGIN, y, contentWidth, 19, 2.5, 2.5, 'F');
-  style(12, '#ffffff', 'bold');
-  pdf.text(receipt ? 'Montant encaissé' : 'Total du devis', MARGIN + 5, y + 11.7);
-  style(19, '#ffffff', 'bold');
-  pdf.text(pdfText(formatEuros(total)), right - 5, y + 12.2, { align: 'right' });
-  y += 25;
+  totalBox(receipt ? 'Montant encaissé' : 'Total du devis', total);
 
   if (!receipt && (order || acceptedAt)) {
     paragraph(PICKUP_METHOD, 11, INK, 'bold');
@@ -169,15 +215,7 @@ function createRequestPdf(request, { receipt = false, total }) {
     order.terms.split('\n').forEach(line => paragraph(line));
   }
 
-  const pages = pdf.getNumberOfPages();
-  for (let page = 1; page <= pages; page++) {
-    pdf.setPage(page);
-    pdf.setDrawColor(RULE).setLineWidth(0.2).line(MARGIN, height - 17, right, height - 17);
-    style(9, MUTED);
-    pdf.text(documentTitle, MARGIN, height - 11);
-    pdf.text(`${page} / ${pages}`, right, height - 11, { align: 'right' });
-  }
-  return pdf;
+  return finish();
 }
 
 export function createQuotePdf(request) {
@@ -189,6 +227,17 @@ export function createReceiptPdf(request) {
   const total = paidAmount(request);
   if (total === null) throw new TypeError('Reçu indisponible');
   return createRequestPdf(request, { receipt: true, total });
+}
+
+export const invoicePdfFilename = request => `facture-${request.invoice.number}.pdf`;
+
+export function createInvoicePdf(request) {
+  if (!request.invoice) throw new TypeError('Facture indisponible');
+  return createRequestPdf(request, { invoice: request.invoice });
+}
+
+export function downloadInvoicePdf(request) {
+  createInvoicePdf(request).save(invoicePdfFilename(request));
 }
 
 export function downloadQuotePdf(request) {

@@ -48,6 +48,7 @@ import { needsNewQuote } from './lib/request-edits';
 import { quoteSubmissionPatch } from './lib/quote-order';
 import { batchQuantity } from './lib/batch-progress';
 import { paymentPatch } from './lib/payments';
+import { seller } from './constants/order-info';
 
 export default function PrintQueueApp() {
   const auth = useAuth();
@@ -56,7 +57,7 @@ export default function PrintQueueApp() {
   const canAdmin = auth.enabled && auth.user?.emailVerified === true && isAdminEmail(auth.user.email);
   const {
     data, loading, publicQueue, publicReviews, queuePositions, schedule, pausedUntil, spools, stockColors, stats, unseenCount,
-    addRequest, updateRequest, editRequest, recordPrintOutcome, setPrintedQuantity, deleteRequest, cancelRequest, reorderQueue, notifyServerEvent,
+    addRequest, updateRequest, editRequest, recordPrintOutcome, setPrintedQuantity, deleteRequest, issueInvoice, cancelRequest, reorderQueue, notifyServerEvent,
     addSpool, updateSpool, deleteSpool,
     setAdminPin, markAdminSeen, setWebhookUrl, setPricing, setQueuePause,
   } = useRequests({ admin: canAdmin, ownerUid: auth.user?.uid });
@@ -218,7 +219,17 @@ export default function PrintQueueApp() {
     const patch = paymentPatch(paymentSource, method);
     await updateRequest(paymentSource.id, patch, paymentSource);
     setPaymentSource(null);
-    showToast(patch.paid ? 'Paiement enregistré' : 'Paiement annulé');
+    if (!patch.paid || !seller.professional || paymentSource.invoice) {
+      showToast(patch.paid ? 'Paiement enregistré' : 'Paiement annulé');
+      return;
+    }
+    try {
+      const invoice = await issueInvoice(paymentSource.id, seller);
+      showToast(invoice ? `Paiement enregistré · facture ${invoice.number}` : 'Paiement enregistré');
+    } catch (e) {
+      console.error('Échec de la facture:', e);
+      showToast('Paiement enregistré, mais la facture n’a pas pu être émise. Rouvre le paiement et enregistre-le à nouveau.', 'error');
+    }
   };
 
   // `quote` : devis { total, grams, hours, source: 'quote', … } ou null (validation sans prix).

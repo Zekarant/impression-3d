@@ -110,6 +110,7 @@ export function useRequests({ admin = false, ownerUid } = {}) {
   const cancelRequest = useCallback((id) => storage.updateRequest(id, { status: 'cancelled' }), []);
 
   const deleteRequest = useCallback(id => storage.deleteRequest(id), []);
+  const issueInvoice = useCallback((id, seller) => storage.issueInvoice(id, seller), []);
 
   const moveRequest = useCallback((id, direction) => {
     const idx = data.requests.findIndex(r => r.id === id);
@@ -231,6 +232,7 @@ export function useRequests({ admin = false, ownerUid } = {}) {
     recordPrintOutcome,
     setPrintedQuantity,
     deleteRequest,
+    issueInvoice,
     cancelRequest,
     notifyServerEvent,
     moveRequest,

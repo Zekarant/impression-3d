@@ -1,6 +1,7 @@
 import { materialName } from '../constants/materials';
 import { isTerminal, STATUSES } from '../constants/statuses';
 import { dateRange, localDay } from './local-date';
+import { paidAmount, paymentMethodLabel } from './payments';
 
 export function buildHistoryReport(requests, from = '', to = '') {
   const range = dateRange(from, to);
@@ -57,5 +58,38 @@ export function serializeHistoryCsv(rows) {
     ]);
   }
 
-  return '\uFEFF' + lines.map(line => line.map(csvCell).join(';')).join('\r\n') + '\r\n';
+  return toCsv(lines);
+}
+
+const toCsv = lines => '\uFEFF' + lines.map(line => line.map(csvCell).join(';')).join('\r\n') + '\r\n';
+
+// Livre des recettes : un encaissement par ligne, dans l'ordre chronologique,
+// filtr\u00E9 sur la date de paiement. Les paiements anciens sans date passent en t\u00EAte.
+export function buildLedger(requests, from = '', to = '') {
+  const range = dateRange(from, to);
+  const rows = requests.flatMap(request => {
+    const amount = paidAmount(request);
+    if (amount === null) return [];
+    const day = localDay(request.paidAt);
+    if (!range.includes(day)) return [];
+    return [{ request, day, cents: Math.round(amount * 100) }];
+  });
+  rows.sort((a, b) => (a.request.paidAt ?? 0) - (b.request.paidAt ?? 0));
+  return { rows, totalCents: rows.reduce((sum, row) => sum + row.cents, 0), invalidRange: range.invalid };
+}
+
+export function serializeLedgerCsv(rows) {
+  const lines = [[
+    'Date d\u2019encaissement', 'N\u00B0 de facture', 'Client', 'Nature de la recette',
+    'Montant encaiss\u00E9 (\u20AC)', 'Mode de paiement', 'R\u00E9f\u00E9rence de la commande',
+  ]];
+  for (const { request, day, cents } of rows) {
+    lines.push([
+      day, request.invoice?.number ?? '',
+      [request.firstName, request.lastName].filter(Boolean).join(' '),
+      `Vente \u00B7 impression 3D \u00B7 ${request.partName || 'pi\u00E8ce'}`,
+      csvAmount(cents), paymentMethodLabel(request.paymentMethod) ?? '', request.id,
+    ]);
+  }
+  return toCsv(lines);
 }

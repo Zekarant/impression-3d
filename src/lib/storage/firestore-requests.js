@@ -4,6 +4,7 @@ import { isAdminEmail } from '../../constants/admin';
 import { batchCompletionPatch, printedQuantityPatch } from '../batch-progress';
 import { canAttachCompletionPhoto } from '../completion-photo-access';
 import { assertPaymentVersion } from '../payments';
+import { canIssueInvoice, INVOICE_COUNTER_DOC, nextInvoice } from '../invoices';
 import { buildPrintOutcome } from '../print-outcome';
 import { findPreviousPrintRecipe, updatePrintRecipe } from '../print-recipe';
 import { assertQueueMoveRequest } from '../queue-order';
@@ -186,6 +187,24 @@ export const firestoreRequests = {
       await validate(current, transaction);
       return patch;
     }));
+  },
+
+  // Numéro et contenu écrits dans la même transaction que le compteur : deux
+  // paiements simultanés ne peuvent pas recevoir le même numéro.
+  issueInvoice(id, seller) {
+    return runTransaction(db, async transaction => {
+      const ref = requestRef(id);
+      const counterRef = doc(db, 'config', INVOICE_COUNTER_DOC);
+      const current = (await transaction.get(ref)).data();
+      const counter = (await transaction.get(counterRef)).data();
+      if (!current) throw new Error('Demande introuvable.');
+      if (current.invoice) return current.invoice;
+      if (!canIssueInvoice(current, seller)) return null;
+      const next = nextInvoice(counter, current, seller);
+      transaction.set(counterRef, next.counter);
+      transaction.update(ref, { invoice: next.invoice });
+      return next.invoice;
+    });
   },
 
   editRequest(expected, changes) {

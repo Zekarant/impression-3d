@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { canDownloadQuote, quoteGcodeLines, quotePriceLines } from './quote-details';
 import { formatPickupDate, quoteAcceptanceTime, quoteSubmissionPatch } from './quote-order';
-import { createQuotePdf, createReceiptPdf, quotePdfFilename, receiptPdfFilename } from './quote-pdf';
+import { createInvoicePdf, createQuotePdf, createReceiptPdf, invoicePdfFilename, quotePdfFilename, receiptPdfFilename } from './quote-pdf';
 
 const request = {
   id: 'req_4gq2',
@@ -95,5 +95,24 @@ describe('reçu PDF', () => {
 
   it('refuse un reçu sans paiement enregistré, même si un montant est présent', () => {
     expect(() => createReceiptPdf({ ...request, paid: false, paidAmount: 3.5 })).toThrow('Reçu indisponible');
+  });
+});
+
+describe('facture PDF', () => {
+  it('reprend le numéro, le vendeur, le client et la mention de TVA figés', () => {
+    const invoiced = {
+      ...request, paid: true, paidAmount: 3.87, paymentMethod: 'cash', paidAt: Date.parse('2027-03-02T10:00:00Z'),
+      invoice: {
+        number: 'F-2027-004', issuedAt: Date.parse('2027-03-02T10:00:00Z'), seller: 'Colin EI\nSIRET : 12345678900012',
+        customer: 'Élodie Leroux', designation: 'Impression 3D · Boîtier', quantity: 3, amount: 3.87,
+        vatNotice: 'TVA non applicable, art. 293 B du CGI',
+      },
+    };
+    const contents = createInvoicePdf(invoiced).internal.pages.flat().join('\n');
+    expect(contents).toContain('F-2027-004');
+    expect(contents).toContain('SIRET : 12345678900012');
+    expect(contents).toContain('TVA non applicable, art. 293 B du CGI');
+    expect(invoicePdfFilename(invoiced)).toBe('facture-F-2027-004.pdf');
+    expect(() => createInvoicePdf(request)).toThrow('Facture indisponible');
   });
 });

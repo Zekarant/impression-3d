@@ -24,9 +24,12 @@ export function retentionDecision(request, audit, now = Date.now()) {
   const lastActivity = Math.max(closedAt, timestamp(request.lastMessage?.sentAt) ?? 0);
   if (status !== 'picked_up') return { action: 'request', dueAt: lastActivity + 90 * DAY_MS };
 
+  // Une demande facturée garde sa facture 10 ans (obligation comptable) ;
+  // ses détails (fichier, lien, messages) sont purgés comme les autres.
+  const years = request.invoice ? 10 : 1;
   const anniversary = new Date(closedAt);
   const month = anniversary.getUTCMonth();
-  anniversary.setUTCFullYear(anniversary.getUTCFullYear() + 1);
+  anniversary.setUTCFullYear(anniversary.getUTCFullYear() + years);
   if (anniversary.getUTCMonth() !== month) anniversary.setUTCDate(0);
   const expiresAt = anniversary.getTime();
   if (now >= expiresAt || request.detailsPurgedAt) return { action: 'request', dueAt: expiresAt };

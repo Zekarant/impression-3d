@@ -1,17 +1,17 @@
 import { useMemo, useState } from 'react';
 import { ChevronRight, Download, Euro, Trash2 } from 'lucide-react';
-import { buildHistoryReport, serializeHistoryCsv } from '../../lib/history-export';
+import { buildHistoryReport, buildLedger, serializeHistoryCsv, serializeLedgerCsv } from '../../lib/history-export';
 import { formatEuros } from '../../lib/utils';
 import { canManagePayment } from '../../lib/payments';
 import Field from '../ui/Field';
 import AdminCard from './AdminCard';
 
-function downloadHistory(rows) {
-  const file = new Blob([serializeHistoryCsv(rows)], { type: 'text/csv;charset=utf-8' });
+function downloadCsv(content, filename) {
+  const file = new Blob([content], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'historique-impression-3d.csv';
+  link.download = filename;
   document.body.append(link);
   link.click();
   link.remove();
@@ -23,6 +23,7 @@ export default function AdminHistory({ requests, onPayment, onDelete, onDiscussi
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const report = useMemo(() => buildHistoryReport(requests, from, to), [requests, from, to]);
+  const ledger = useMemo(() => buildLedger(requests, from, to), [requests, from, to]);
 
   return (
     <section className="mt-8 border-t border-zinc-200 pt-6" aria-labelledby="admin-history-title">
@@ -53,7 +54,7 @@ export default function AdminHistory({ requests, onPayment, onDelete, onDiscussi
                 </button>
               )}
             </div>
-            <p id="history-dates" className="text-sm text-stone-600">Dates incluses. Le filtre utilise la date de fin d’impression, ou celle de la demande si la fin est inconnue.</p>
+            <p id="history-dates" className="text-sm text-stone-600">Dates incluses. Le filtre utilise la date de fin d’impression, ou celle de la demande si la fin est inconnue. Le livre des recettes, lui, filtre sur la date de paiement.</p>
             {report.invalidRange ? (
               <p role="alert" className="text-sm text-rose-700">La date de début doit précéder ou être égale à la date de fin.</p>
             ) : (
@@ -68,10 +69,17 @@ export default function AdminHistory({ requests, onPayment, onDelete, onDiscussi
                     <dd className="font-semibold tabular-nums text-amber-900">{formatEuros(report.dueCents / 100)}</dd>
                   </div>
                 </dl>
-                <button type="button" className="btn btn-primary min-h-11 w-full sm:w-auto"
-                  onClick={() => downloadHistory(report.rows)} disabled={!report.rows.length}>
-                  <Download size={17} aria-hidden="true" /> Exporter le CSV
-                </button>
+                <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+                  <button type="button" className="btn btn-secondary min-h-11 w-full sm:w-auto"
+                    onClick={() => downloadCsv(serializeHistoryCsv(report.rows), 'historique-impression-3d.csv')} disabled={!report.rows.length}>
+                    <Download size={17} aria-hidden="true" /> Exporter l’historique
+                  </button>
+                  <button type="button" className="btn btn-primary min-h-11 w-full sm:w-auto"
+                    title="Un encaissement par ligne, par date de paiement"
+                    onClick={() => downloadCsv(serializeLedgerCsv(ledger.rows), 'livre-des-recettes.csv')} disabled={!ledger.rows.length}>
+                    <Download size={17} aria-hidden="true" /> Livre des recettes
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -84,7 +92,7 @@ export default function AdminHistory({ requests, onPayment, onDelete, onDiscussi
                   <Euro className="size-4" aria-hidden="true" />
                 </button>
               )}
-              {request.status !== 'completed' && !request.retentionCleanup && (
+              {request.status !== 'completed' && !request.retentionCleanup && !request.invoice && (
                 <button type="button" onClick={() => onDelete(request.id)} className="btn-icon"
                   style={{ color: '#dc2626', borderColor: '#fecaca' }} title="Supprimer" aria-label="Supprimer">
                   <Trash2 className="size-4" aria-hidden="true" />

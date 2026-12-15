@@ -68,7 +68,7 @@ export function useRequests({ admin = false, ownerUid } = {}) {
         .then((token) => notifyNewRequest(token, id))
         .catch((e) => console.warn('Webhook notification failed:', e));
     } else {
-      notifyWebhook(data.webhookUrl, newReq);
+      notifyWebhook(data.webhookUrl);
     }
     return newReq;
   }, [data.webhookUrl]);

@@ -75,7 +75,7 @@ export default function HomeView({ stats, pausedUntil, promotions, reviews = [] 
     <div className="atelier-home">
       <section className="atelier-home-intro" aria-labelledby="home-title">
         <h1 id="home-title" className="atelier-display">Demander une impression 3D</h1>
-        <p>Envoie ton modèle ou décris ta pièce. Je te confirmerai le prix avant de lancer l’impression.</p>
+        <p>Je m’appelle Colin et je m’occupe de tes impressions. Envoie-moi ton modèle ou décris ta pièce. Je te confirmerai le prix avant de lancer l’impression.</p>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
           <a className="btn btn-primary" href={VIEW_LINKS.new}><Upload size={17} aria-hidden="true" /> Nouvelle demande</a>
           <a className="atelier-link" href={VIEW_LINKS.pricing}>Voir les tarifs</a>

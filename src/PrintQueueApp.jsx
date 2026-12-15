@@ -18,6 +18,7 @@ import Toast from './components/ui/Toast';
 
 import QueueView from './components/views/QueueView';
 import HomeView from './components/views/HomeView';
+import PrivacyView from './components/views/PrivacyView';
 import PricingView from './components/views/PricingView';
 import GalleryView from './components/views/GalleryView';
 import MyRequestsView from './components/views/MyRequestsView';
@@ -350,6 +351,7 @@ export default function PrintQueueApp() {
 
       <main className="atelier-container py-8 sm:py-10">
         {tab === 'home' && <HomeView stats={stats} pausedUntil={pausedUntil} promotions={promotions} reviews={publicReviews} />}
+        {tab === 'privacy' && <PrivacyView />}
         {tab === 'pricing' && <PricingView pricing={data.pricing} promotions={promotions} />}
         {tab === 'gallery' && <GalleryView onRequest={(source) => {
           setRepeatSource(source);

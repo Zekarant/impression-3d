@@ -1,8 +1,8 @@
 // Route serveur Vercel : notifications qui exigent un secret (webhook, clé e-mail).
 //
 // Le client envoie seulement un événement + l'id de la demande + son jeton
-// Firebase. Le contenu des messages vient TOUJOURS de Firestore, jamais du
-// client : impossible d'envoyer un texte arbitraire.
+// Firebase. Firestore sert à autoriser l'envoi et à préparer les e-mails.
+// Le webhook contient uniquement une alerte prédéfinie et un lien vers l'admin.
 //
 // Événements (champ `event`, « new » par défaut) :
 //   new             le demandeur vient de créer sa demande  → webhook Discord/Slack
@@ -15,13 +15,15 @@
 //   feedback        le demandeur a laissé un avis           → webhook au propriétaire
 //
 // Variables d'env côté serveur :
-//   WEBHOOK_URL                      (événements new, quote_answered)
-//   GMAIL_USER, GMAIL_APP_PASSWORD   (e-mails au demandeur) ; APP_URL optionnel
+//   WEBHOOK_URL                      (événements new, quote_answered, feedback)
+//   GMAIL_NOTIFICATIONS_ENABLED      (désactivé par défaut)
+//   GMAIL_USER, GMAIL_APP_PASSWORD   (lus uniquement si l'envoi est activé)
+//   APP_URL                         (optionnelle)
 //   VITE_ADMIN_EMAILS                (déjà présente : qui est propriétaire)
 //   VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID
 
 import nodemailer from 'nodemailer';
-import { buildFeedbackPayload, buildPayload, buildQuoteAnswerPayload } from '../src/lib/webhook-payload.js';
+import { buildWebhookAlert } from '../src/lib/webhook-payload.js';
 import {
   buildPickedUpEmail, buildPrintingEmail, buildQuoteEmail, buildReadyEmail, buildRejectedEmail,
 } from '../src/lib/mail-payload.js';
@@ -63,12 +65,14 @@ const decodeFields = (fields) =>
 const adminEmails = () =>
   (process.env.VITE_ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
 
-async function sendWebhook(webhookUrl, payload) {
+async function sendWebhook(webhookUrl, event) {
   try {
+    const vercelDomain = process.env.VERCEL_PROJECT_PRODUCTION_URL || 'impression-3d.vercel.app';
+    const appUrl = process.env.APP_URL || `https://${vercelDomain}`;
     const hook = await fetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(buildWebhookAlert(webhookUrl, event, appUrl)),
     });
     return hook.ok;
   } catch {
@@ -109,12 +113,12 @@ export default async function handler(req, res) {
   const webhookUrl = process.env.WEBHOOK_URL;
   const apiKey = process.env.VITE_FIREBASE_API_KEY;
   const projectId = process.env.VITE_FIREBASE_PROJECT_ID;
-  const mailAuth = {
+  const mailAuth = process.env.GMAIL_NOTIFICATIONS_ENABLED === 'true' ? {
     user: process.env.GMAIL_USER,
     // Compatibility with the existing write-only Production secret.
     pass: process.env.GMAIL_APP_PASSWORD || process.env.GMAIL_APP_PASWWORD,
-  };
-  const mailConfigured = Boolean(mailAuth.user && mailAuth.pass);
+  } : null;
+  const mailConfigured = Boolean(mailAuth?.user && mailAuth.pass);
   const vapidDetails = {
     subject: process.env.WEB_PUSH_SUBJECT,
     publicKey: process.env.VITE_WEB_PUSH_PUBLIC_KEY,
@@ -163,7 +167,7 @@ export default async function handler(req, res) {
     if (Date.now() - (request.createdAt || 0) > MAX_AGE_MS) {
       return res.status(409).json({ error: 'too_old' });
     }
-    const ok = await sendWebhook(webhookUrl, buildPayload(webhookUrl, request));
+    const ok = await sendWebhook(webhookUrl, event);
     return ok ? res.status(200).json({ ok: true }) : res.status(502).json({ error: 'webhook_failed' });
   }
 
@@ -184,7 +188,7 @@ export default async function handler(req, res) {
     const key = `feedback:${requestId}:${feedback.updatedAt}`;
     if (answered.has(key)) return res.status(409).json({ error: 'already_sent' });
     answered.add(key);
-    const ok = await sendWebhook(webhookUrl, buildFeedbackPayload(webhookUrl, request, feedback));
+    const ok = await sendWebhook(webhookUrl, event);
     if (!ok) { answered.delete(key); return res.status(502).json({ error: 'webhook_failed' }); }
     return res.status(200).json({ ok: true });
   }
@@ -199,7 +203,7 @@ export default async function handler(req, res) {
     const key = `${requestId}:${request.quotedAt ?? 0}:${request.status}`;
     if (answered.has(key)) return res.status(409).json({ error: 'already_sent' });
     answered.add(key);
-    const ok = await sendWebhook(webhookUrl, buildQuoteAnswerPayload(webhookUrl, request));
+    const ok = await sendWebhook(webhookUrl, event);
     if (!ok) { answered.delete(key); return res.status(502).json({ error: 'webhook_failed' }); }
     return res.status(200).json({ ok: true });
   }

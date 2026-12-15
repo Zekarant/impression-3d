@@ -90,7 +90,7 @@ Une fois connecté, la cloche affiche le dernier statut utile de chaque demande 
 
 Dans **Mes demandes**, tu peux aussi activer les notifications push sur chaque appareil. Les devis, les démarrages, les pièces prêtes, les refus et les retraits peuvent déclencher un push même si le site est fermé. Sur iPhone et iPad, utilise l’application ajoutée à l’écran d’accueil et iOS ou iPadOS 16.4 ou ultérieur.
 
-Dans l’administration, **Notifications** affiche le dernier résultat d’envoi par événement et par canal. Le bouton **Réessayer** relance uniquement un envoi échoué dont le statut de la demande est toujours d’actualité. L’acceptation par Gmail ou le service push indique que le fournisseur a pris en charge l’envoi. Publie les règles Firestore de cette version pour activer le suivi.
+Dans l’administration, **Notifications** affiche le dernier résultat d’envoi par événement et par canal. Le bouton **Réessayer** relance uniquement un envoi échoué dont le statut de la demande est toujours d’actualité. L’acceptation par le service push indique que le fournisseur a pris en charge l’envoi. Publie les règles Firestore de cette version pour activer le suivi.
 
 Pour activer l’envoi en production, génère une paire de clés avec `npx web-push generate-vapid-keys`. Dans Vercel, renseigne `VITE_WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY` et `WEB_PUSH_SUBJECT` (par exemple `mailto:ton.adresse@example.org`). Publie les règles Firestore puis redéploie. Conserve la même paire entre les déploiements pour que les abonnements existants restent valides.
 
@@ -335,9 +335,9 @@ Workflow du devis :
 2. Le demandeur reçoit une notification navigateur avec le montant et voit dans « Mes demandes » **Accepter le devis** / **Refuser**.
 3. **Accepter** → `accepted` (en file). **Refuser** → `cancelled`. Le propriétaire voit les devis en attente dans la section « Devis envoyés » de l'admin, où il peut modifier le prix, valider sans attendre ou refuser.
 
-Dans « Devis envoyés », chaque devis affiche « sans réponse depuis X j » (en orange après 3 jours) et un bouton **Relancer** qui renvoie l'e-mail du devis. Les noms saisis par le demandeur sont bornés et échappés dans les e-mails.
+Dans « Devis envoyés », chaque devis affiche « sans réponse depuis X j » (en orange après 3 jours) et un bouton **Relancer** pour renvoyer une notification push au demandeur s’il a activé ce canal.
 
-Côté Firestore, le demandeur ne peut que passer `quoted` → `accepted` ou → `cancelled` (aucun autre champ, prix compris). Il faut **republier `firestore.rules`**. La réponse au devis exige d'être connecté (mode cloud) ; en mode local, le propriétaire utilise « Valider sans attendre ». L'envoi du prix par e-mail pourra être ajouté plus tard (nécessite un service d'envoi côté serveur).
+Côté Firestore, le demandeur ne peut que passer `quoted` → `accepted` ou → `cancelled` (aucun autre champ, prix compris). Il faut **republier `firestore.rules`**. La réponse au devis exige d'être connecté (mode cloud) ; en mode local, le propriétaire utilise « Valider sans attendre ».
 ### Avec un G-code (estimation précise)
 
 Si l'utilisateur joint un fichier **G-code déjà slicé** (Creality Print, OrcaSlicer, PrusaSlicer, Bambu Studio, Cura), l'app lit le **temps et le poids réels** écrits par le slicer dans les commentaires du fichier, au lieu de les déduire du volume. Seuls le début et la fin du fichier sont lus : un G-code de 100 Mo est analysé instantanément. Le prix devient :
@@ -350,9 +350,20 @@ total = prix × (1 + marge) × quantité
 Les valeurs du G-code valent pour **un exemplaire** (la quantité les multiplie). En multi-couleurs, le poids par filament est conservé dans la demande (`estimate.perFilament`). Au-delà de 10 Mo, le G-code n'est pas joint mais son estimation est gardée ; l'utilisateur peut ajouter le STL ou un lien.
 > ⚠️ L'estimation est **indicative**. Une pièce avec beaucoup de supports, un infill élevé ou des paramètres slicer particuliers peut coûter sensiblement plus.
 
+## Confidentialité avant le lancement
+
+Renseigne ces valeurs publiques dans Vercel pour le build de production, puis redéploie.
+
+| Variable | Valeur attendue |
+|---|---|
+| `VITE_PRIVACY_CONTROLLER` | Nom complet ou raison sociale du responsable du traitement |
+| `VITE_PRIVACY_CONTACT_EMAIL` | Adresse publique pour les demandes liées aux données personnelles |
+| `VITE_PRIVACY_RETENTION` | Durées ou critères effectivement appliqués, notamment pour les demandes, fichiers, photos et justificatifs |
+| `VITE_PRIVACY_TRANSFERS` | Information sur les transferts hors EEE et les garanties applicables, le cas échéant |
+
 ## Notifications Discord/Slack en mode cloud (Vercel)
 
-En mode cloud, l'URL du webhook reste **secrète côté serveur** : la route [`api/notify.js`](api/notify.js) l'envoie quand une demande est créée. Elle vérifie le jeton Firebase de l'appelant et que la demande lui appartient, et construit le message depuis Firestore (le client ne peut pas envoyer de texte libre).
+En mode cloud, l'URL du webhook reste **secrète côté serveur**. La route [`api/notify.js`](api/notify.js) vérifie le jeton Firebase et la demande avant d’envoyer un libellé générique et un lien vers l’administration. Le lien utilise `APP_URL` si elle est renseignée, puis le domaine de production fourni par Vercel. Pour ce projet, le domaine par défaut est `impression-3d.vercel.app`.
 
 1. Vercel → ton projet → Settings → Environment Variables
 2. Ajoute `WEBHOOK_URL` = l'URL Discord/Slack (**sans** préfixe `VITE_`, jamais exposée dans le bundle). Cocher Production.
@@ -363,21 +374,15 @@ La même route gère aussi le devis (mode cloud) :
 
 | Événement | Qui l'envoie | Effet |
 |---|---|---|
-| `quote_sent` | le propriétaire, en envoyant un prix | **e-mail** avec le montant et **push** vers « Mes demandes » |
+| `quote_sent` | le propriétaire, en envoyant un prix | **push** vers « Mes demandes » |
 | `quote_answered` | le demandeur, en acceptant/refusant | **alerte Discord/Slack** au propriétaire (une seule par réponse, au mieux) |
-| `printing` | le propriétaire, en lançant l’impression | **e-mail et push « impression lancée »**, avec la durée estimée |
-| `ready` | le propriétaire, en passant une demande à « Terminé » | **e-mail et push « ta pièce est prête »**. L’e-mail indique le montant restant à régler. |
-| `rejected` | le propriétaire, en refusant une demande | **e-mail et push** avec le motif du refus |
-| `picked_up` | le propriétaire, en marquant la pièce récupérée | **e-mail et push** de remerciement qui invite à laisser une note |
-| `feedback` | le demandeur, en enregistrant son avis après le retrait | **alerte Discord/Slack** au propriétaire avec la note et le commentaire (une seule par version de l’avis) |
+| `printing` | le propriétaire, en lançant l’impression | **push « impression lancée »** |
+| `ready` | le propriétaire, en passant une demande à « Terminé » | **push « ta pièce est prête »** |
+| `rejected` | le propriétaire, en refusant une demande | **push** de suivi du refus |
+| `picked_up` | le propriétaire, en marquant la pièce récupérée | **push** qui invite à laisser une note |
+| `feedback` | le demandeur, en enregistrant son avis après le retrait | **alerte Discord/Slack** au propriétaire (une seule par version de l’avis) |
 
-L'e-mail part de **ton compte Gmail** (pas besoin de domaine, environ 500 e-mails/jour). Il faut :
-
-1. Activer la **validation en deux étapes** sur le compte Google (myaccount.google.com → Sécurité).
-2. Créer un **mot de passe d'application** : myaccount.google.com/apppasswords → nom « impression-k2 » → copier les 16 caractères.
-3. Dans Vercel (côté serveur, jamais dans le code), ajouter `GMAIL_USER` (ton adresse Gmail) et `GMAIL_APP_PASSWORD` (le mot de passe d'application, pas ton mot de passe Google), puis redéployer. `APP_URL` est optionnel (sinon l'adresse du site est déduite).
-
-`VITE_ADMIN_EMAILS` doit aussi être présent : seul un propriétaire (e-mail Google vérifié) peut déclencher l'e-mail. Si ces variables manquent, la route répond 503 et le devis fonctionne quand même (notification navigateur seulement).
+En production, laisse `GMAIL_NOTIFICATIONS_ENABLED` à `false` ou absente. Pour désactiver aussi Gmail sur une ancienne version déployée, retire `GMAIL_USER`, `GMAIL_APP_PASSWORD` et son ancien alias `GMAIL_APP_PASWWORD` si présent, puis redéploie. Le devis reste accessible dans « Mes demandes ». Configure `VITE_ADMIN_EMAILS` pour permettre au propriétaire de déclencher les notifications push.
 
 Sans `WEBHOOK_URL`, les alertes Discord/Slack du mode cloud sont désactivées. En développement (`npm run dev`), `/api/notify` n'existe pas : utilise `vercel dev` pour la tester. Le champ « URL du webhook » des Paramètres ne sert qu'au mode local et au bouton « Tester ».
 

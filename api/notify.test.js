@@ -82,7 +82,12 @@ const setupFetch = ({ lookup, doc, hook, devices, feedback, journal = new Map(),
   return calls;
 };
 
-const ENV = { WEBHOOK_URL: WEBHOOK, VITE_FIREBASE_API_KEY: 'key', VITE_FIREBASE_PROJECT_ID: 'proj' };
+const APP_URL = 'https://impression.example.org';
+const ADMIN_URL = `${APP_URL}/#admin/demandes`;
+const ENV = {
+  WEBHOOK_URL: WEBHOOK, VITE_FIREBASE_API_KEY: 'key', VITE_FIREBASE_PROJECT_ID: 'proj', APP_URL,
+  GMAIL_NOTIFICATIONS_ENABLED: '',
+};
 const saved = {};
 
 beforeEach(() => {
@@ -149,6 +154,7 @@ describe('api/notify · push au demandeur', () => {
   });
 
   it('conserve les résultats par canal et ne rejoue que le push en échec, une seule fois', async () => {
+    vi.stubEnv('GMAIL_NOTIFICATIONS_ENABLED', 'true');
     vi.stubEnv('GMAIL_USER', 'owner@example.org');
     vi.stubEnv('GMAIL_APP_PASSWORD', 'test');
     sendMail.mockClear().mockResolvedValue({});
@@ -172,6 +178,23 @@ describe('api/notify · push au demandeur', () => {
     expect(journal.get('ready_push').fields.status.stringValue).toBe('sent');
   });
 
+  it('n’envoie aucun e-mail par défaut, même si les anciens secrets sont renseignés', async () => {
+    vi.stubEnv('GMAIL_USER', 'owner@example.org');
+    vi.stubEnv('GMAIL_APP_PASSWORD', 'secret-de-test');
+    sendMail.mockClear();
+    const journal = new Map();
+    setupFetch({ lookup: ownerLookup, journal, devices: [device(endpoint)], doc: docWith({
+      status: str('quoted'), ownerEmail: str('ada@example.org'),
+    }) });
+
+    const response = await run(mockReq({ body: body('quote_sent', 'quote_push_only') }));
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.delivery).toEqual({ email: 'none', push: 'sent' });
+    expect(journal.get('quote_sent_email').fields.status.stringValue).toBe('unconfigured');
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
   it('poursuit l’envoi normal si les règles du journal sont absentes et refuse la relance ciblée', async () => {
     setupFetch({ lookup: ownerLookup, journalDenied: true, devices: [device(endpoint)], doc: docWith({ status: str('completed') }) });
     const original = body('ready', 'req_1');
@@ -185,6 +208,7 @@ afterEach(() => {
   for (const k of Object.keys(ENV)) {
     if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
   }
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
@@ -199,7 +223,7 @@ describe('api/notify', () => {
       .toBe('Bearer good-token');
     const hook = calls.find((c) => c.url === WEBHOOK);
     expect(hook).toBeTruthy();
-    expect(JSON.parse(hook.init.body).embeds[0].title).toContain('Engrenage');
+    expect(JSON.parse(hook.init.body)).toEqual({ content: `Nouvelle demande d’impression\n${ADMIN_URL}` });
   });
 
   it('ne transmet rien si Firestore refuse la lecture privée', async () => {
@@ -208,11 +232,21 @@ describe('api/notify', () => {
     expect(calls.some(c => c.url === WEBHOOK)).toBe(false);
   });
 
-  it('le contenu vient de Firestore, jamais du corps de la requête', async () => {
-    const calls = setupFetch();
-    await run(mockReq({ body: { requestId: 'req_1', partName: 'SPAM', content: 'SPAM' } }));
-    const sent = calls.find((c) => c.url === WEBHOOK).init.body;
-    expect(sent).not.toContain('SPAM');
+  it('utilise le domaine Vercel configuré et exclut le contenu privé et les données de la requête', async () => {
+    delete process.env.APP_URL;
+    vi.stubEnv('VERCEL_PROJECT_PRODUCTION_URL', 'impression.vercel.app');
+    const calls = setupFetch({ doc: docWith({
+      description: str('Description privée'), link: str('https://exemple.fr/modele-prive'),
+      file: { mapValue: { fields: { name: str('piece-privee.stl') } } },
+    }) });
+    const res = await run(mockReq({
+      headers: { authorization: 'Bearer good-token', 'x-forwarded-host': 'autre.example.org' },
+      body: { requestId: 'req_1', partName: 'SPAM', content: 'SPAM' },
+    }));
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(calls.find(c => c.url === WEBHOOK).init.body)).toEqual({
+      content: 'Nouvelle demande d’impression\nhttps://impression.vercel.app/#admin/demandes',
+    });
   });
 
   it('refuse autre chose que POST', async () => {
@@ -301,14 +335,15 @@ describe('api/notify · quote_answered (alerte propriétaire)', () => {
     const res = await run(mockReq({ body: body('quote_answered', 'qa_1') }));
     expect(res.statusCode).toBe(200);
     const sent = JSON.parse(calls.find((c) => c.url === WEBHOOK).init.body);
-    expect(sent.embeds[0].title).toContain('accepté');
-    expect(sent.embeds[0].description).toContain('5,63 €');
+    expect(sent).toEqual({ content: `Nouvelle réponse à un devis\n${ADMIN_URL}` });
   });
 
   it('envoie une alerte quand il refuse', async () => {
     const calls = setupFetch({ doc: docWith({ status: str('cancelled') }) });
     await run(mockReq({ body: body('quote_answered', 'qa_2') }));
-    expect(JSON.parse(calls.find((c) => c.url === WEBHOOK).init.body).embeds[0].title).toContain('refusé');
+    expect(JSON.parse(calls.find(c => c.url === WEBHOOK).init.body)).toEqual({
+      content: `Nouvelle réponse à un devis\n${ADMIN_URL}`,
+    });
   });
 
   it('une seule alerte par réponse (anti-rejeu)', async () => {
@@ -343,15 +378,12 @@ describe('api/notify · feedback (alerte propriétaire)', () => {
   } }) });
   const send = id => run(mockReq({ body: { ...body('feedback', id), comment: 'SPAM' } }));
 
-  it('alerte le propriétaire avec la note et le commentaire lus dans Firestore', async () => {
+  it('alerte le propriétaire sans transmettre la note ni le commentaire privé', async () => {
     const calls = setupFetch({ doc: pickedUp(), feedback: feedbackDoc() });
     expect((await send('fb_1')).statusCode).toBe(200);
     expect(calls.find(c => c.url.includes('/feedback/print')).init.headers.Authorization).toBe('Bearer good-token');
     const sent = JSON.parse(calls.find(c => c.url === WEBHOOK).init.body);
-    expect(sent.embeds[0].title).toContain('4/5');
-    expect(JSON.stringify(sent)).toContain('Très propre, merci');
-    expect(JSON.stringify(sent)).toContain('Note seule');
-    expect(JSON.stringify(sent)).not.toContain('SPAM');
+    expect(sent).toEqual({ content: `Nouveau retour sur une impression\n${ADMIN_URL}` });
   });
 
   it('une seule alerte par version du retour', async () => {
@@ -376,7 +408,7 @@ describe('api/notify · feedback (alerte propriétaire)', () => {
 });
 
 describe('api/notify · quote_sent (e-mail au demandeur)', () => {
-  const MAIL_ENV = { GMAIL_USER: 'boss@gmail.com', GMAIL_APP_PASSWORD: 'abcd efgh', GMAIL_APP_PASWWORD: '', VITE_ADMIN_EMAILS: 'boss@exemple.fr', APP_URL: 'https://app.exemple.fr' };
+  const MAIL_ENV = { GMAIL_NOTIFICATIONS_ENABLED: 'true', GMAIL_USER: 'boss@gmail.com', GMAIL_APP_PASSWORD: 'abcd efgh', GMAIL_APP_PASWWORD: '', VITE_ADMIN_EMAILS: 'boss@exemple.fr', APP_URL: 'https://app.exemple.fr' };
   const adminLookup = { ok: true, json: async () => ({ users: [{ localId: 'uid_boss', email: 'Boss@exemple.fr', emailVerified: true }] }) };
   const quoted = (over = {}) => docWith({ status: str('quoted'), ownerEmail: str('ada@exemple.fr'), ...over });
   const saved2 = {};

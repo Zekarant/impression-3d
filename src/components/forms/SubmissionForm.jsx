@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Send } from 'lucide-react';
 import { DEFAULT_COLOR } from '../../constants/colors';
 import { DEFAULT_MATERIAL, MATERIALS, materialDensity } from '../../constants/materials';
+import { VIEW_LINKS } from '../../constants/views';
 import { parseModel } from '../../lib/model-parser';
 import { parseGcode } from '../../lib/gcode-parser';
 import { estimatePrice, estimatePriceFromPrint, DEFAULT_PRICING } from '../../lib/pricing';
@@ -284,6 +285,15 @@ export default function SubmissionForm({ onSubmit, pricing, promotions, stockCol
         {step === REVIEW_STEP && (
           <SubmissionReview form={form} update={update} onEdit={index => goToStep(index, true)}
             estimate={estimate} format={printStats ? 'gcode' : stlFormat} submitting={submitting} />
+        )}
+
+        {(step === 0 || step === REVIEW_STEP) && (
+          <p className="text-sm text-stone-600">
+            Colin utilise tes coordonnées et ton modèle pour préparer le devis et suivre ton impression.{' '}
+            <a className="underline underline-offset-2" href={VIEW_LINKS.privacy} target="_blank" rel="noopener">
+              Confidentialité (nouvel onglet)
+            </a>
+          </p>
         )}
 
         <div className="flex flex-col gap-2 border-t border-stone-200 pt-4 sm:flex-row sm:justify-end">

@@ -1,16 +1,16 @@
-import { BRAND_COLOR, detectWebhookType, buildPayload } from './webhook-payload.js';
+import { detectWebhookType, buildWebhookAlert } from './webhook-payload.js';
 
 export { detectWebhookType };
 
 // Mode local : envoi avec l’URL saisie dans les paramètres de l’appareil.
-export async function notifyWebhook(webhookUrl, req) {
+export async function notifyWebhook(webhookUrl) {
   if (!webhookUrl) return;
 
   try {
     await fetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildPayload(webhookUrl, req)),
+      body: JSON.stringify(buildWebhookAlert(webhookUrl, 'new', window.location.href)),
     });
   } catch (e) {
     console.warn('Webhook notification failed:', e);
@@ -43,27 +43,11 @@ export async function notifyRequestEvent(idToken, requestId, event = 'new', retr
 export const notifyNewRequest = (idToken, requestId) => notifyRequestEvent(idToken, requestId, 'new');
 
 export async function testWebhook(url) {
-  const type = detectWebhookType(url);
-  const payload = type === 'Discord'
-    ? {
-        username: 'Imprimante Creality K2',
-        embeds: [{
-          title: '✅ Test de connexion',
-          description: "Les notifications de la station d'impression sont opérationnelles.",
-          color: BRAND_COLOR,
-          timestamp: new Date().toISOString(),
-        }],
-      }
-    : (() => {
-        const msg = "✅ Test depuis la station d'impression Creality K2 — si tu vois ce message, les notifications sont opérationnelles.";
-        return { content: msg, text: msg };
-      })();
-
   try {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(buildWebhookAlert(url, 'test', window.location.href)),
     });
     return res.ok || res.status === 204;
   } catch {

@@ -77,11 +77,20 @@ service cloud.firestore {
 
     // Le demandeur accepte le prix proposé (« quoted » → « accepted »), rien d'autre ne change.
     function isQuoteAccept() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let acceptance = after.get('quoteAcceptance', null);
+      let estimate = before.get('estimate', null);
+      let changes = after.diff(before).affectedKeys();
       return signedIn()
-        && resource.data.ownerUid == request.auth.uid
-        && resource.data.status == 'quoted'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'lastStatusChangeId'])
-        && request.resource.data.status == 'accepted';
+        && before.ownerUid == request.auth.uid
+        && before.status == 'quoted' && after.status == 'accepted'
+        && changes.hasOnly(['status', 'lastStatusChangeId', 'quoteAcceptance'])
+        && (changes.hasAny(['quoteAcceptance'])
+          ? acceptance is map && acceptance.keys().hasOnly(['quotedAt', 'acceptedAt'])
+            && before.get('quotedAt', null) is number && acceptance.quotedAt == before.quotedAt
+            && acceptance.acceptedAt == request.time
+          : !(estimate is map && estimate.get('order', null) is map));
     }
 
     function validEditColor(color) {
@@ -215,6 +224,7 @@ service cloud.firestore {
       let message = request.resource.data;
       let original = getAfter(requestPath(id)).data;
       return signedIn() && original is map
+        && original.get('retentionCleanup', null) == null && original.get('detailsPurgedAt', null) == null
         && message.keys().hasOnly(['role', 'text', 'sentAt'])
         && message.text is string && message.text.size() <= 1000
         && message.text.matches('(?s).*\\S.*')
@@ -258,6 +268,22 @@ service cloud.firestore {
         && (isAdmin() || (signedIn() && original.ownerUid == request.auth.uid));
     }
 
+    function canCleanEntries(id, includeDetails) {
+      let original = get(requestPath(id)).data;
+      return isAdmin() && (original == null || original.get('retentionCleanup', null) == 'request'
+        || (includeDetails && original.get('retentionCleanup', null) == 'details'));
+    }
+
+    function canUpdateDuringCleanup() {
+      return resource.data.get('retentionCleanup', null) == null
+        || (isAdmin() && resource.data.retentionCleanup == 'details'
+          && request.resource.data.get('retentionCleanup', null) == null
+          && request.resource.data.get('detailsPurgedAt', null) == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['retentionCleanup',
+            'detailsPurgedAt', 'file', 'link', 'description', 'ownerNotes', 'lastMessage',
+            'hasCompletionPhoto', 'completionPhotoVersion']));
+    }
+
     // Les détails d'une demande sont accessibles à son auteur et au propriétaire.
     match /requests/{requestId} {
       allow read: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
@@ -266,13 +292,13 @@ service cloud.firestore {
       allow update: if (isAdmin() || ((isOwnerCancel() || isQuoteAccept() || isOwnerEdit())
         && matchesQueueEntry(getAfter(queuePath(requestId)).data, request.resource.data))
         || isRequesterMessageUpdate(requestId))
-        && hasStatusAudit(requestId) && validBatchProgress();
+        && hasStatusAudit(requestId) && validBatchProgress() && canUpdateDuringCleanup();
       allow delete: if isAdmin();
 
       match /statusHistory/{entryId} {
         allow read: if isAdmin();
         allow create: if createsStatusAudit(requestId, entryId);
-        allow delete: if isAdmin() && !exists(requestPath(requestId));
+        allow delete: if canCleanEntries(requestId, false);
       }
 
       match /printRecipes/{recipeId} {
@@ -305,8 +331,8 @@ service cloud.firestore {
         }
 
         allow read: if isAdmin();
-        allow create, update: if isAdmin() && exists(requestPath(requestId)) && validDelivery();
-        allow delete: if isAdmin() && !exists(requestPath(requestId));
+        allow create, update: if isAdmin() && get(requestPath(requestId)).data.get('retentionCleanup', null) == null && validDelivery();
+        allow delete: if canCleanEntries(requestId, false);
       }
 
       match /feedback/{feedbackId} {
@@ -348,6 +374,7 @@ service cloud.firestore {
           let original = getAfter(requestPath(requestId)).data;
           let data = request.resource.data;
           return sharedCompletionPhoto(original) && original.ownerUid is string
+            && original.get('retentionCleanup', null) == null && original.get('detailsPurgedAt', null) == null
             && data.keys().hasOnly(['image', 'version']) && isJpegData(data.image, 800000)
             && data.get('version', null) == original.get('completionPhotoVersion', null)
             && (data.get('version', null) == null || data.version is string && data.version.size() <= 40);
@@ -361,8 +388,7 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if isAdmin() || ownsRequest(requestId);
         allow create: if canCreateMessage(requestId, messageId);
-        // Le propriétaire peut nettoyer les messages après suppression de la demande.
-        allow delete: if isAdmin() && !exists(requestPath(requestId));
+        allow delete: if canCleanEntries(requestId, true);
       }
     }
 

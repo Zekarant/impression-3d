@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canDownloadQuote, quoteGcodeLines, quotePriceLines } from './quote-details';
+import { formatPickupDate, quoteAcceptanceTime, quoteSubmissionPatch } from './quote-order';
 import { createQuotePdf, createReceiptPdf, quotePdfFilename, receiptPdfFilename } from './quote-pdf';
 
 const request = {
@@ -24,6 +25,23 @@ const request = {
 };
 
 describe('devis PDF', () => {
+  it('efface le prix et la confirmation précédente si le propriétaire valide sans prix', () => {
+    expect(quoteSubmissionPatch(null, 500)).toEqual({ status: 'accepted', estimate: null, quotedAt: null, quoteAcceptance: null });
+    expect(quoteSubmissionPatch(request.estimate, 500)).toMatchObject({ status: 'quoted', quotedAt: 500, quoteAcceptance: null });
+  });
+  it('reprend la date de remise, les conditions enregistrées et la confirmation du bon devis', () => {
+    const paidQuote = {
+      ...request, quotedAt: 500, quoteAcceptance: { quotedAt: 500, acceptedAt: { toMillis: () => 600 } },
+      estimate: { ...request.estimate, order: { pickupBy: '2026-12-29', seller: 'Colin', terms: 'Conditions version A' } },
+    };
+    const contents = createQuotePdf(paidQuote).internal.pages.flat().join('\n');
+    expect(contents).toContain('Remise en main propre');
+    expect(contents).toContain('Conditions version A');
+    expect(contents).toContain('29 décembre 2026');
+    expect(quoteAcceptanceTime(paidQuote)).toBe(600);
+    expect(quoteAcceptanceTime({ ...paidQuote, quotedAt: 700 })).toBeNull();
+    expect(formatPickupDate('2026-02-29')).toBeNull();
+  });
   it('reprend les montants, la remise et les couleurs du devis enregistré', () => {
     const quote = request.estimate;
     expect(quotePriceLines(quote)).toMatchObject([

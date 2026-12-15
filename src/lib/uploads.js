@@ -15,7 +15,7 @@
 // En mode local (sans Firebase), on garde le base64 inline dans localStorage.
 
 import {
-  doc, setDoc, deleteDoc, getDoc, getDocs, collection, query, orderBy,
+  doc, setDoc, deleteDoc, getDoc, getDocs, getDocsFromServer, collection, query, orderBy, writeBatch,
 } from 'firebase/firestore';
 import { db, isFirebaseEnabled } from '../firebase/config';
 import { uid } from './utils';
@@ -111,16 +111,18 @@ export async function copyRequestFile(descriptor, ownerUid) {
   }, ownerUid);
 }
 
-// Supprime le fichier (chunks + métadonnées) associé à une demande.
-// Best-effort, ne lève jamais. Sans effet sur les descripteurs base64 locaux.
 export async function deleteRequestFile(descriptor) {
   if (!isFirebaseEnabled || !db || !descriptor?.fileId) return;
-  try {
-    const path = fileCollection(descriptor);
-    const snap = await getDocs(collection(db, path, descriptor.fileId, 'chunks'));
-    await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
-    await deleteDoc(doc(db, path, descriptor.fileId));
-  } catch (e) {
-    console.warn('deleteRequestFile failed (ignoré):', e);
+  const path = fileCollection(descriptor);
+  const file = doc(db, path, descriptor.fileId);
+  // Retirer d'abord les métadonnées ferme l'accès auteur et empêche l'ajout de morceaux.
+  await deleteDoc(file);
+  const snap = await getDocsFromServer(collection(file, 'chunks'));
+  // Un morceau peut approcher 1 Mo, ce qui compte dans la taille du commit.
+  const batchSize = 6;
+  for (let offset = 0; offset < snap.docs.length; offset += batchSize) {
+    const batch = writeBatch(db);
+    snap.docs.slice(offset, offset + batchSize).forEach(chunk => batch.delete(chunk.ref));
+    await batch.commit();
   }
 }

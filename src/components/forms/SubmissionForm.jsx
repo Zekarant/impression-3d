@@ -296,6 +296,8 @@ export default function SubmissionForm({ onSubmit, pricing, promotions, stockCol
           </p>
         )}
 
+        {step === REVIEW_STEP && <p className="text-sm text-stone-600">Tu pourras consulter le devis avant de confirmer une commande payante.</p>}
+
         <div className="flex flex-col gap-2 border-t border-stone-200 pt-4 sm:flex-row sm:justify-end">
           {step > 0 && !editingFromReview && (
             <button type="button" className="btn btn-secondary min-h-11" disabled={parsing || submitting}

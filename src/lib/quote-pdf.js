@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { materialName } from '../constants/materials.js';
 import { canDownloadQuote, quoteGcodeLines, quoteMeasures, quotePriceLines } from './quote-details.js';
+import { formatPickupDate, PAYMENT_TIMING, PICKUP_METHOD, quoteAcceptanceTime } from './quote-order.js';
 import { formatDate, formatEuros } from './utils.js';
 import { paidAmount, paymentMethodLabel } from './payments.js';
 
@@ -116,6 +117,12 @@ function createRequestPdf(request, { receipt = false, total }) {
   if (Number.isFinite(date) && date > 0) {
     paragraph(`${receipt ? 'Payé le' : 'Émis le'} ${formatDate(date, { day: 'numeric', month: 'long', year: 'numeric' })}`);
   }
+  const order = request.estimate?.order;
+  const acceptedAt = quoteAcceptanceTime(request);
+  const pickupDate = formatPickupDate(order?.pickupBy);
+  if (!receipt && acceptedAt) {
+    paragraph(`Commande confirmée le ${formatDate(acceptedAt, { day: 'numeric', month: 'long', year: 'numeric' })}`);
+  }
   y += 6;
 
   if (receipt) {
@@ -143,6 +150,24 @@ function createRequestPdf(request, { receipt = false, total }) {
   pdf.text(receipt ? 'Montant encaissé' : 'Total du devis', MARGIN + 5, y + 11.7);
   style(19, '#ffffff', 'bold');
   pdf.text(pdfText(formatEuros(total)), right - 5, y + 12.2, { align: 'right' });
+  y += 25;
+
+  if (!receipt && (order || acceptedAt)) {
+    paragraph(PICKUP_METHOD, 11, INK, 'bold');
+    paragraph(PAYMENT_TIMING);
+    if (pickupDate) paragraph(`Pièce prête au plus tard le ${pickupDate}`);
+  }
+
+  if (typeof order?.seller === 'string' && order.seller) {
+    reserve(15);
+    paragraph('Informations sur le vendeur et le site', 11, INK, 'bold');
+    order.seller.split('\n').forEach(line => paragraph(line));
+  }
+  if (!receipt && typeof order?.terms === 'string' && order.terms) {
+    reserve(15);
+    paragraph('Conditions de vente de ce devis', 11, INK, 'bold');
+    order.terms.split('\n').forEach(line => paragraph(line));
+  }
 
   const pages = pdf.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {

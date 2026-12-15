@@ -6,6 +6,9 @@ import { buildQuote } from '../../lib/pricing';
 import { parseGcode } from '../../lib/gcode-parser';
 import { MAX_SLICED_3MF_BYTES, parseSliced3mf } from '../../lib/sliced-3mf';
 import { materialDensity } from '../../constants/materials';
+import { orderInfo } from '../../constants/order-info';
+import { localDay } from '../../lib/local-date';
+import { formatPickupDate } from '../../lib/quote-order';
 import QuoteDetails from '../request/QuoteDetails';
 import QuoteFilaments from './QuoteFilaments';
 import { quoteFilamentDraft } from '../../lib/quote-filaments';
@@ -22,6 +25,8 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
   const prev = request.estimate || null;
   const [grams, setGrams] = useState(toInput(prev?.grams));
   const [hours, setHours] = useState(toInput(prev?.hours));
+  const [pickupBy, setPickupBy] = useState(prev?.order?.pickupBy ?? '');
+  const [today] = useState(() => localDay(Date.now()));
   const [imported, setImported] = useState(null);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState('');
@@ -39,8 +44,16 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
     grams, hours, total: custom, material: request.material, imported, quantity: request.quantity, filaments: rows,
   }, pricing, prev);
   const quote = calculateQuote();
+  const validPickup = Boolean(formatPickupDate(pickupBy)) && pickupBy >= today;
+  const paidQuote = quote?.total > 0;
   const forecast = useMemo(() => buildStockForecast(spools, requests, request.id), [spools, requests, request.id]);
   const stockWarnings = quoteStockWarnings(request, quote, spools, requests, forecast);
+
+  function sendQuote() {
+    const latest = calculateQuote();
+    if (!latest || (latest.total > 0 && !validPickup)) return;
+    onConfirm(latest.total > 0 ? { ...latest, order: { ...orderInfo, pickupBy } } : latest);
+  }
 
   const importPrintFile = async (event) => {
     const file = event.target.files?.[0];
@@ -149,6 +162,14 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
         </label>
       </QuoteDetails>
 
+      {paidQuote && (
+        <label className="mt-4 flex flex-wrap items-center gap-2 text-sm text-stone-700">
+          Pièce prête au plus tard le
+          <input type="date" className="field max-w-48" min={today} required value={pickupBy}
+            onChange={event => setPickupBy(event.target.value)} />
+        </label>
+      )}
+
       {stockWarnings.length > 0 && (
         <div role="status" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="w-4 h-4" aria-hidden="true" /> Stock de filament à vérifier</p>
@@ -174,8 +195,8 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
       <div className="flex flex-wrap gap-2 mt-6 justify-end">
         <button onClick={onClose} className="btn btn-secondary">Annuler</button>
         <button onClick={onSkip} disabled={importing} className="btn btn-secondary">Valider sans prix</button>
-        <button onClick={() => { const latest = calculateQuote(); if (latest) onConfirm(latest); }}
-          disabled={importing || !quote} className="btn btn-primary">
+        <button onClick={sendQuote}
+          disabled={importing || !quote || (paidQuote && !validPickup)} className="btn btn-primary">
           <ThumbsUp className="w-4 h-4" /> {quote && quote.total === 0 ? 'Valider gratuitement' : 'Envoyer le devis'}
         </button>
       </div>

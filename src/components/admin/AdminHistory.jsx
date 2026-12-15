@@ -84,7 +84,7 @@ export default function AdminHistory({ requests, onPayment, onDelete, onDiscussi
                   <Euro className="size-4" aria-hidden="true" />
                 </button>
               )}
-              {request.status !== 'completed' && (
+              {request.status !== 'completed' && !request.retentionCleanup && (
                 <button type="button" onClick={() => onDelete(request.id)} className="btn-icon"
                   style={{ color: '#dc2626', borderColor: '#fecaca' }} title="Supprimer" aria-label="Supprimer">
                   <Trash2 className="size-4" aria-hidden="true" />

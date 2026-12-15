@@ -1,5 +1,6 @@
 export function canAttachCompletionPhoto(request) {
   return typeof request?.ownerUid === 'string' && request.ownerUid.length > 0
+    && !request.retentionCleanup && !request.detailsPurgedAt
     && ['completed', 'picked_up'].includes(request.status);
 }
 

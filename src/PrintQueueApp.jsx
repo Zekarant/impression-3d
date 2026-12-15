@@ -19,6 +19,7 @@ import Toast from './components/ui/Toast';
 import QueueView from './components/views/QueueView';
 import HomeView from './components/views/HomeView';
 import PrivacyView from './components/views/PrivacyView';
+import OrderInfoView from './components/views/OrderInfoView';
 import PricingView from './components/views/PricingView';
 import GalleryView from './components/views/GalleryView';
 import MyRequestsView from './components/views/MyRequestsView';
@@ -44,6 +45,7 @@ import RequestDiscussionModal from './components/modals/RequestDiscussionModal';
 import EditRequestModal from './components/modals/EditRequestModal';
 import { formatEuros } from './lib/utils';
 import { needsNewQuote } from './lib/request-edits';
+import { quoteSubmissionPatch } from './lib/quote-order';
 import { batchQuantity } from './lib/batch-progress';
 import { paymentPatch } from './lib/payments';
 
@@ -99,6 +101,7 @@ export default function PrintQueueApp() {
   // Modals
   const [pinMode, setPinMode] = useState(null);            // null | 'set' | 'enter'
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingRequest, setDeletingRequest] = useState(false);
   const [rejectingId, setRejectingId] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [printOutcome, setPrintOutcome] = useState(null);
@@ -109,7 +112,8 @@ export default function PrintQueueApp() {
   const [discussion, setDiscussion] = useState(null);
   const [notificationsUid, setNotificationsUid] = useState(null);
   const discussionRequest = auth.user && discussion && data.requests.find(r =>
-    r.id === discussion.id && (discussion.role === 'owner' ? isAdmin : r.ownerUid === auth.user.uid),
+    r.id === discussion.id && !r.retentionCleanup && !r.detailsPurgedAt
+      && (discussion.role === 'owner' ? isAdmin : r.ownerUid === auth.user.uid),
   );
 
   // Ouvrir l'administration marque les nouvelles demandes comme vues.
@@ -225,10 +229,8 @@ export default function PrintQueueApp() {
       // Avec un prix > 0 : le demandeur doit l'accepter avant d'entrer en file (« quoted »).
       // Sans prix ou gratuit (0 €) : rien à accepter, la demande est validée directement.
       const paid = quote && quote.total > 0;
-      await updateRequest(id, paid
-        ? { status: 'quoted', estimate: quote, quotedAt: Date.now() }
-        : quote ? { status: 'accepted', estimate: quote } : { status: 'accepted' }, quoteSource);
-      if (paid) notifyServerEvent(id, 'quote_sent'); // e-mail au demandeur
+      await updateRequest(id, quoteSubmissionPatch(quote, Date.now()), quoteSource);
+      if (paid) notifyServerEvent(id, 'quote_sent');
       showToast(paid
         ? `Devis disponible · ${formatEuros(quote.total)}, en attente de réponse`
         : quote ? 'Demande validée · gratuit' : 'Demande validée');
@@ -280,9 +282,17 @@ export default function PrintQueueApp() {
   };
 
   const handleDelete = async (id) => {
-    await deleteRequest(id);
-    setConfirmDeleteId(null);
-    showToast('Demande supprimée');
+    setDeletingRequest(true);
+    try {
+      await deleteRequest(id);
+      setConfirmDeleteId(null);
+      showToast('Demande supprimée');
+    } catch (error) {
+      console.warn('Suppression de la demande incomplète', error);
+      showToast('Suppression incomplète. Tu peux reprendre le nettoyage dans l’historique.', 'error');
+    } finally {
+      setDeletingRequest(false);
+    }
   };
 
   const handleReject = async (reason) => {
@@ -352,6 +362,7 @@ export default function PrintQueueApp() {
       <main className="atelier-container py-8 sm:py-10">
         {tab === 'home' && <HomeView stats={stats} pausedUntil={pausedUntil} promotions={promotions} reviews={publicReviews} />}
         {tab === 'privacy' && <PrivacyView />}
+        {tab === 'orderInfo' && <OrderInfoView />}
         {tab === 'pricing' && <PricingView pricing={data.pricing} promotions={promotions} />}
         {tab === 'gallery' && <GalleryView onRequest={(source) => {
           setRepeatSource(source);
@@ -483,7 +494,7 @@ export default function PrintQueueApp() {
           title="Supprimer cette demande ?"
           message="Cette action est définitive."
           confirmLabel="SUPPRIMER"
-          danger
+          danger busy={deletingRequest}
           onConfirm={() => handleDelete(confirmDeleteId)}
           onClose={() => setConfirmDeleteId(null)}
         />

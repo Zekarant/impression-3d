@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { storage } from '../lib/storage';
 import { auth, isFirebaseEnabled } from '../firebase/config';
-import { uploadRequestFile, deleteRequestFile, migrateInlineFile, copyRequestFile } from '../lib/uploads';
+import { uploadRequestFile, migrateInlineFile, copyRequestFile } from '../lib/uploads';
 import { activeQueuePause, computeSchedule, publicQueueFields } from '../lib/schedule';
 import { planQueueMove } from '../lib/queue-order';
 import { availableSpoolColors } from '../lib/spools';
@@ -109,12 +109,7 @@ export function useRequests({ admin = false, ownerUid } = {}) {
   // Annulation par l'auteur (règles Firestore : seulement si « pending »).
   const cancelRequest = useCallback((id) => storage.updateRequest(id, { status: 'cancelled' }), []);
 
-  const deleteRequest = useCallback(async (id) => {
-    const target = data.requests.find(r => r.id === id);
-    await storage.deleteRequest(id);
-    // Nettoyage des chunks Firestore du fichier associé (best-effort, après la suppression).
-    if (target?.file) deleteRequestFile(target.file);
-  }, [data.requests]);
+  const deleteRequest = useCallback(id => storage.deleteRequest(id), []);
 
   const moveRequest = useCallback((id, direction) => {
     const idx = data.requests.findIndex(r => r.id === id);

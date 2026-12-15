@@ -1,4 +1,4 @@
-import { doc, getDocFromServer, getDocsFromServer, limit, query, runTransaction, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { deleteField, doc, getDocFromServer, getDocsFromServer, limit, query, runTransaction, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { auth, db } from '../../firebase/config';
 import { isAdminEmail } from '../../constants/admin';
 import { batchCompletionPatch, printedQuantityPatch } from '../batch-progress';
@@ -8,9 +8,11 @@ import { buildPrintOutcome } from '../print-outcome';
 import { findPreviousPrintRecipe, updatePrintRecipe } from '../print-recipe';
 import { assertQueueMoveRequest } from '../queue-order';
 import { assertRequestVersion, requestEditPatch } from '../request-edits';
+import { retentionDecision } from '../retention';
 import { assertQueueCanStart, publicQueueFields } from '../schedule';
 import { computeRefunds } from '../spools';
 import { statusAuditEntry } from '../status-audit';
+import { deleteRequestFile } from '../uploads';
 import { uid } from '../utils';
 import {
   BATCH_LIMIT, feedbackRef, messagesRef, notificationDeliveryRef, photoRef, printRecipeRef,
@@ -46,6 +48,10 @@ function writeCloudRequest(transaction, id, current, patch, photo) {
     };
     transaction.set(audit, statusAuditEntry(current, next, actor, serverTimestamp()));
     next = { ...next, lastStatusChangeId: audit.id };
+    if (current.status === 'quoted' && next.status === 'accepted' && user.uid === current.ownerUid
+      && !Object.hasOwn(next, 'quoteAcceptance') && Number.isFinite(current.quotedAt)) {
+      next.quoteAcceptance = { quotedAt: current.quotedAt, acceptedAt: serverTimestamp() };
+    }
   }
   transaction.update(requestRef(id), next);
   transaction.set(publicQueueRef(id), publicQueueFields({ ...current, ...next }));
@@ -86,6 +92,62 @@ async function deleteRequestEntries(ref) {
     await batch.commit();
     if (snapshot.size < BATCH_LIMIT) return;
   }
+}
+
+const retentionAuditRef = request => request.lastStatusChangeId
+  ? doc(statusHistoryRef(request.id), request.lastStatusChangeId) : null;
+
+async function cleanupCloudRequest(id, action, checkDeadline) {
+  const ref = requestRef(id);
+  const request = await runTransaction(db, async transaction => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) return null;
+    const current = { ...snapshot.data(), id };
+    if (current.retentionCleanup) {
+      if (current.retentionCleanup !== action) throw new Error('Termine d’abord le nettoyage déjà commencé.');
+      return current;
+    }
+    if (checkDeadline) {
+      const auditRef = retentionAuditRef(current);
+      const audit = auditRef ? (await transaction.get(auditRef)).data() : null;
+      const now = Date.now();
+      const decision = retentionDecision(current, audit, now);
+      if (decision?.action !== action || decision.dueAt > now) {
+        throw new Error('Cette demande n’est plus éligible. Actualise les échéances.');
+      }
+    }
+    transaction.update(ref, { retentionCleanup: action });
+    return current;
+  });
+  if (!request) return;
+
+  // Garder le dossier et son pointeur jusqu'à la fin permet de reprendre en cas d'échec.
+  const operations = [deleteRequestFile(request.file), deleteRequestEntries(messagesRef(id))];
+  if (action === 'request') {
+    operations.push(deleteRequestEntries(statusHistoryRef(id)), deleteRequestEntries(notificationDeliveryRef(id)));
+  }
+  const results = await Promise.allSettled(operations);
+  const failure = results.find(result => result.status === 'rejected');
+  if (failure) throw failure.reason;
+
+  await runTransaction(db, async transaction => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists() || snapshot.data().retentionCleanup !== action) return;
+    transaction.delete(photoRef(id));
+    if (action === 'details') {
+      transaction.update(ref, {
+        file: null, link: '', description: '', ownerNotes: '', lastMessage: deleteField(),
+        hasCompletionPhoto: false, completionPhotoVersion: null,
+        detailsPurgedAt: serverTimestamp(), retentionCleanup: deleteField(),
+      });
+      return;
+    }
+    transaction.delete(feedbackRef(id));
+    transaction.delete(printRecipeRef(id));
+    transaction.delete(publicQueueRef(id));
+    transaction.delete(publicReviewRef(id));
+    transaction.delete(ref);
+  });
 }
 
 export const firestoreRequests = {
@@ -163,24 +225,19 @@ export const firestoreRequests = {
     }));
   },
 
-  async deleteRequest(id) {
-    const batch = writeBatch(db);
-    batch.delete(requestRef(id));
-    batch.delete(publicQueueRef(id));
-    batch.delete(photoRef(id));
-    batch.delete(feedbackRef(id));
-    batch.delete(printRecipeRef(id));
-    batch.delete(publicReviewRef(id));
-    await batch.commit();
-    try {
-      await Promise.all([
-        deleteRequestEntries(messagesRef(id)),
-        deleteRequestEntries(statusHistoryRef(id)),
-        deleteRequestEntries(notificationDeliveryRef(id)),
-      ]);
-    } catch (error) {
-      console.warn('Nettoyage des entrées privées de la demande impossible :', error);
-    }
+  deleteRequest(id) {
+    return cleanupCloudRequest(id, 'request', false);
+  },
+
+  async loadRetentionDecision(request, now) {
+    const auditRef = retentionAuditRef(request);
+    const audit = auditRef ? (await getDocFromServer(auditRef)).data() : null;
+    return retentionDecision(request, audit, now);
+  },
+
+  cleanupExpiredRequest(id, action) {
+    if (!['details', 'request'].includes(action)) throw new Error('Action de conservation inconnue.');
+    return cleanupCloudRequest(id, action, true);
   },
 
   async loadPrintRecipe(request) {

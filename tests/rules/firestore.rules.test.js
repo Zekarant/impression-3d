@@ -70,6 +70,59 @@ const newRequest = (over = {}) => ({
 const seedRequest = (over = {}) =>
   seed((db) => setDoc(doc(db, 'requests', over.id || 'r1'), newRequest(over)));
 
+describe('conservation des demandes', () => {
+  const ago = days => Date.now() - days * 86_400_000;
+  const file = { fileId: 'private-model', private: true, name: 'model.stl', size: 12 };
+
+  async function seedCleanupRequest(over = {}) {
+    await seed(async db => {
+      await Promise.all([
+        setDoc(doc(db, 'requests', 'r1'), newRequest({ status: 'picked_up', pickedUpAt: ago(100),
+          file, hasCompletionPhoto: true, lastMessage: { id: 'm1' }, ...over })),
+        setDoc(doc(db, 'privateFiles', file.fileId), { ownerUid: 'uid_ada', chunkCount: 1 }),
+        setDoc(doc(db, 'privateFiles', file.fileId, 'chunks', '0'), { i: 0, data: 'data-test' }),
+        setDoc(doc(db, 'requests', 'r1', 'messages', 'm1'), { role: 'owner', text: 'message privé' }),
+        setDoc(doc(db, 'requests', 'r1', 'photos', 'completion'), { image: 'data-test' }),
+      ]);
+    });
+  }
+
+  it('efface les détails arrivés à échéance et conserve le dossier avec son paiement', async () => {
+    await seedCleanupRequest({ paid: true });
+    const owner = admin();
+    stockContext.db = owner;
+    await assertSucceeds(storage.cleanupExpiredRequest('r1', 'details'));
+    const result = await getDoc(doc(owner, 'requests', 'r1'));
+    expect(result.data()).toMatchObject({ paid: true, status: 'picked_up', file: null, hasCompletionPhoto: false });
+    expect(result.data().detailsPurgedAt).toBeTruthy();
+    expect(result.data().retentionCleanup).toBeUndefined();
+    expect((await getDocs(collection(owner, 'privateFiles', file.fileId, 'chunks'))).empty).toBe(true);
+    expect((await getDocs(collection(owner, 'requests', 'r1', 'messages'))).empty).toBe(true);
+    expect((await getDoc(doc(owner, 'requests', 'r1', 'photos', 'completion'))).exists()).toBe(false);
+    stockContext.db = ada();
+    await assertFails(storage.sendMessage('r1', 'requester', 'Nouveau message'));
+  });
+
+  it('refuse un effacement anticipé et les tentatives du demandeur', async () => {
+    await seedCleanupRequest({ pickedUpAt: ago(10) });
+    stockContext.db = admin();
+    await expect(storage.cleanupExpiredRequest('r1', 'details')).rejects.toThrow('plus éligible');
+    await assertFails(updateDoc(doc(ada(), 'requests', 'r1'), { retentionCleanup: 'details' }));
+    await assertFails(deleteDoc(doc(ada(), 'requests', 'r1', 'messages', 'm1')));
+  });
+
+  it('reprend une suppression interrompue en effaçant également les sous-documents', async () => {
+    await seedCleanupRequest({ retentionCleanup: 'request' });
+    const owner = admin();
+    stockContext.db = owner;
+    await assertSucceeds(storage.cleanupExpiredRequest('r1', 'request'));
+    expect((await getDoc(doc(owner, 'requests', 'r1'))).exists()).toBe(false);
+    expect((await getDoc(doc(owner, 'privateFiles', file.fileId))).exists()).toBe(false);
+    expect((await getDocs(collection(owner, 'privateFiles', file.fileId, 'chunks'))).empty).toBe(true);
+    expect((await getDocs(collection(owner, 'requests', 'r1', 'messages'))).empty).toBe(true);
+  });
+});
+
 describe('suivi des notifications', () => {
   const delivery = (db, id = 'r1') => doc(db, 'requests', id, 'notificationDelivery', 'ready_email');
   const record = {
@@ -396,6 +449,27 @@ describe('requests', () => {
 });
 
 describe('journal d’audit des statuts', () => {
+  it('horodate la confirmation du devis correspondant sans publier les conditions', async () => {
+    const request = newRequest({ status: 'quoted', quotedAt: Date.now() - 60_000,
+      estimate: { source: 'quote', total: 5.63, order: { pickupBy: '2027-01-03', terms: 'Texte du devis' } },
+    });
+    await seedRequest(request);
+    const requester = ada();
+    await assertFails(changeRequest(requester, request.id, { status: 'accepted' }));
+    await assertFails(changeRequest(requester, request.id, {
+      status: 'accepted', quoteAcceptance: { quotedAt: request.quotedAt + 1, acceptedAt: serverTimestamp() },
+    }));
+    stockContext.db = requester;
+    await assertSucceeds(storage.updateRequest(request.id, { status: 'accepted' }, request));
+    const accepted = (await getDoc(doc(requester, 'requests', request.id))).data();
+    expect(accepted.quoteAcceptance.quotedAt).toBe(request.quotedAt);
+    expect(accepted.quoteAcceptance.acceptedAt.toMillis()).toBeGreaterThan(request.quotedAt);
+    expect(accepted.estimate).toEqual(request.estimate);
+    const published = (await getDoc(doc(anon(), 'publicQueue', request.id))).data();
+    expect(published).not.toHaveProperty('quoteAcceptance');
+    expect(published).not.toHaveProperty('estimate');
+  });
+
   it('enregistre les actions du propriétaire et du demandeur avec le compte réel et l’heure serveur', async () => {
     const request = newRequest();
     await seedRequest(request);

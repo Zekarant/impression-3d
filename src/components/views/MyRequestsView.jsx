@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { Search, Link2, ExternalLink, Layers, CalendarClock, XCircle, ThumbsUp, ThumbsDown, Copy, PackageCheck, MessageSquare, Pencil, Star } from 'lucide-react';
 import { STATUSES, STATUS_TONES } from '../../constants/statuses';
 import { materialName } from '../../constants/materials';
+import { VIEW_LINKS } from '../../constants/views';
 import { formatDate, formatDateTime, formatEuros, cls } from '../../lib/utils';
 import { canEditRequest } from '../../lib/request-edits';
 import { batchQuantity, printedQuantity } from '../../lib/batch-progress';
 import { canDownloadQuote } from '../../lib/quote-details';
+import { formatPickupDate, PAYMENT_TIMING, PICKUP_METHOD, quoteAcceptanceTime } from '../../lib/quote-order';
 import { paidAmount, paymentMethodLabel } from '../../lib/payments';
 import Field from '../ui/Field';
 import EmptyState from '../ui/EmptyState';
@@ -22,6 +24,27 @@ import FileAttachment from '../request/FileAttachment';
 import CompletionPhoto from '../request/CompletionPhoto';
 import NotificationPrompt from '../auth/NotificationPrompt';
 import { useReviewReminders } from '../../hooks/useReviewReminders';
+
+function OrderSummary({ request }) {
+  const order = request.estimate?.order;
+  const pickupDate = formatPickupDate(order?.pickupBy);
+  const acceptedAt = quoteAcceptanceTime(request);
+  const quantity = request.quantity ?? 1;
+  return (
+    <div className="mt-3 space-y-2 border-t border-stone-200 pt-3 text-sm text-stone-700">
+      <p>{quantity} {quantity === 1 ? 'pièce' : 'pièces'} · {PICKUP_METHOD}</p>
+      {pickupDate && <p>Pièce prête au plus tard le <strong>{pickupDate}</strong>.</p>}
+      {acceptedAt && <p>Commande confirmée le {formatDateTime(acceptedAt)}.</p>}
+      {(order?.seller || order?.terms) && (
+        <details>
+          <summary className="cursor-pointer font-medium">Informations et conditions de ce devis</summary>
+          {order.seller && <p className="mt-2 whitespace-pre-line break-words">{order.seller}</p>}
+          {order.terms && <p className="mt-2 whitespace-pre-line break-words">{order.terms}</p>}
+        </details>
+      )}
+    </div>
+  );
+}
 
 const actionPriority = { quoted: 2, completed: 1 };
 const priority = (req) => (actionPriority[req.status] ?? 0) * 2 + Number(req.lastMessage?.role === 'owner');
@@ -106,7 +129,7 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
               onFeedbackClosed={refreshReviews}
               onCancel={isAuthMode ? onCancel : undefined}
               onRespondQuote={isAuthMode ? onRespondQuote : undefined}
-              onDiscussion={isAuthMode ? onDiscussion : undefined}
+              onDiscussion={isAuthMode && !req.retentionCleanup && !req.detailsPurgedAt ? onDiscussion : undefined}
               onEdit={isAuthMode ? onEdit : undefined}
               onRepeat={onRepeat} />
           ))}
@@ -128,6 +151,7 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
   const isPickedUp = req.status === 'picked_up';
   const hasTotal = Number.isFinite(req.estimate?.total);
   const hasQuote = hasTotal && req.estimate.source === 'quote';
+  const paidQuote = hasQuote && req.estimate.total > 0;
   // Pour un devis, « Refuser » annule déjà la demande.
   const canChange = printedQuantity(req) === 0;
   const showCancelLink = Boolean(onCancel) && canChange && (isPending || req.status === 'accepted');
@@ -154,10 +178,17 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
 
   const quoteActions = isQuoted && hasQuote && (onRespondQuote ? (
     <div className="mt-3">
-      <p className="text-sm text-stone-700 mb-2">Accepte le devis pour mettre ta demande en file.</p>
+      {paidQuote ? (
+        <p className="mb-2 text-sm text-stone-700">
+          Total à régler lors de la remise <strong>{formatEuros(req.estimate.total)}</strong>.{' '}
+          <a className="underline underline-offset-2" href={VIEW_LINKS.orderInfo} target="_blank" rel="noopener">
+            Modalités de commande (nouvel onglet)
+          </a>
+        </p>
+      ) : <p className="mb-2 text-sm text-stone-700">Accepte le devis pour mettre ta demande en file.</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => respond(true)} disabled={responding} className="btn btn-primary">
-          <ThumbsUp className="w-4 h-4" aria-hidden="true" /> Accepter le devis
+          <ThumbsUp className="w-4 h-4 shrink-0" aria-hidden="true" /> {paidQuote ? 'Commande avec obligation de paiement' : 'Accepter le devis gratuit'}
         </button>
         <button type="button" onClick={() => respond(false)} disabled={responding} className="btn btn-secondary">
           <ThumbsDown className="w-4 h-4" aria-hidden="true" /> Refuser
@@ -209,6 +240,7 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
 
         {isQuoted && (hasQuote
           ? <QuoteDetails quote={req.estimate} title={quoteTitle}>
+              {paidQuote && <OrderSummary request={req} />}
               {quoteActions}
               {canDownloadQuote(req.estimate) && <RequestPdfButton request={req} />}
             </QuoteDetails>
@@ -248,6 +280,12 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
 
         {hasTotal && (!isQuoted || !hasQuote) && (hasQuote ? (
             <QuoteDetails quote={req.estimate} title={quoteTitle}>
+              {paidQuote && (req.estimate.order || quoteAcceptanceTime(req)) && (
+                <>
+                  <OrderSummary request={req} />
+                  {req.status === 'accepted' && <p className="mt-2 text-sm text-stone-700">{PAYMENT_TIMING}.</p>}
+                </>
+              )}
               {canDownloadQuote(req.estimate) && <RequestPdfButton request={req} />}
               {showCancelLink && (
                 <div className="text-xs text-zinc-500 mt-2">

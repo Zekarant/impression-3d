@@ -61,9 +61,14 @@ export default function Header({
                 </button>
               </>
             ) : (
-              <button onClick={auth.signIn} className="btn btn-secondary">
-                <LogIn className="w-4 h-4" /> Connexion Google
-              </button>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <button onClick={auth.signIn} className="btn btn-secondary">
+                  <LogIn className="w-4 h-4" /> Connexion Google
+                </button>
+                <a className="text-xs text-stone-600 underline underline-offset-2" href={VIEW_LINKS.privacy}>
+                  Confidentialité
+                </a>
+              </div>
             ))}
             {/* Mode local uniquement : en mode cloud, le compte propriétaire ouvre l'admin tout seul. */}
             {onAdminToggle && (

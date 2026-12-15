@@ -17,6 +17,7 @@ import AdminStats from '../admin/AdminStats';
 import QueuePauseSettings from '../admin/QueuePauseSettings';
 import AdminQueue from '../admin/AdminQueue';
 import AdminHistory from '../admin/AdminHistory';
+import AdminRetention from '../admin/AdminRetention';
 import PrinterMonitor from '../admin/PrinterMonitor';
 import AdminGallery from '../admin/AdminGallery';
 import AdminReviews from '../admin/AdminReviews';
@@ -208,6 +209,7 @@ export default function AdminView({
 
       {section === 'historique' && (<>
         <AdminStats requests={requests} />
+        {backendName === 'cloud' && <AdminRetention requests={requests} />}
         <AdminHistory requests={requests} onPayment={onPayment} onDelete={onDelete} onDiscussion={onDiscussion} defaultOpen />
       </>)}
 

@@ -6,6 +6,7 @@ export const VIEW_LINKS = {
   gallery: '#galerie',
   mine: '#mes-demandes',
   privacy: '#confidentialite',
+  orderInfo: '#modalites-de-commande',
   admin: '#admin',
 };
 

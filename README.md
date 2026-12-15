@@ -331,13 +331,15 @@ Pour le G-code, le détail par filament et la purge s'affichent lorsque les donn
 
 Workflow du devis :
 
-1. **« Envoyer le devis »** enregistre `estimate.source = 'quote'` et passe la demande au statut **`quoted`** (« Devis envoyé · réponse attendue »). Elle n'est pas encore dans la file. « Valider sans prix » la met directement en file, de même qu'un prix à **0 €** (gratuit) : rien à accepter dans ces cas.
-2. Le demandeur reçoit une notification navigateur avec le montant et voit dans « Mes demandes » **Accepter le devis** / **Refuser**.
-3. **Accepter** → `accepted` (en file). **Refuser** → `cancelled`. Le propriétaire voit les devis en attente dans la section « Devis envoyés » de l'admin, où il peut modifier le prix, valider sans attendre ou refuser.
+1. Pour un devis payant, indique la date à laquelle la pièce sera prête au plus tard. **« Envoyer le devis »** enregistre `estimate.source = 'quote'` et passe la demande au statut **`quoted`** (« Devis envoyé · réponse attendue »), avant son entrée dans la file. « Valider sans prix » ou un prix de **0 €** met la demande directement en file.
+2. Dans « Mes demandes », le demandeur voit le total, la date annoncée et les modalités de remise en main propre. Il choisit **« Commande avec obligation de paiement »** ou **« Refuser »**.
+3. La confirmation horodatée passe la demande à `accepted` (en file). Le refus la passe à `cancelled`. Le PDF du devis reprend les modalités enregistrées avec le devis et la date de confirmation lorsqu’elle est disponible.
 
 Dans « Devis envoyés », chaque devis affiche « sans réponse depuis X j » (en orange après 3 jours) et un bouton **Relancer** pour renvoyer une notification push au demandeur s’il a activé ce canal.
 
-Côté Firestore, le demandeur ne peut que passer `quoted` → `accepted` ou → `cancelled` (aucun autre champ, prix compris). Il faut **republier `firestore.rules`**. La réponse au devis exige d'être connecté (mode cloud) ; en mode local, le propriétaire utilise « Valider sans attendre ».
+Republie `firestore.rules` avant de déployer le parcours payant. Firestore vérifie que la confirmation porte sur le devis en cours et conserve le prix. La réponse au devis exige d'être connecté en mode cloud.
+
+Le lien **Modalités de commande** du pied de page explique le devis et le retrait sur place. `VITE_ORDER_SELLER_NOTICE` et `VITE_ORDER_TERMS` sont des textes publics configurables dans Vercel. Quand ils sont renseignés, ils figurent dans les nouveaux devis payants et restent associés à la version envoyée. Renseigne les mentions et règles applicables une fois le cadre de l’activité confirmé, notamment les éventuels droits de rétractation et leur parcours d’exercice.
 ### Avec un G-code (estimation précise)
 
 Si l'utilisateur joint un fichier **G-code déjà slicé** (Creality Print, OrcaSlicer, PrusaSlicer, Bambu Studio, Cura), l'app lit le **temps et le poids réels** écrits par le slicer dans les commentaires du fichier, au lieu de les déduire du volume. Seuls le début et la fin du fichier sont lus : un G-code de 100 Mo est analysé instantanément. Le prix devient :
@@ -360,6 +362,14 @@ Renseigne ces valeurs publiques dans Vercel pour le build de production, puis re
 | `VITE_PRIVACY_CONTACT_EMAIL` | Adresse publique pour les demandes liées aux données personnelles |
 | `VITE_PRIVACY_RETENTION` | Durées ou critères effectivement appliqués, notamment pour les demandes, fichiers, photos et justificatifs |
 | `VITE_PRIVACY_TRANSFERS` | Information sur les transferts hors EEE et les garanties applicables, le cas échéant |
+
+Dans **Admin → Historique → Conservation des données**, clique sur **Vérifier les échéances** lors de tes revues régulières. Publie les règles Firestore de cette version avant d’utiliser les actions de nettoyage.
+
+- Après 90 jours, le nettoyage des demandes récupérées supprime le modèle, le lien, la photo privée et la discussion. Le résumé et le reçu éventuel restent accessibles pendant 12 mois après le retrait.
+- Les demandes refusées ou annulées sont signalées après 90 jours sans échange depuis leur clôture. Les demandes en attente ou les devis sans réponse sont signalés pour une vérification manuelle. Si une ancienne demande n’a pas de date de clôture fiable, vérifie-la dans l’historique avant toute suppression.
+- Avant de supprimer une demande complète, archive séparément le justificatif que tu dois conserver. La suppression retire aussi la demande des statistiques et de l’export CSV. Une opération interrompue peut être reprise depuis cette section.
+- Pour une demande de retrait d’une photo publique, supprime sa copie dans **Admin → Galerie**. Pour un commentaire public, ouvre le retour de la demande dans **Admin → Historique** et masque l’avis.
+- Pour une demande d’accès, de correction ou d’effacement, vérifie l’identité de la personne avant de traiter les données de son compte. Pour une clôture de compte, vérifie séparément le profil `users`, les abonnements `pushSubscriptions` et le compte Firebase Authentication depuis les consoles administratives. Ces éléments sont distincts des dossiers d’impression.
 
 ## Notifications Discord/Slack en mode cloud (Vercel)
 

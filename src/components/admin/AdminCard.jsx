@@ -122,7 +122,7 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
             </div>
           )}
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-            {onDiscussion && (
+            {onDiscussion && !req.retentionCleanup && !req.detailsPurgedAt && (
               <button type="button" onClick={() => onDiscussion(req.id)} className="atelier-link text-sm">
                 <MessageSquare size={15} aria-hidden="true" />
                 {req.lastMessage?.role === 'requester' ? 'Lire la réponse'

@@ -12,7 +12,11 @@ import { findPreviousPrintRecipe, updatePrintRecipe } from '../print-recipe';
 import { DEFAULT_STATE, isFilamentRefund } from './state';
 
 const LOCAL_KEY = 'creality_k2_queue_v1';
-const normalize = (raw) => ({ ...DEFAULT_STATE, ...(raw || {}) });
+const normalize = (raw) => {
+  const state = { ...DEFAULT_STATE, ...raw };
+  delete state.webhookUrl;
+  return state;
+};
 
 export const localBackend = (() => {
   const listeners = new Set();

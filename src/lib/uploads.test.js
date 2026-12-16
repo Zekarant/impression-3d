@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDoc, getDocs, setDoc } from 'firebase/firestore';
-import { copyRequestFile } from './uploads';
+import { copyRequestFile, loadRequestFile } from './uploads';
 
 vi.mock('../firebase/config', () => ({ db: {}, isFirebaseEnabled: true }));
 vi.mock('./utils', () => ({ uid: () => 'new-file' }));
@@ -41,10 +41,29 @@ describe('copyRequestFile', () => {
     expect(setDoc).not.toHaveBeenCalled();
   });
 
-  it('conserve le lien de téléchargement des pièces jointes historiques', async () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('copie un ancien fichier HTTPS vers des chunks privés', async () => {
     const file = { name: 'support.stl', size: 1, url: 'https://example.test/support.stl' };
-    await expect(copyRequestFile(file)).resolves.toEqual(file);
-    expect(getDocs).not.toHaveBeenCalled();
+    const blob = new Blob(['a']);
+    const data = 'data:application/octet-stream;base64,YQ==';
+    const fetch = vi.fn(async () => new Response(blob));
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal('FileReader', class {
+      readAsDataURL() { this.onload({ target: { result: data } }); }
+    });
+    await expect(loadRequestFile(file)).resolves.toEqual(file.url);
+    await expect(copyRequestFile(file, 'uid_ada')).resolves.toEqual({
+      name: file.name, size: 1, fileId: 'new-file', private: true,
+    });
+    expect(fetch).toHaveBeenCalledWith(file.url, { credentials: 'omit', redirect: 'error' });
+    expect(setDoc).toHaveBeenNthCalledWith(2, 'privateFiles/new-file/chunks/0', { i: 0, data });
+  });
+
+  it('rejette une URL de fichier non HTTPS et un contenu inline non base64', async () => {
+    await expect(loadRequestFile({ url: 'file:///support.stl' })).resolves.toBeNull();
+    await expect(loadRequestFile({ data: 'data:text/plain,support' })).resolves.toBeNull();
+    await expect(copyRequestFile({ url: 'file:///support.stl' })).rejects.toMatchObject({ code: 'repeat-file-missing' });
     expect(setDoc).not.toHaveBeenCalled();
   });
 });

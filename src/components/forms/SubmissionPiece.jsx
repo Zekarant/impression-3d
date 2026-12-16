@@ -8,7 +8,7 @@ const selectedAction = 'border-violet-300 bg-violet-50 text-violet-800';
 const NON_BLANK = /.*\S.*/.source;
 
 export default function SubmissionPiece({
-  form, update, details, onToggleDetail, onFile, onRemoveFile, onRemovePrintStats, fileError, parsing, printStats,
+  form, update, details, onToggleDetail, onFile, onRemoveFile, onRemovePrintStats, fileError, invalidLink, parsing, printStats,
 }) {
   return (
     <div className="space-y-5">
@@ -67,8 +67,12 @@ export default function SubmissionPiece({
         )}
         {details.link && (
           <Field label="Lien vers le modèle" htmlFor="print-link">
-            <input id="print-link" className="field" inputMode="url" placeholder="https://makerworld.com/…"
+            <input id="print-link" className="field" inputMode="url" maxLength={2000} placeholder="https://makerworld.com/…"
+              aria-invalid={invalidLink || undefined} aria-describedby={invalidLink ? "print-link-error" : undefined}
               value={form.link} onChange={event => update('link', event.target.value)} />
+            {invalidLink && <p id="print-link-error" role="alert" className="mt-1 text-sm text-rose-700">
+              Indique un lien complet commençant par https:// ou http://.
+            </p>}
           </Field>
         )}
         {details.description && (

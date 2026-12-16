@@ -1,3 +1,4 @@
+import { safeModelLink } from '../../lib/model-links';
 import { useMemo, useState } from 'react';
 import { ThumbsUp, Link2, ExternalLink, Upload, AlertTriangle } from 'lucide-react';
 import { buildStockForecast, formatStockGrams, quoteStockWarnings } from '../../lib/spools';
@@ -23,6 +24,7 @@ const toInput = (n) => (Number.isFinite(n) && n > 0 ? String(n) : '');
 // c'est ici que le prix devient fiable. Les champs sont préremplis si une
 // estimation existe déjà (G-code, valeurs saisies par le demandeur).
 export default function QuoteModal({ request, pricing, promotions, spools = [], requests = [], onConfirm, onSkip, onClose }) {
+  const modelLink = safeModelLink(request.link);
   const prev = request.estimate || null;
   const [grams, setGrams] = useState(toInput(prev?.grams));
   const [hours, setHours] = useState(toInput(prev?.hours));
@@ -111,8 +113,8 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
         {request.quantity > 1 ? ` · ×${request.quantity}` : ''}
       </p>
 
-      {request.link && (
-        <a href={request.link} target="_blank" rel="noopener noreferrer"
+      {modelLink && (
+        <a href={modelLink} target="_blank" rel="noopener noreferrer"
            className="atelier-link text-sm mb-3 break-all">
           <Link2 className="w-3.5 h-3.5 shrink-0" /> {request.link} <ExternalLink className="w-3 h-3 shrink-0" />
         </a>

@@ -7,9 +7,9 @@ import { planQueueMove } from '../lib/queue-order';
 import { availableSpoolColors } from '../lib/spools';
 import { uid } from '../lib/utils';
 import { MAX_REQUEST_FILE_BYTES } from '../lib/request-edits';
-import { notifyWebhook, notifyNewRequest, notifyRequestEvent } from '../lib/webhook';
+import { notifyNewRequest, notifyRequestEvent } from '../lib/webhook';
 
-const EMPTY = { requests: [], publicQueue: [], spools: [], adminPin: null, webhookUrl: '', lastAdminSeen: 0, pricing: null };
+const EMPTY = { requests: [], publicQueue: [], spools: [], adminPin: null, lastAdminSeen: 0, pricing: null };
 
 // `admin` : true si l'utilisateur connecté est le propriétaire (email autorisé).
 // Il conditionne les abonnements aux données réservées (bobines, config privée)
@@ -67,11 +67,9 @@ export function useRequests({ admin = false, ownerUid } = {}) {
       auth?.currentUser?.getIdToken()
         .then((token) => notifyNewRequest(token, id))
         .catch((e) => console.warn('Webhook notification failed:', e));
-    } else {
-      notifyWebhook(data.webhookUrl);
     }
     return newReq;
-  }, [data.webhookUrl]);
+  }, []);
 
   // Notifications serveur (e-mail du devis / « à récupérer », alerte de réponse au devis).
   // Cloud uniquement ; sans effet (et sans erreur) si le serveur n'est pas configuré.
@@ -129,7 +127,6 @@ export function useRequests({ admin = false, ownerUid } = {}) {
 
   const setAdminPin = useCallback((pin) => storage.setConfig({ adminPin: pin, lastAdminSeen: Date.now() }), []);
   const markAdminSeen = useCallback(() => storage.setConfig({ lastAdminSeen: Date.now() }), []);
-  const setWebhookUrl = useCallback((url) => storage.setConfig({ webhookUrl: url }), []);
   const setPricing = useCallback((pricing) => storage.setConfig({ pricing }), []);
   const setQueuePause = useCallback((queuePausedUntil) => {
     if (queuePausedUntil !== null && !activeQueuePause(queuePausedUntil, Date.now())) {
@@ -242,7 +239,6 @@ export function useRequests({ admin = false, ownerUid } = {}) {
     deleteSpool,
     setAdminPin,
     markAdminSeen,
-    setWebhookUrl,
     setPricing,
     setQueuePause,
   };

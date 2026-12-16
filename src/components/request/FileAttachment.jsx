@@ -22,8 +22,17 @@ export default function FileAttachment({ file, showPreview = true }) {
       const url = await loadRequestFile(file);
       if (!url) throw new Error('not-found');
       const a = document.createElement('a');
-      a.href = url;
+      const external = url.startsWith('https://');
+      const objectUrl = external ? null : URL.createObjectURL(new Blob(
+        [await (await fetch(url)).arrayBuffer()], { type: 'application/octet-stream' },
+      ));
+      a.href = external ? url : objectUrl;
       a.download = file.name || 'fichier';
+      if (external) {
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+      }
+      if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
       document.body.appendChild(a);
       a.click();
       a.remove();

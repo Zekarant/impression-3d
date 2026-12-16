@@ -236,7 +236,7 @@ Le workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaqu
      |------------|---------|----------|
      | `publicQueue/{id}` | publique | synchronisation avec la demande correspondante, selon les droits de son auteur ou du propriétaire |
      | `requests/{id}` | auteur et propriétaire | création pour soi, annulation et réponse au devis pour l'auteur ; gestion complète pour le propriétaire |
-     | `spools`, `config/private` | propriétaire | propriétaire |
+     | `spools`, `config/adminActivity` | propriétaire | propriétaire |
      | `config/public` (tarifs) | publique | propriétaire |
      | `privateFiles/{id}` et fragments | auteur et propriétaire | création pour soi, modification et suppression réservées au propriétaire |
      | `files/{id}` et fragments historiques | propriétaire, puis auteur si le fichier peut lui être attribué | propriétaire |
@@ -245,7 +245,7 @@ Le workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaqu
      | `users/{uid}` | soi-même ou propriétaire | soi-même |
      | `queue/main` (ancien format) | propriétaire | suppression par le propriétaire après la migration |
 
-   > ⚠️ **Migration depuis l'ancien format** (document unique `queue/main`) : après avoir publié les règles et déployé cette version, **connecte-toi une première fois avec le compte propriétaire**. Les demandes, bobines, tarifs et webhook sont alors copiés automatiquement vers les nouvelles collections (opération unique, marqueur `config/migration`). Tant que ce n'est pas fait, les autres utilisateurs voient une file vide. L'ancien document n'est pas modifié. Une fois la migration vérifiée, supprime-le depuis **Administration → Réglages** (il contient l'ancien PIN en clair).
+   > ⚠️ **Migration depuis l'ancien format** (document unique `queue/main`) : après avoir publié les règles et déployé cette version, **connecte-toi une première fois avec le compte propriétaire**. Les demandes, bobines et tarifs sont alors copiés automatiquement vers les nouvelles collections (opération unique, marqueur `config/migration`). Tant que ce n'est pas fait, les autres utilisateurs voient une file vide. L'ancien document n'est pas modifié. Une fois la migration vérifiée, supprime-le depuis **Administration → Réglages** (il contient l'ancien PIN en clair).
    >
    > **Mise à jour d'une installation existante** : publie les nouvelles règles avec cette version du site et de l’API de notification. La première connexion du propriétaire recrée les fiches publiques et attribue à leur auteur les anciennes pièces jointes qui correspondent à une seule demande. Les fichiers sans auteur identifiable restent accessibles au propriétaire. Les liens externes conservent les permissions de leur hébergeur.
    > 💡 **100 % gratuit, sans carte bancaire** : tout passe par Firestore (plan
@@ -412,15 +412,7 @@ La même route gère aussi le devis (mode cloud) :
 
 En production, laisse `GMAIL_NOTIFICATIONS_ENABLED` à `false` ou absente. Pour désactiver aussi Gmail sur une ancienne version déployée, retire `GMAIL_USER`, `GMAIL_APP_PASSWORD` et son ancien alias `GMAIL_APP_PASWWORD` si présent, puis redéploie. Le devis reste accessible dans « Mes demandes ». Configure `VITE_ADMIN_EMAILS` pour permettre au propriétaire de déclencher les notifications push.
 
-Sans `WEBHOOK_URL`, les alertes Discord/Slack du mode cloud sont désactivées. En développement (`npm run dev`), `/api/notify` n'existe pas : utilise `vercel dev` pour la tester. Le champ « URL du webhook » des Paramètres ne sert qu'au mode local et au bouton « Tester ».
-
-## Configurer les notifications Discord/Slack
-
-Dans **Paramètres → Notifications** (mode propriétaire) :
-- **Discord** : ⚙️ d'un canal → Intégrations → Webhooks → Nouveau → copier l'URL
-- **Slack** : Apps → Incoming Webhooks → Add to workspace → choisir un canal → copier l'URL
-
-Colle l'URL puis clique sur **TESTER** pour vérifier.
+Sans `WEBHOOK_URL`, les alertes Discord/Slack du mode cloud sont désactivées. En développement (`npm run dev`), `/api/notify` n'existe pas : utilise `vercel dev` pour la tester. La configuration se fait avec la variable serveur WEBHOOK_URL.
 
 ## Stack
 

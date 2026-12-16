@@ -5,7 +5,6 @@ export const DEFAULT_STATE = {
   spools: [],
   printRecipes: {},
   adminPin: null,
-  webhookUrl: '',
   lastAdminSeen: 0,
   pricing: null,
   stockColors: null,

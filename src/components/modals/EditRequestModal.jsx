@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { Upload, X } from 'lucide-react';
 import { MAX_REQUEST_FILE_BYTES, MAX_REQUEST_QUANTITY, needsNewQuote, requestChanges } from '../../lib/request-edits';
+import { safeModelLink } from '../../lib/model-links';
 import ColorPicker from '../forms/ColorPicker';
 import Modal from '../ui/Modal';
 
@@ -39,10 +40,15 @@ export default function EditRequestModal({ request, stockColors, onSave, onClose
   const save = async (event) => {
     event.preventDefault();
     if (saving || !hasChanges) return;
+    const link = safeModelLink(changes.link);
+    if (changes.link && !link) {
+      setError('Indique un lien complet commençant par https:// ou http://.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
-      await onSave(request, changes);
+      await onSave(request, link ? { ...changes, link } : changes);
     } catch (error) {
       setError(error.code === 'request-changed' ? error.message : 'Impossible d’enregistrer la demande. Réessaie.');
     } finally {
@@ -66,7 +72,7 @@ export default function EditRequestModal({ request, stockColors, onSave, onClose
           <div className="space-y-2">
             <label className="block text-sm font-medium">
               Lien vers le modèle (facultatif)
-              <input className="field mt-1" maxLength={2000}
+              <input className="field mt-1" inputMode="url" maxLength={2000}
                 value={draft.link} onChange={(e) => update('link', e.target.value)} />
             </label>
             <div className="flex flex-wrap items-center gap-2">

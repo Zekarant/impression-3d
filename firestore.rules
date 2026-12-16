@@ -37,7 +37,7 @@ service cloud.firestore {
         && d.lastName is string && d.lastName.size() <= 100
         && d.partName is string && d.partName.size() <= 200
         && d.description is string && d.description.size() <= 5000
-        && d.link is string && d.link.size() <= 2000
+        && validModelLink(d.link)
         && validRequestFile(d.get('file', null))
         && validRepeatSource(d)
         && d.quantity is number && d.quantity >= 1 && d.quantity <= 1000;
@@ -51,14 +51,18 @@ service cloud.firestore {
         && get(requestPath(sourceId)).data.ownerUid == request.auth.uid);
     }
 
+    function validModelLink(link) {
+      return link is string && link.size() <= 2000 && (link == ''
+        || link.matches('(?i)^https?://[^/\\s?#\\\\@]+(?:[/?#][^\\s\\\\]*)?$'));
+    }
+
     function validRequestFile(file) {
-      return file == null || (file is map && (
-        (file.keys().hasOnly(['name', 'size', 'fileId', 'private']) && file.fileId is string
-          && file.fileId.matches('^[A-Za-z0-9_-]{1,128}$')
-          && (file.get('private', false) == true
-            ? ownsFile('privateFiles', file.fileId) : ownsFile('files', file.fileId)))
-        || (file.keys().hasOnly(['name', 'size', 'url']) && file.url is string)
-      ));
+      return file == null || (file is map
+        && file.keys().hasOnly(['name', 'size', 'fileId', 'private'])
+        && file.get('private', false) == true
+        && file.fileId is string
+        && file.fileId.matches('^[A-Za-z0-9_-]{1,128}$')
+        && ownsFile('privateFiles', file.fileId));
     }
 
     // Annulation par l'auteur : uniquement tant que l'impression n'a pas commencé
@@ -126,7 +130,7 @@ service cloud.firestore {
         && (repricing || fields.hasAny(['color']))
         && after.editVersion is int && after.editVersion == before.get('editVersion', 0) + 1
         && (!fields.hasAny(['file']) || validRequestFile(after.get('file', null)))
-        && (!fields.hasAny(['link']) || (after.link is string && after.link.size() <= 2000))
+        && (!fields.hasAny(['link']) || validModelLink(after.link))
         && (!fields.hasAny(['quantity']) || (after.quantity is int && after.quantity >= 1 && after.quantity <= 1000))
         && (!fields.hasAny(['color', 'colors', 'colorType']) || validEditColors(after))
         && (repricing
@@ -490,14 +494,14 @@ service cloud.firestore {
     // Configuration
     //   config/public  : tarifs et couleurs disponibles (sans quantités)
     //   config/stock   : révision privée de la projection des couleurs
-    //   config/private : URL du webhook, dernier passage admin
+    //   config/adminActivity : dernier passage admin
     //   config/migration : marqueur de la migration depuis `queue/main`
     match /config/public {
       allow read: if true;
       allow write: if isAdmin();
     }
     match /config/{docId} {
-      allow read, write: if isAdmin();
+      allow read, write: if docId != 'private' && isAdmin();
     }
 
     function ownsFile(collection, fileId) {

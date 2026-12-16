@@ -240,7 +240,7 @@ export default function AdminView({
         <section className="card mb-5 flex flex-wrap items-center justify-between gap-3 p-4" aria-labelledby="admin-settings-title">
           <div>
             <h2 id="admin-settings-title" className="font-semibold">Tarifs, promotions et notifications</h2>
-            <p className="text-sm text-zinc-600">Prix du filament et de l’heure, promotions en cours, webhook Discord ou Slack.</p>
+            <p className="text-sm text-zinc-600">Prix du filament et de l’heure, promotions en cours.</p>
           </div>
           <button type="button" className="btn btn-secondary" onClick={onSettings}>
             <Settings2 size={16} aria-hidden="true" /> Modifier

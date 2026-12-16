@@ -1282,13 +1282,16 @@ describe('config', () => {
     await assertSucceeds(setDoc(doc(admin(), 'config', 'public'), { pricing: { margin: 0.2 } }));
   });
 
-  it('config/private (webhook) : propriétaire uniquement', async () => {
-    await seed((db) => setDoc(doc(db, 'config', 'private'), { webhookUrl: 'https://discord.com/api/webhooks/1/secret' }));
-    await assertFails(getDoc(doc(anon(), 'config', 'private')));
-    await assertFails(getDoc(doc(ada(), 'config', 'private')));
-    await assertFails(setDoc(doc(ada(), 'config', 'private'), { webhookUrl: 'https://evil.example' }));
-    await assertSucceeds(getDoc(doc(admin(), 'config', 'private')));
-    await assertSucceeds(setDoc(doc(admin(), 'config', 'private'), { webhookUrl: 'x' }, { merge: true }));
+  it('ferme l’ancienne config du webhook et réserve le dernier passage à l’admin', async () => {
+    await seed(db => setDoc(doc(db, 'config', 'private'), { webhookUrl: 'https://example.test/legacy' }));
+    for (const db of [anon(), ada(), admin()]) {
+      await assertFails(getDoc(doc(db, 'config', 'private')));
+      await assertFails(setDoc(doc(db, 'config', 'private'), { webhookUrl: '' }));
+    }
+    await assertFails(setDoc(doc(ada(), 'config', 'adminActivity'), { lastAdminSeen: 21 }));
+    await assertFails(getDoc(doc(anon(), 'config', 'adminActivity')));
+    await assertSucceeds(setDoc(doc(admin(), 'config', 'adminActivity'), { lastAdminSeen: 21 }));
+    await assertSucceeds(getDoc(doc(admin(), 'config', 'adminActivity')));
   });
 
   it('config/migration et autres documents : propriétaire uniquement', async () => {
@@ -1429,6 +1432,20 @@ describe('files (pièces jointes)', () => {
     await assertFails(setDoc(doc(bob(), 'privateFiles', 'f1', 'chunks', '1'), { i: 1, data: 'abc' }));
     await assertFails(setDoc(doc(anon(), 'privateFiles', 'f2'), { name: 'b.stl' }));
     await assertFails(setDoc(doc(anon(), 'privateFiles', 'f2', 'chunks', '0'), { i: 0, data: 'x' }));
+  });
+
+  it('refuse les nouveaux descripteurs historiques et les liens hors HTTP(S)', async () => {
+    const owner = ada();
+    const legacy = { name: 'a.stl', size: 1, url: 'https://example.test/a.stl' };
+    await assertFails(writeRequest(owner, newRequest({ file: legacy })));
+    await assertFails(writeRequest(owner, newRequest({ link: 'file:///a.stl' })));
+    await assertFails(writeRequest(owner, newRequest({ link: 'https://user@example.test/a.stl' })));
+    await assertSucceeds(writeRequest(owner, newRequest({ link: 'https://example.test/a.stl' })));
+
+    const patch = { editVersion: 1, status: 'pending', estimate: null, volumeCm3: null, quotedAt: null };
+    await assertFails(changeRequest(owner, 'r1', { ...patch, file: legacy }));
+    await assertFails(changeRequest(owner, 'r1', { ...patch, link: 'file:///b.stl' }));
+    await assertSucceeds(changeRequest(owner, 'r1', { ...patch, link: 'https://example.test/b.stl' }));
   });
 
   it('une demande ne peut pas référencer la pièce jointe d’un autre compte', async () => {

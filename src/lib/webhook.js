@@ -1,22 +1,3 @@
-import { detectWebhookType, buildWebhookAlert } from './webhook-payload.js';
-
-export { detectWebhookType };
-
-// Mode local : envoi avec l’URL saisie dans les paramètres de l’appareil.
-export async function notifyWebhook(webhookUrl) {
-  if (!webhookUrl) return;
-
-  try {
-    await fetch(webhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildWebhookAlert(webhookUrl, 'new', window.location.href)),
-    });
-  } catch (e) {
-    console.warn('Webhook notification failed:', e);
-  }
-}
-
 // Mode cloud : l'URL du webhook reste secrète côté serveur (variable d'env
 // WEBHOOK_URL sur Vercel). Le client indique seulement quelle demande vient
 // d'être créée ; la route api/notify vérifie le jeton Firebase et que la
@@ -41,16 +22,3 @@ export async function notifyRequestEvent(idToken, requestId, event = 'new', retr
 }
 
 export const notifyNewRequest = (idToken, requestId) => notifyRequestEvent(idToken, requestId, 'new');
-
-export async function testWebhook(url) {
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildWebhookAlert(url, 'test', window.location.href)),
-    });
-    return res.ok || res.status === 204;
-  } catch {
-    return false;
-  }
-}

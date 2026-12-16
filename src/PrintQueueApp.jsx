@@ -60,7 +60,7 @@ export default function PrintQueueApp() {
     data, loading, publicQueue, publicReviews, queuePositions, schedule, pausedUntil, spools, stockColors, stats, unseenCount,
     addRequest, updateRequest, editRequest, recordPrintOutcome, setPrintedQuantity, deleteRequest, issueInvoice, cancelRequest, reorderQueue, notifyServerEvent,
     addSpool, updateSpool, deleteSpool,
-    setAdminPin, markAdminSeen, setWebhookUrl, setPricing, setQueuePause,
+    setAdminPin, markAdminSeen, setPricing, setQueuePause,
   } = useRequests({ admin: canAdmin, ownerUid: auth.user?.uid });
   const promotions = useActivePromotions(data.pricing);
   const members = useMembers(canAdmin ? auth.user : null);
@@ -343,8 +343,7 @@ export default function PrintQueueApp() {
       : 'Relance non confirmée. Réessaie.'), 'error');
   };
 
-  const handleSaveSettings = async ({ webhookUrl, pricing }) => {
-    if (webhookUrl !== data.webhookUrl) await setWebhookUrl(webhookUrl);
+  const handleSaveSettings = async ({ pricing }) => {
     await setPricing(pricing);
     setShowSettings(false);
     showToast('Paramètres enregistrés');
@@ -566,7 +565,6 @@ export default function PrintQueueApp() {
 
       {showSettings && (
         <SettingsModal
-          currentUrl={data.webhookUrl}
           currentPricing={data.pricing}
           onSave={handleSaveSettings}
           onClose={() => setShowSettings(false)}

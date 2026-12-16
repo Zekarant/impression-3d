@@ -1,3 +1,4 @@
+import { safeModelLink } from '../../lib/model-links';
 import { useState } from 'react';
 import { Search, Link2, ExternalLink, Layers, CalendarClock, XCircle, ThumbsUp, ThumbsDown, Copy, PackageCheck, MessageSquare, Pencil, Star, Check } from 'lucide-react';
 import Badge from '../ui/Badge';
@@ -182,6 +183,7 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
 }
 
 function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsReview, onFeedbackClosed, onCancel, onRespondQuote, onRepeat, onDiscussion, onEdit }) {
+  const modelLink = safeModelLink(req.link);
   const [responding, setResponding] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const isActive = req.status === 'accepted' || req.status === 'printing';
@@ -373,8 +375,8 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
           </InfoBlock>
         )}
 
-        {req.link && (
-          <a href={req.link} target="_blank" rel="noopener noreferrer"
+        {modelLink && (
+          <a href={modelLink} target="_blank" rel="noopener noreferrer"
              className="text-sm inline-flex items-center gap-1 mt-3 text-violet-700 hover:underline">
             <Link2 className="w-3.5 h-3.5" /> Voir le modèle <ExternalLink className="w-3 h-3" />
           </a>

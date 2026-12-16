@@ -21,8 +21,7 @@ async function migrateLegacyQueue() {
     });
     (legacy.spools || []).forEach((s) => ops.push([doc(db, 'spools', s.id), s]));
     ops.push([doc(db, 'config', 'public'), { pricing: legacy.pricing || null }]);
-    ops.push([doc(db, 'config', 'private'), {
-      webhookUrl: legacy.webhookUrl || '',
+    ops.push([doc(db, 'config', 'adminActivity'), {
       lastAdminSeen: legacy.lastAdminSeen || 0,
     }]);
   }

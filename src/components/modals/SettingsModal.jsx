@@ -1,17 +1,15 @@
 import { useState } from 'react';
-import { Webhook, Send, Check, AlertCircle, Settings2, Euro, Tag } from 'lucide-react';
+import { Settings2, Euro, Tag } from 'lucide-react';
 import Modal from '../ui/Modal';
 import Field from '../ui/Field';
-import { detectWebhookType, testWebhook } from '../../lib/webhook';
 import { DEFAULT_PRICING } from '../../lib/pricing';
 import { MATERIALS } from '../../constants/materials';
 import { configuredPromotions, isValidPromotion, promotionDraft, readPromotionDraft } from '../../lib/promotions';
 import { uid } from '../../lib/utils';
 import PromotionSettings from './PromotionSettings';
 
-export default function SettingsModal({ currentUrl, currentPricing, onSave, onClose }) {
-  const [tab, setTab] = useState('webhook');
-  const [url, setUrl] = useState(currentUrl || '');
+export default function SettingsModal({ currentPricing, onSave, onClose }) {
+  const [tab, setTab] = useState('pricing');
   const [pricing, setPricing] = useState({ ...DEFAULT_PRICING, ...(currentPricing || {}) });
   const [promotions, setPromotions] = useState(() => configuredPromotions(currentPricing)
     .map(offer => ({ ...promotionDraft(offer), id: uid() })));
@@ -19,19 +17,6 @@ export default function SettingsModal({ currentUrl, currentPricing, onSave, onCl
   const [promotionError, setPromotionError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState(null);
-
-  const type = detectWebhookType(url);
-
-  const handleTest = async () => {
-    if (!url.trim()) return;
-    setTesting(true);
-    setTestResult(null);
-    const ok = await testWebhook(url);
-    setTestResult(ok ? 'success' : 'error');
-    setTesting(false);
-  };
 
   const handleSave = async () => {
     const offers = promotions.map(draft => ({ ...readPromotionDraft({ ...draft, enabled: true }), enabled: draft.enabled }));
@@ -45,7 +30,7 @@ export default function SettingsModal({ currentUrl, currentPricing, onSave, onCl
     setSaving(true);
     setSaveError(false);
     try {
-      await onSave({ webhookUrl: url.trim(), pricing: { ...pricing, promotion: null, promotions: offers } });
+      await onSave({ pricing: { ...pricing, promotion: null, promotions: offers } });
     } catch {
       setSaveError(true);
     } finally {
@@ -62,21 +47,9 @@ export default function SettingsModal({ currentUrl, currentPricing, onSave, onCl
 
       {/* Onglets */}
       <div className="flex flex-wrap gap-1 mb-5 border-b border-zinc-200">
-        <TabBtn active={tab === 'webhook'} onClick={() => setTab('webhook')} icon={Webhook}>Notifications</TabBtn>
         <TabBtn active={tab === 'pricing'} onClick={() => setTab('pricing')} icon={Euro}>Tarifs</TabBtn>
         <TabBtn active={tab === 'promotion'} onClick={() => setTab('promotion')} icon={Tag}>Promotions</TabBtn>
       </div>
-
-      {tab === 'webhook' && (
-        <WebhookSettings
-          url={url}
-          setUrl={(v) => { setUrl(v); setTestResult(null); }}
-          type={type}
-          testing={testing}
-          testResult={testResult}
-          onTest={handleTest}
-        />
-      )}
 
       {tab === 'pricing' && (
         <PricingSettings pricing={pricing} setPricing={setPricing} />
@@ -108,58 +81,6 @@ function TabBtn({ active, onClick, icon: Icon, children }) {
     >
       <Icon className="w-4 h-4" aria-hidden="true" /> {children}
     </button>
-  );
-}
-
-function WebhookSettings({ url, setUrl, type, testing, testResult, onTest }) {
-  return (
-    <div className="space-y-4">
-      <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs space-y-1.5 text-amber-900">
-        <div className="font-semibold">Comment obtenir un webhook ?</div>
-        <div><strong>Discord</strong> (recommandé) :</div>
-        <ol className="list-decimal list-inside space-y-0.5 ml-1">
-          <li>Ouvre/crée un canal sur ton serveur Discord</li>
-          <li>Icône ⚙️ du canal → Intégrations → Webhooks → Nouveau webhook</li>
-          <li>Copie l'URL du webhook et colle-la ci-dessous</li>
-          <li>Active les notifs Discord sur ton tel pour ce canal</li>
-        </ol>
-        <div className="mt-1"><strong>Slack</strong> : Apps → Incoming Webhooks → Add to workspace → copier l'URL.</div>
-      </div>
-
-      <Field label="URL du webhook">
-        <input
-          type="url"
-          className="field font-mono text-sm"
-          placeholder="https://discord.com/api/webhooks/…"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-        />
-      </Field>
-
-      {url && type && (
-        <div className="text-xs flex items-center gap-1.5 text-zinc-600">
-          <Webhook className="w-3.5 h-3.5" />
-          Type détecté : <span className="font-bold">{type}</span>
-        </div>
-      )}
-
-      {testResult === 'success' && (
-        <div className="rounded-lg p-3 border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-center gap-2">
-          <Check className="w-4 h-4" /> Test envoyé ! Vérifie ton canal.
-        </div>
-      )}
-      {testResult === 'error' && (
-        <div className="rounded-lg p-3 border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-          <div>Échec de l'envoi. Vérifie l'URL. Sur certains réseaux d'entreprise les webhooks sont bloqués.</div>
-        </div>
-      )}
-
-      <button onClick={onTest} disabled={!url.trim() || testing} className="btn btn-secondary">
-        <Send className={`w-3.5 h-3.5 ${testing ? 'spin-slow' : ''}`} />
-        {testing ? 'Envoi…' : 'Tester le webhook'}
-      </button>
-    </div>
   );
 }
 

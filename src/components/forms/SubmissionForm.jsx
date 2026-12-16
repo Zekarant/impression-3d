@@ -5,6 +5,7 @@ import { DEFAULT_MATERIAL, MATERIALS, materialDensity } from '../../constants/ma
 import { VIEW_LINKS } from '../../constants/views';
 import { parseModel } from '../../lib/model-parser';
 import { parseGcode } from '../../lib/gcode-parser';
+import { safeModelLink } from '../../lib/model-links';
 import { estimatePrice, estimatePriceFromPrint, DEFAULT_PRICING } from '../../lib/pricing';
 import { MAX_REQUEST_FILE_BYTES } from '../../lib/request-edits';
 import { repeatRequestId } from '../../lib/print-recipe';
@@ -76,6 +77,7 @@ export default function SubmissionForm({ onSubmit, pricing, promotions, stockCol
     description: Boolean(repeatSource?.description),
   }));
   const [fileError, setFileError] = useState('');
+  const [invalidLink, setInvalidLink] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [volumeCm3, setVolumeCm3] = useState(() => repeatSource?.file ? repeatSource.volumeCm3 ?? null : null);
@@ -86,7 +88,10 @@ export default function SubmissionForm({ onSubmit, pricing, promotions, stockCol
   const headingRef = useRef(null);
   const focusStep = useRef(false);
 
-  const update = (k, v) => setForm(prev => ({ ...prev, [k]: v }));
+  const update = (k, v) => {
+    if (k === 'link') setInvalidLink(false);
+    setForm(prev => ({ ...prev, [k]: v }));
+  };
   const toggleDetail = name => setDetails(current => ({ ...current, [name]: !current[name] }));
 
   const goToStep = (next, fromReview = false) => {
@@ -197,6 +202,13 @@ export default function SubmissionForm({ onSubmit, pricing, promotions, stockCol
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (submitting || parsing) return;
+    const link = safeModelLink(form.link);
+    if (form.link.trim() && !link) {
+      setInvalidLink(true);
+      setDetails(current => ({ ...current, link: true }));
+      if (step !== 0) goToStep(0);
+      return;
+    }
     if (step < REVIEW_STEP) {
       goToStep(editingFromReview ? REVIEW_STEP : step + 1);
       return;
@@ -214,7 +226,7 @@ export default function SubmissionForm({ onSubmit, pricing, promotions, stockCol
       colorType: form.colorType,
       color: form.colorType === 'mono' ? form.color : null,
       colors: form.colorType === 'multi' ? form.colors : [],
-      link: form.link.trim(),
+      link: link ?? '',
       file: form.file,
       estimate: estimate ? {
         total: estimate.total,
@@ -279,7 +291,7 @@ export default function SubmissionForm({ onSubmit, pricing, promotions, stockCol
         {step === 0 && (
           <SubmissionPiece form={form} update={update} details={details} onToggleDetail={toggleDetail}
             onFile={handleFile} onRemoveFile={removeFile} onRemovePrintStats={removePrintStats}
-            fileError={fileError} parsing={parsing} printStats={printStats} />
+            fileError={fileError} invalidLink={invalidLink} parsing={parsing} printStats={printStats} />
         )}
         {step === 1 && <SubmissionSettings form={form} update={update} pricing={effectivePricing} stockColors={stockColors} />}
         {step === REVIEW_STEP && (

@@ -47,7 +47,8 @@ export default function ModelViewer({ file }) {
         } else {
           const dataUrl = await loadRequestFile(file);
           if (!dataUrl) throw new Error('fichier introuvable (aucun contenu)');
-          const res = await fetch(dataUrl);
+          const res = await fetch(dataUrl, { credentials: 'omit', redirect: 'error' });
+          if (!res.ok) throw new Error('fichier indisponible');
           buffer = await res.arrayBuffer();
         }
         if (disposed) return;

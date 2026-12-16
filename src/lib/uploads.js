@@ -19,6 +19,8 @@ import {
 } from 'firebase/firestore';
 import { db, isFirebaseEnabled } from '../firebase/config';
 import { uid } from './utils';
+import { MAX_REQUEST_FILE_BYTES } from './request-edits';
+import { safeModelLink } from './model-links';
 
 // Taille d'un morceau, en caractères base64 (1 char ≈ 1 octet). Marge sous 1 Mio.
 const CHUNK_SIZE = 900_000;
@@ -46,7 +48,7 @@ const storeChunks = async (fileId, meta, dataUrl) => {
 };
 
 // Envoie un fichier et renvoie un descripteur léger à stocker dans la file :
-//   - mode cloud  : { name, size, fileId }   (fichier découpé dans `files`)
+//   - mode cloud  : { name, size, fileId, private } (collection privateFiles)
 //   - mode local  : { name, size, data }     (base64 dans localStorage)
 export async function uploadRequestFile(file, ownerUid) {
   if (!file) return null;
@@ -61,13 +63,22 @@ export async function uploadRequestFile(file, ownerUid) {
   return { name: file.name, size: file.size, fileId, private: true };
 }
 
-// Recompose et renvoie la data URL d'un fichier à partir de son descripteur.
-// Renvoie null si introuvable. Le résultat (data:…) est directement utilisable
-// comme href de téléchargement ou source du visualiseur 3D (aucun souci CORS).
+// Vérifie la forme des anciens fichiers inline et des fichiers recomposés.
+const safeInlineFile = data => typeof data === 'string'
+  && /^data:[^,\r\n]*;base64,[A-Za-z0-9+/]+={0,2}$/i.test(data)
+  ? data : null;
+
+function legacyFileUrl(value) {
+  const url = safeModelLink(value);
+  return url?.startsWith('https://') ? url : null;
+}
+
+// Renvoie une source validée. Les data URLs servent à lire les octets, puis
+// le téléchargement se fait depuis un Blob binaire produit par l’application.
 export async function loadRequestFile(descriptor) {
   if (!descriptor) return null;
-  if (descriptor.data) return descriptor.data; // base64 inline (local / ancien)
-  if (descriptor.url) return descriptor.url;    // ancien lien Storage éventuel
+  if (descriptor.data) return safeInlineFile(descriptor.data);
+  if (descriptor.url) return legacyFileUrl(descriptor.url);
   if (!descriptor.fileId || !isFirebaseEnabled || !db) return null;
 
   const path = fileCollection(descriptor);
@@ -75,7 +86,7 @@ export async function loadRequestFile(descriptor) {
   if (!meta.exists()) return null;
   const snap = await getDocs(query(collection(db, path, descriptor.fileId, 'chunks'), orderBy('i')));
   if (snap.empty || snap.docs.length !== meta.data().chunkCount) return null;
-  return snap.docs.map((d) => d.data().data).join('');
+  return safeInlineFile(snap.docs.map((d) => d.data().data).join(''));
 }
 
 // Migre un ancien fichier base64 inline (descripteur { name, size, data }) vers
@@ -96,19 +107,28 @@ export async function migrateInlineFile(descriptor, ownerUid) {
 // supprimer la pièce jointe d'une nouvelle impression.
 export async function copyRequestFile(descriptor, ownerUid) {
   if (!descriptor) return null;
-  const { name = 'fichier', size = 0, url } = descriptor;
-  if (url && !descriptor.data) return { name, size, url };
-  const data = await loadRequestFile(descriptor);
+  const { name = 'fichier', size = 0 } = descriptor;
+  let data = await loadRequestFile(descriptor);
+  if (data?.startsWith('https://')) {
+    try {
+      const response = await fetch(data, { credentials: 'omit', redirect: 'error' });
+      if (!response.ok || Number(response.headers.get('content-length')) > MAX_REQUEST_FILE_BYTES) {
+        throw new Error('Fichier indisponible ou trop volumineux');
+      }
+      const blob = await response.blob();
+      if (blob.size > MAX_REQUEST_FILE_BYTES) throw new Error('Fichier trop volumineux');
+      data = await readAsDataURL(blob);
+    } catch {
+      data = null;
+    }
+  }
   if (!data) {
     const error = new Error('Fichier de la demande d’origine introuvable');
     error.code = 'repeat-file-missing';
     throw error;
   }
-  return migrateInlineFile({
-    name,
-    size,
-    data,
-  }, ownerUid);
+  const copy = { name, size, data };
+  return migrateInlineFile(copy, ownerUid);
 }
 
 export async function deleteRequestFile(descriptor) {

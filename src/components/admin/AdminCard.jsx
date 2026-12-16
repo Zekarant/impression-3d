@@ -1,3 +1,4 @@
+import { safeModelLink } from '../../lib/model-links';
 import { useState } from 'react';
 import { Layers, Link2, ExternalLink, CalendarClock, Weight, Check, MessageSquare, History, Star, Bell, Camera, NotebookPen } from 'lucide-react';
 import { formatDateTime, formatEuros } from '../../lib/utils';
@@ -32,6 +33,7 @@ function Tool({ icon: Icon, children, onClick }) {
 }
 
 export default function AdminCard({ req, position, scheduleEntry, compact, children, onDiscussion, onPrintedQuantity, showCompletionDate }) {
+  const modelLink = safeModelLink(req.link);
   const [dialog, setDialog] = useState(null);
   const canViewFeedback = req.status === 'picked_up' && backendName === 'cloud';
   const canEditPhoto = backendName === 'cloud' && canAttachCompletionPhoto(req);
@@ -89,10 +91,10 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
           {!compact && req.description && (
             <p className="mt-2 line-clamp-2 text-[13px] leading-relaxed text-zinc-700">{req.description}</p>
           )}
-          {!compact && (req.link || req.file) && (
+          {!compact && (modelLink || req.file) && (
             <div className="mt-2 flex flex-wrap gap-3 text-[13px]">
-              {req.link && (
-                <a href={req.link} target="_blank" rel="noopener noreferrer"
+              {modelLink && (
+                <a href={modelLink} target="_blank" rel="noopener noreferrer"
                    className="inline-flex items-center gap-1 text-[var(--brand-solid)] hover:underline">
                   <Link2 className="h-3.5 w-3.5" aria-hidden="true" /> Lien externe <ExternalLink className="h-3 w-3" aria-hidden="true" />
                 </a>

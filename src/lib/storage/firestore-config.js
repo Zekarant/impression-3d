@@ -6,9 +6,9 @@ import { DEFAULT_STATE } from './state';
 import { migratePublicQueue } from './firestore-migrations';
 import { writeStock } from './firestore-stock';
 
-// Les champs de config qui vivent dans `config/public` vs `config/private`.
+// Configuration publique et horodatage du dernier passage admin.
 const PUBLIC_CONFIG_KEYS = ['pricing', 'queuePausedUntil'];
-const PRIVATE_CONFIG_KEYS = ['webhookUrl', 'lastAdminSeen'];
+const ADMIN_ACTIVITY_KEYS = ['lastAdminSeen'];
 
 const pick = (obj, keys) =>
   Object.fromEntries(keys.filter((k) => k in obj).map((k) => [k, obj[k]]));
@@ -69,12 +69,10 @@ export const firestoreConfig = {
         emit();
       }, 'spools');
 
-      listen(doc(db, 'config', 'private'), (snap) => {
-        const d = snap.exists() ? snap.data() : {};
-        state.webhookUrl = d.webhookUrl || '';
-        state.lastAdminSeen = d.lastAdminSeen || 0;
+      listen(doc(db, 'config', 'adminActivity'), (snap) => {
+        state.lastAdminSeen = snap.data()?.lastAdminSeen ?? 0;
         emit();
-      }, 'config/private');
+      }, 'config/adminActivity');
 
       writeStock()
         .catch((e) => console.warn('Initialisation du stock ou migration Firestore échouée:', e));
@@ -87,12 +85,12 @@ export const firestoreConfig = {
 
   async setConfig(patch) {
     const pub = pick(patch, PUBLIC_CONFIG_KEYS);
-    const priv = pick(patch, PRIVATE_CONFIG_KEYS);
+    const activity = pick(patch, ADMIN_ACTIVITY_KEYS);
     const writes = [];
     if (Object.keys(pub).length) {
       writes.push(setDoc(doc(db, 'config', 'public'), pub, { mergeFields: Object.keys(pub) }));
     }
-    if (Object.keys(priv).length) writes.push(setDoc(doc(db, 'config', 'private'), priv, { merge: true }));
+    if (Object.keys(activity).length) writes.push(setDoc(doc(db, 'config', 'adminActivity'), activity, { merge: true }));
     await Promise.all(writes);
   },
 };

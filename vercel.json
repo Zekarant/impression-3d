@@ -6,7 +6,7 @@
   "devCommand": "npm run dev",
   "installCommand": "npm ci",
   "rewrites": [
-    { "source": "/((?!api/).*)", "destination": "/" }
+    { "source": "/((?!api/|assets/).*)", "destination": "/" }
   ],
   "headers": [
     {

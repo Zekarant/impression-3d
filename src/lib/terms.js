@@ -12,6 +12,18 @@ const clean = value => String(value ?? '').trim().replace(/\r\n/g, '\n');
 
 export const DEFAULT_SITE_HOST = 'Vercel Inc., 440 N Barranca Ave #4133, Covina, CA 91723, États-Unis (vercel.com)';
 export const VAT_NOTICE = 'TVA non applicable, art. 293 B du CGI';
+export const QUOTE_VALIDITY_DAYS = 30;
+
+// Fin de validité d'un devis envoyé à `quotedAt` (ms), ou null.
+export const quoteValidUntil = quotedAt =>
+  Number.isFinite(quotedAt) && quotedAt > 0 ? quotedAt + QUOTE_VALIDITY_DAYS * 86_400_000 : null;
+
+// Adresse publique du site : APP_URL ou domaine Vercel côté serveur, origine de la page côté navigateur.
+function siteUrlFromEnv(env) {
+  const url = clean(env.APP_URL)
+    || (clean(env.VERCEL_PROJECT_PRODUCTION_URL) && `https://${clean(env.VERCEL_PROJECT_PRODUCTION_URL)}`);
+  return /^https?:\/\/[^\s/]+/i.test(url) ? url.replace(/\/+$/, '') : '';
+}
 
 export function sellerFromEnv(env = {}) {
   const siret = clean(env.VITE_SELLER_SIRET).replace(/\s+/g, '');
@@ -22,6 +34,7 @@ export function sellerFromEnv(env = {}) {
     email: clean(env.VITE_SELLER_EMAIL),
     mediator: clean(env.VITE_SELLER_MEDIATOR),
     host: clean(env.VITE_SITE_HOST) || DEFAULT_SITE_HOST,
+    siteUrl: siteUrlFromEnv(env),
     professional: siret.length > 0,
   };
 }
@@ -64,7 +77,7 @@ export function buildTerms(seller) {
       title: 'Devis et commande',
       paragraphs: [
         'Tu fais ta demande sur le site. Je vérifie que le modèle est imprimable et que j’ai le droit de l’imprimer pour toi, puis je t’envoie un devis dans « Mes demandes » : prix total, matériau et date à laquelle la pièce sera prête au plus tard.',
-        'La commande est ferme quand tu acceptes le devis. Un devis non accepté sous 30 jours n’est plus valable. Je peux refuser une demande, en particulier pour une raison technique ou de droits.',
+        `La commande est ferme quand tu acceptes le devis. Un devis non accepté sous ${QUOTE_VALIDITY_DAYS} jours n’est plus valable. Je peux refuser une demande, en particulier pour une raison technique ou de droits.`,
         pro
           ? `Le prix suit la grille publique (filament utilisé et temps machine) et peut inclure un ajustement indiqué sur le devis. Les prix sont nets : ${VAT_NOTICE}.`
           : 'Le prix suit la grille publique (filament utilisé et temps machine) et peut inclure un ajustement indiqué sur le devis. Il s’agit d’une vente entre particuliers, sans TVA.',
@@ -134,7 +147,9 @@ export function buildTerms(seller) {
     {
       title: 'Données personnelles et droit applicable',
       paragraphs: [
-        'L’utilisation de tes données est décrite dans la page Confidentialité.',
+        seller.siteUrl
+          ? `L’utilisation de tes données est décrite dans la page Confidentialité : ${seller.siteUrl}/#confidentialite`
+          : 'L’utilisation de tes données est décrite dans la page Confidentialité.',
         'Ces conditions sont soumises au droit français. Chaque devis garde une copie des conditions en vigueur quand il est envoyé : ce sont celles qui s’appliquent à ta commande.',
       ],
     },

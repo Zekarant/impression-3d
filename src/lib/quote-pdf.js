@@ -4,6 +4,7 @@ import { canDownloadQuote, quoteGcodeLines, quoteMeasures, quotePriceLines } fro
 import { formatPickupDate, officialQuote, PAYMENT_TIMING, PICKUP_METHOD, quoteAcceptanceTime } from './quote-order.js';
 import { formatDate, formatEuros } from './utils.js';
 import { paidAmount, paymentMethodLabel } from './payments.js';
+import { quoteValidUntil } from './terms.js';
 
 const MARGIN = 17;
 const INK = '#21192f';
@@ -17,6 +18,8 @@ const RULE = '#e5dceb';
 const pdfText = value => String(value ?? '').normalize('NFC').replace(/\s+/gu, ' ').trim()
   .replace(/(\d) (g|h|min|%|€)(?=\s|$)/gu, '$1\u00a0$2')
   .replace(/[−–—]/gu, '-')
+  // Les puces n'existent pas en WinAnsi : sans ça, elles sortent en « ? ».
+  .replace(/[•‣◦▪]/gu, '-')
   .replace(/[^\x20-\x7e\xa0-\xffŒœŸ€‘’“”…]/gu, '?');
 
 function pdfFilename(request, prefix) {
@@ -46,13 +49,20 @@ function createRequestPdf(request, { receipt = false, invoice = null, total }) {
     pdf.setTextColor(color);
   }
 
+  // Pages suivantes : un simple rappel discret, sans répéter le grand titre.
+  let runningTitle = title;
   function header(firstPage) {
     pdf.setFillColor(VIOLET).rect(0, 0, width, 3, 'F');
     style(10, VIOLET, 'bold');
+    if (!firstPage) {
+      pdf.text(pdfText(`IMPRESSION 3D · ${runningTitle.toUpperCase()}`), MARGIN, 16);
+      y = 27;
+      return;
+    }
     pdf.text('IMPRESSION 3D', MARGIN, 16);
-    style(firstPage ? 29 : 16, INK, 'bold');
-    pdf.text(title, MARGIN, firstPage ? 31 : 25);
-    y = firstPage ? 44 : 37;
+    style(29, INK, 'bold');
+    pdf.text(title, MARGIN, 31);
+    y = 44;
   }
 
   function reserve(space) {
@@ -174,6 +184,8 @@ function createRequestPdf(request, { receipt = false, invoice = null, total }) {
   const pickupDate = formatPickupDate(order?.pickupBy);
   if (!receipt && acceptedAt) {
     paragraph(`Commande confirmée le ${formatDate(acceptedAt, { day: 'numeric', month: 'long', year: 'numeric' })}`);
+  } else if (!receipt && quoteValidUntil(request.quotedAt)) {
+    paragraph(`Valable jusqu’au ${longDate(quoteValidUntil(request.quotedAt))}`);
   }
   y += 6;
 
@@ -209,10 +221,23 @@ function createRequestPdf(request, { receipt = false, invoice = null, total }) {
     paragraph('Informations sur le vendeur et le site', 11, INK, 'bold');
     order.seller.split('\n').forEach(line => paragraph(line));
   }
+  // Les conditions commencent sur leur propre page : la première reste un devis lisible d'un coup d'œil.
   if (!receipt && typeof order?.terms === 'string' && order.terms) {
-    reserve(15);
-    paragraph('Conditions de vente de ce devis', 11, INK, 'bold');
-    order.terms.split('\n').forEach(line => paragraph(line));
+    runningTitle = 'Conditions de vente';
+    pdf.addPage();
+    header(false);
+    paragraph('Conditions de vente de ce devis', 16, INK, 'bold', 8);
+    y += 2;
+    // termsText écrit les titres de section en capitales : on les met en gras.
+    const isHeading = line => /\p{Lu}/u.test(line) && line === line.toLocaleUpperCase('fr-FR');
+    for (const line of order.terms.split('\n')) {
+      if (isHeading(line)) {
+        reserve(16);
+        paragraph(line, 10.5, INK, 'bold');
+      } else {
+        paragraph(line);
+      }
+    }
   }
 
   return finish();

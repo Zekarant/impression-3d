@@ -34,9 +34,14 @@ describe('devis PDF', () => {
       ...request, quotedAt: 500, quoteAcceptance: { quotedAt: 500, acceptedAt: { toMillis: () => 600 } },
       estimate: { ...request.estimate, order: { pickupBy: '2026-12-29', seller: 'Colin', terms: 'Conditions version A' } },
     };
-    const contents = createQuotePdf(paidQuote).internal.pages.flat().join('\n');
+    const pdf = createQuotePdf(paidQuote);
+    const contents = pdf.internal.pages.flat().join('\n');
     expect(contents).toContain('Remise en main propre');
     expect(contents).toContain('Conditions version A');
+    // Les conditions commencent sur leur propre page, sans répéter le grand titre.
+    expect(pdf.getNumberOfPages()).toBe(2);
+    expect(pdf.internal.pages[2].join('\n')).toContain('IMPRESSION 3D · CONDITIONS DE VENTE');
+    expect(pdf.internal.pages[2].join('\n')).not.toContain('(Devis)');
     expect(contents).toContain('29 décembre 2026');
     expect(quoteAcceptanceTime(paidQuote)).toBe(600);
     expect(quoteAcceptanceTime({ ...paidQuote, quotedAt: 700 })).toBeNull();
@@ -67,6 +72,24 @@ describe('devis PDF', () => {
       .toEqual([{ label: 'Forfait avant remise', amount: 10 }, { label: 'Offert', amount: -10 }]);
     expect(quoteGcodeLines({ perFilament: [1, 2], filamentColors: ['#000000', '#ffffff'] }))
       .toEqual([{ label: 'Filament 1', value: '1 g', hex: '#000000' }, { label: 'Filament 2', value: '2 g', hex: '#ffffff' }]);
+  });
+
+  it('affiche la fin de validité, remplace les puces illisibles et cite la page Confidentialité', async () => {
+    const { buildTerms, sellerFromEnv, termsText } = await import('./terms');
+    const seller = sellerFromEnv({ VITE_SELLER_NAME: 'Colin', APP_URL: 'https://impression.example.org/' });
+    const terms = termsText(buildTerms(seller));
+    expect(terms).toContain('page Confidentialité : https://impression.example.org/#confidentialite');
+    const quoted = {
+      ...request, quotedAt: Date.parse('2026-12-16T12:00:00Z'),
+      estimate: { ...request.estimate, order: { pickupBy: '2026-12-29', seller: 'Colin', terms } },
+    };
+    const contents = createQuotePdf(quoted).internal.pages.flat().join('\n');
+    // L'apostrophe typographique est encodée en WinAnsi dans le flux du PDF.
+    expect(contents).toMatch(/Valable jusqu.au 15 janvier 2027/);
+    expect(contents).toMatch(/\(- les armes, pièces d.armes/);
+    expect(contents).not.toContain('? les armes');
+    expect(sellerFromEnv({ APP_URL: 'javascript:alert(1)' }).siteUrl).toBe('');
+    expect(sellerFromEnv({ VERCEL_PROJECT_PRODUCTION_URL: 'impression.vercel.app' }).siteUrl).toBe('https://impression.vercel.app');
   });
 
   it('refuse une estimation indicative', () => {

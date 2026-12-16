@@ -14,9 +14,9 @@ function pushEndpoint(value) {
   }
 }
 
-export async function sendRequestPush({ documentsUrl, idToken, ownerUid, requestId, event, vapidDetails }) {
+// `headers` : jeton Firebase de l'appelant (et son jeton App Check s'il en a un).
+export async function sendRequestPush({ documentsUrl, headers, ownerUid, requestId, event, vapidDetails }) {
   const devicesUrl = `${documentsUrl}/pushSubscriptions/${encodeURIComponent(ownerUid)}/devices`;
-  const headers = { Authorization: `Bearer ${idToken}` };
   try {
     const response = await fetch(`${devicesUrl}?pageSize=50`, { headers });
     if (!response.ok) return 'failed';

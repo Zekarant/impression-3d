@@ -26,7 +26,7 @@ describe('buildHistoryReport', () => {
     const records = [
       request('payee', { paid: true, estimate: { total: 0.1 } }),
       request('recuperee', { status: 'picked_up', paid: true, estimate: { total: 0.2 } }),
-      request('a-regler', { status: 'picked_up', estimate: { total: 9.95 } }),
+      request('a-regler', { status: 'picked_up', quote: { total: 9.95 }, estimate: { total: 1 } }),
       request('annulee', { status: 'cancelled', estimate: { total: 100 } }),
       request('sans-prix'),
       request('encore-en-file', { status: 'accepted', paid: true, estimate: { total: 100 } }),

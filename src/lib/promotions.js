@@ -1,4 +1,4 @@
-import { MAX_REQUEST_QUANTITY } from './request-edits';
+import { MAX_REQUEST_QUANTITY } from './request-edits.js';
 
 export function isValidPromotion(promotion) {
   if (!promotion || !Number.isFinite(promotion.startsAt) || !Number.isFinite(promotion.endsAt) ||

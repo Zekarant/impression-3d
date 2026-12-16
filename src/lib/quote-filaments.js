@@ -1,3 +1,4 @@
+import { printEstimate } from './quote-order.js';
 import { DEFAULT_MATERIAL } from '../constants/materials';
 
 export const MAX_QUOTE_FILAMENTS = 16;
@@ -21,7 +22,7 @@ export function gcodeFilaments(stats) {
 
 export function quoteFilamentDraft(request, stats) {
   const colors = request.colorType === 'multi' && Array.isArray(request.colors) ? request.colors : [request.color].filter(Boolean);
-  const previous = request.estimate;
+  const previous = printEstimate(request);
   const saved = previous?.breakdown?.filaments;
   let measurements = stats?.filaments ?? gcodeFilaments(stats);
   if (!stats) {

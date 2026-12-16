@@ -1,3 +1,4 @@
+import { officialQuote, printEstimate } from './quote-order.js';
 // Contenu de l'e-mail « ton devis est prêt ». Module pur (aucune variable d'env,
 // aucun accès réseau) : utilisé par la route serveur api/notify et testable seul.
 
@@ -17,7 +18,7 @@ const euros = (n) => `${Number(n).toFixed(2).replace('.', ',')} €`;
 
 // E-mail « ta pièce est prête » (la demande vient de passer à « Terminé »).
 export function buildReadyEmail(request, appUrl) {
-  const total = Number(request.estimate?.total);
+  const total = officialQuote(request)?.total;
   const due = total > 0 && !request.paid ? ` Montant à régler : ${euros(total)}.` : '';
   const name = clip(request.firstName, 40);
   const part = clip(request.partName, 80) || 'ta pièce';
@@ -48,7 +49,7 @@ ${paragraphs.map(p => `<p>${p}</p>`).join('\n')}
 export function buildPrintingEmail(request, appUrl) {
   const name = clip(request.firstName, 40);
   const part = clip(request.partName, 80) || 'ta pièce';
-  const hours = Number(request.estimate?.hours);
+  const hours = Number(printEstimate(request)?.hours);
   const duration = hours > 0 ? ` Durée estimée : ${hours.toFixed(1).replace('.', ',')} h.` : '';
   return {
     subject: `L’impression de « ${part} » a commencé`,
@@ -86,7 +87,7 @@ export function buildPickedUpEmail(request, appUrl) {
 
 // request : demande lue dans Firestore (jamais fournie par le client).
 export function buildQuoteEmail(request, appUrl) {
-  const est = request.estimate || {};
+  const est = officialQuote(request) || {};
   const price = euros(est.total);
   const details = [
     est.grams > 0 ? `${Number(est.grams).toFixed(0)} g` : null,

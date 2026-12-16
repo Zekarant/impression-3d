@@ -1,4 +1,5 @@
-import { printedQuantity } from './batch-progress';
+import { printedQuantity } from './batch-progress.js';
+import { officialQuote } from './quote-order.js';
 
 export const MAX_REQUEST_QUANTITY = 1000;
 export const MAX_REQUEST_FILE_BYTES = 10 * 1024 * 1024;
@@ -38,7 +39,7 @@ export function assertRequestVersion(current, expected) {
       (current.editVersion ?? 0) !== (expected.editVersion ?? 0) ||
       (current.printStartedAt ?? null) !== (expected.printStartedAt ?? null) ||
       (current.quotedAt ?? null) !== (expected.quotedAt ?? null) ||
-      (current.estimate?.total ?? null) !== (expected.estimate?.total ?? null))) {
+      (officialQuote(current)?.total ?? null) !== (officialQuote(expected)?.total ?? null))) {
     const error = new Error('La demande a changé. Rouvre-la pour voir sa dernière version.');
     error.code = 'request-changed';
     throw error;
@@ -55,6 +56,8 @@ export function requestEditPatch(current, expected, changes) {
   return {
     ...patch,
     editVersion: (current.editVersion ?? 0) + 1,
-    ...(needsNewQuote(patch) ? { status: 'pending', estimate: null, quotedAt: null, volumeCm3: null } : {}),
+    ...(needsNewQuote(patch) ? { status: 'pending', estimate: null, quotedAt: null, volumeCm3: null,
+      ...(Object.hasOwn(current, 'quote') && { quote: null }),
+      ...(current.quoteAcceptance != null && { quoteAcceptance: null }) } : {}),
   };
 }

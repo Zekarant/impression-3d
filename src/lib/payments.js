@@ -1,3 +1,5 @@
+import { officialQuote } from './quote-order.js';
+
 export const PAYMENT_METHODS = {
   cash: 'Espèces',
   transfer: 'Virement',
@@ -11,13 +13,16 @@ const isPositiveAmount = amount => Number.isFinite(amount) && amount > 0;
 
 export function paidAmount(request) {
   if (request.paid !== true) return null;
-  const amount = request.paidAmount ?? request.estimate?.total;
+  // Le repli sur l'estimation ne sert qu'aux anciennes demandes payées avant le
+  // devis officiel : les règles refusent désormais de marquer payée une demande
+  // sans devis officiel, et bornent l'estimation envoyée par le demandeur.
+  const amount = request.paidAmount ?? officialQuote(request)?.total ?? request.estimate?.total;
   return isPositiveAmount(amount) ? amount : null;
 }
 
 export function canManagePayment(request) {
   return ['completed', 'picked_up'].includes(request.status) &&
-    (paidAmount(request) !== null || isPositiveAmount(request.estimate?.total));
+    (paidAmount(request) !== null || isPositiveAmount(officialQuote(request)?.total));
 }
 
 export function paymentPatch(request, method, now = Date.now()) {
@@ -31,7 +36,7 @@ export function paymentPatch(request, method, now = Date.now()) {
     paid: true,
     paidAt: request.paid === true ? request.paidAt ?? null : now,
     paymentMethod: method,
-    paidAmount: paidAmount(request) ?? request.estimate.total,
+    paidAmount: paidAmount(request) ?? officialQuote(request).total,
   };
 }
 

@@ -1,3 +1,4 @@
+import { officialQuote } from './quote-order.js';
 import { materialName } from '../constants/materials';
 import { isTerminal, STATUSES } from '../constants/statuses';
 import { dateRange, localDay } from './local-date';
@@ -20,10 +21,11 @@ export function buildHistoryReport(requests, from = '', to = '') {
     const day = completedOn || submittedOn;
     if (!range.includes(day)) continue;
 
-    const price = request.estimate?.total;
+    const received = finished ? paidAmount(request) : null;
+    const price = officialQuote(request)?.total ?? received;
     const amount = finished && Number.isFinite(price) && price >= 0 ? Math.round(price * 100) : null;
-    const paid = amount === null ? null : request.paid === true ? amount : 0;
-    const due = amount === null ? null : amount - paid;
+    const paid = amount === null ? null : received === null ? 0 : Math.round(received * 100);
+    const due = amount === null ? null : Math.max(0, amount - paid);
     paidCents += paid ?? 0;
     dueCents += due ?? 0;
     rows.push({ request, day, submittedOn, completedOn, amount, paid, due });

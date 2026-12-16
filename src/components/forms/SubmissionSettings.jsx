@@ -1,4 +1,5 @@
 import { MATERIALS } from '../../constants/materials';
+import { MAX_REQUEST_QUANTITY } from '../../lib/request-edits';
 import { filamentRate } from '../../lib/pricing';
 import { formatEuros } from '../../lib/utils';
 import Field from '../ui/Field';
@@ -13,11 +14,12 @@ export default function SubmissionSettings({ form, update, pricing, stockColors 
             <button type="button" onClick={() => update('quantity', Math.max(1, form.quantity - 1))}
               className="btn-icon !h-11 !w-11 !rounded-r-none !border-r-0" aria-label="Réduire la quantité"
               disabled={form.quantity <= 1}>−</button>
-            <input id="print-quantity" type="number" inputMode="numeric" min="1" value={form.quantity}
-              onChange={event => update('quantity', Math.max(1, Number.parseInt(event.target.value, 10) || 1))}
+            <input id="print-quantity" type="number" inputMode="numeric" min="1" max={MAX_REQUEST_QUANTITY} step="1" value={form.quantity}
+              onChange={event => update('quantity', Math.min(MAX_REQUEST_QUANTITY, Math.max(1, Number.parseInt(event.target.value, 10) || 1)))}
               className="field !rounded-none text-center" />
             <button type="button" onClick={() => update('quantity', form.quantity + 1)}
-              className="btn-icon !h-11 !w-11 !rounded-l-none !border-l-0" aria-label="Augmenter la quantité">+</button>
+              className="btn-icon !h-11 !w-11 !rounded-l-none !border-l-0" aria-label="Augmenter la quantité"
+              disabled={form.quantity >= MAX_REQUEST_QUANTITY}>+</button>
           </div>
         </Field>
         <Field label="Matériau" htmlFor="print-material" hint={`Filament ${formatEuros(filamentRate(pricing, form.material))} / kg`}>

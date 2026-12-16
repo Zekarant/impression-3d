@@ -22,6 +22,7 @@
 //   VITE_ADMIN_EMAILS                (déjà présente : qui est propriétaire)
 //   VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID
 
+import { officialQuote } from '../src/lib/quote-order.js';
 import nodemailer from 'nodemailer';
 import { buildWebhookAlert } from '../src/lib/webhook-payload.js';
 import {
@@ -29,7 +30,7 @@ import {
 } from '../src/lib/mail-payload.js';
 import { sendRequestPush } from '../src/lib/send-push.js';
 import { notificationEvents, notificationVersion } from '../src/lib/notification-delivery.js';
-import { recordNotificationDelivery } from '../src/lib/write-notification-delivery.js';
+import { recordNotificationDelivery, reserveOwnerAlert } from '../src/lib/write-notification-delivery.js';
 
 const MAX_AGE_MS = 10 * 60 * 1000;
 
@@ -43,7 +44,8 @@ const requesterMail = {
 };
 const EVENTS = ['new', 'quote_answered', 'feedback', ...Object.keys(notificationEvents)];
 
-// Anti-rejeu au mieux (mémoire de l'instance) : une réponse = une alerte.
+// Anti-rejeu de secours (mémoire de l'instance), seulement si Firestore refuse
+// la réservation de l'alerte (règles pas encore déployées).
 const answered = new Set();
 
 // Décode une valeur Firestore REST ({ stringValue: ... }) en valeur JS.
@@ -153,12 +155,34 @@ export default async function handler(req, res) {
   // 2. Lire la demande avec les droits Firestore de l'appelant.
   const documentsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents`;
   const requestUrl = `${documentsUrl}/requests/${encodeURIComponent(requestId)}`;
-  const headers = { Authorization: `Bearer ${idToken}` };
+  // Jeton App Check du navigateur : transmis tel quel, Firestore le vérifie
+  // quand l'application est imposée (sinon il est simplement ignoré).
+  const appCheckToken = String(req.headers['x-firebase-appcheck'] || '');
+  const headers = {
+    Authorization: `Bearer ${idToken}`,
+    ...(/^[\w.-]{1,4096}$/.test(appCheckToken) && { 'X-Firebase-AppCheck': appCheckToken }),
+  };
   const docRes = await fetch(requestUrl, { headers });
   if (docRes.status === 403) return res.status(403).json({ error: 'request_forbidden' });
   if (docRes.status === 404) return res.status(404).json({ error: 'request_not_found' });
   if (!docRes.ok) return res.status(502).json({ error: 'firestore_error' });
   const request = decodeFields((await docRes.json()).fields || {});
+
+  // Alertes au propriétaire déclenchées par le demandeur : une seule par clé,
+  // réservée dans Firestore avant l'envoi (voir reserveOwnerAlert).
+  const alertOwner = async (key) => {
+    const reservation = await reserveOwnerAlert({ requestUrl, headers, event, key });
+    if (reservation === 'duplicate') return res.status(409).json({ error: 'already_sent' });
+    // Règles pas encore déployées : repli sur la mémoire de l'instance.
+    const memoryKey = `${requestId}:${key}`;
+    if (reservation === 'unavailable') {
+      if (answered.has(memoryKey)) return res.status(409).json({ error: 'already_sent' });
+      answered.add(memoryKey);
+    }
+    const ok = await sendWebhook(webhookUrl, event);
+    if (!ok && reservation === 'unavailable') answered.delete(memoryKey);
+    return ok ? res.status(200).json({ ok: true }) : res.status(502).json({ error: 'webhook_failed' });
+  };
 
   // 3. Règles propres à chaque événement, puis envoi.
   if (event === 'new') {
@@ -167,8 +191,7 @@ export default async function handler(req, res) {
     if (Date.now() - (request.createdAt || 0) > MAX_AGE_MS) {
       return res.status(409).json({ error: 'too_old' });
     }
-    const ok = await sendWebhook(webhookUrl, event);
-    return ok ? res.status(200).json({ ok: true }) : res.status(502).json({ error: 'webhook_failed' });
+    return alertOwner('new');
   }
 
   if (event === 'feedback') {
@@ -176,7 +199,7 @@ export default async function handler(req, res) {
     if (request.status !== 'picked_up') return res.status(409).json({ error: 'not_picked_up' });
     const feedbackRes = await fetch(
       `${documentsUrl}/requests/${encodeURIComponent(requestId)}/feedback/print`,
-      { headers: { Authorization: `Bearer ${idToken}` } },
+      { headers },
     );
     if (feedbackRes.status === 404) return res.status(404).json({ error: 'feedback_not_found' });
     if (!feedbackRes.ok) return res.status(502).json({ error: 'firestore_error' });
@@ -185,27 +208,17 @@ export default async function handler(req, res) {
       return res.status(409).json({ error: 'invalid_feedback' });
     }
     if (!(Date.now() - (feedback.updatedAt || 0) <= MAX_AGE_MS)) return res.status(409).json({ error: 'too_old' });
-    const key = `feedback:${requestId}:${feedback.updatedAt}`;
-    if (answered.has(key)) return res.status(409).json({ error: 'already_sent' });
-    answered.add(key);
-    const ok = await sendWebhook(webhookUrl, event);
-    if (!ok) { answered.delete(key); return res.status(502).json({ error: 'webhook_failed' }); }
-    return res.status(200).json({ ok: true });
+    return alertOwner(`feedback-${Math.trunc(feedback.updatedAt)}`);
   }
 
-  const hasQuote = request.estimate?.source === 'quote' && request.estimate?.total > 0;
+  const hasQuote = officialQuote(request)?.total > 0;
 
   if (event === 'quote_answered') {
     if (request.ownerUid !== uid) return res.status(403).json({ error: 'not_owner' });
     if (!hasQuote || !['accepted', 'cancelled'].includes(request.status)) {
       return res.status(409).json({ error: 'no_answer' });
     }
-    const key = `${requestId}:${request.quotedAt ?? 0}:${request.status}`;
-    if (answered.has(key)) return res.status(409).json({ error: 'already_sent' });
-    answered.add(key);
-    const ok = await sendWebhook(webhookUrl, event);
-    if (!ok) { answered.delete(key); return res.status(502).json({ error: 'webhook_failed' }); }
-    return res.status(200).json({ ok: true });
+    return alertOwner(`quote_answered-${Math.trunc(Number(request.quotedAt) || 0)}-${request.status}`);
   }
 
   // Notifications au demandeur : seul le propriétaire peut les déclencher,
@@ -225,7 +238,7 @@ export default async function handler(req, res) {
     push: async () => {
       if (!pushConfigured) return 'unconfigured';
       if (!request.ownerUid) return 'no_recipient';
-      const result = await sendRequestPush({ documentsUrl, idToken, ownerUid: request.ownerUid, requestId, event, vapidDetails });
+      const result = await sendRequestPush({ documentsUrl, headers, ownerUid: request.ownerUid, requestId, event, vapidDetails });
       return result === 'none' ? 'no_device' : result;
     },
   };

@@ -1,3 +1,4 @@
+import { officialQuote, printEstimate } from '../../lib/quote-order';
 import { safeModelLink } from '../../lib/model-links';
 import { useState } from 'react';
 import { Layers, Link2, ExternalLink, CalendarClock, Weight, Check, MessageSquare, History, Star, Bell, Camera, NotebookPen } from 'lucide-react';
@@ -37,7 +38,8 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
   const [dialog, setDialog] = useState(null);
   const canViewFeedback = req.status === 'picked_up' && backendName === 'cloud';
   const canEditPhoto = backendName === 'cloud' && canAttachCompletionPhoto(req);
-  const hasTotal = req.estimate?.total !== undefined && req.estimate?.total !== null;
+  const amount = printEstimate(req)?.total;
+  const hasTotal = Number.isFinite(amount);
   return (
     <article className="card px-4 py-3.5 sm:px-5">
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
@@ -61,7 +63,7 @@ export default function AdminCard({ req, position, scheduleEntry, compact, child
             <span className="tabular-nums">{showCompletionDate ? `Fin · ${formatDateTime(req.completedAt)}` : formatDateTime(req.createdAt)}</span>
             {hasTotal && (
               <span className="inline-flex items-center gap-1.5 font-medium tabular-nums text-[var(--brand-solid)]">
-                {formatEuros(req.estimate.total)}
+                {officialQuote(req) ? '' : '≈ '}{formatEuros(amount)}
                 {req.paid && <span className="inline-flex items-center gap-0.5 text-emerald-700">
                   <Check className="h-3.5 w-3.5" aria-hidden="true" /> {paymentMethodLabel(req.paymentMethod) ?? 'payé'}
                 </span>}

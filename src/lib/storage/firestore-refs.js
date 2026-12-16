@@ -9,6 +9,7 @@ export const photoRef = (id) => doc(db, 'requests', id, 'photos', 'completion');
 export const messagesRef = (id) => collection(db, 'requests', id, 'messages');
 export const statusHistoryRef = (id) => collection(db, 'requests', id, 'statusHistory');
 export const notificationDeliveryRef = (id) => collection(db, 'requests', id, 'notificationDelivery');
+export const ownerAlertsRef = (id) => collection(db, 'requests', id, 'ownerAlerts');
 export const printRecipeRef = (id) => doc(db, 'requests', id, 'printRecipes', 'settings');
 export const feedbackRef = (id) => doc(db, 'requests', id, 'feedback', 'print');
 export const publicReviewRef = (id) => doc(db, 'publicReviews', id);

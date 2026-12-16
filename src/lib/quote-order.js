@@ -1,11 +1,24 @@
 export const PICKUP_METHOD = 'Remise en main propre';
 export const PAYMENT_TIMING = 'Paiement lors de la remise de la pièce';
 
+// Les devis historiques portent source: 'quote' dans estimate. Une estimation
+// proposée par le demandeur reste indicative, quel que soit le statut.
+export function officialQuote(request) {
+  if (!request) return null;
+  if (Object.hasOwn(request, 'quote')) return request.quote;
+  return request.status !== 'pending' && request.estimate?.source === 'quote' ? request.estimate : null;
+}
+
+export function printEstimate(request) {
+  const estimate = request?.estimate;
+  return officialQuote(request) ?? (estimate?.source === 'quote' ? null : estimate ?? null);
+}
+
 export function quoteSubmissionPatch(quote, now) {
   const paid = quote?.total > 0;
   return {
     status: paid ? 'quoted' : 'accepted',
-    estimate: quote ?? null,
+    quote: quote ?? null,
     quotedAt: paid ? now : null,
     quoteAcceptance: null,
   };

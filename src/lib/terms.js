@@ -5,7 +5,7 @@
 //     Code de la consommation) ;
 //   - avec SIRET : micro-entreprise. Les factures sont numérotées et les garanties
 //     légales du consommateur s'appliquent.
-// Les textes sont figés dans chaque devis envoyé (`estimate.order`) : le client garde
+// Les textes sont figés dans chaque devis envoyé (`quote.order`) : le client garde
 // les conditions en vigueur au moment de sa commande.
 
 const clean = value => String(value ?? '').trim().replace(/\r\n/g, '\n');

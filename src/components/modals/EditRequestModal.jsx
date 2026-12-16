@@ -1,3 +1,4 @@
+import { officialQuote } from '../../lib/quote-order';
 import { useId, useState } from 'react';
 import { Upload, X } from 'lucide-react';
 import { MAX_REQUEST_FILE_BYTES, MAX_REQUEST_QUANTITY, needsNewQuote, requestChanges } from '../../lib/request-edits';
@@ -20,7 +21,7 @@ export default function EditRequestModal({ request, stockColors, onSave, onClose
   const changes = requestChanges(request, draft);
   const hasChanges = Object.keys(changes).length > 0;
   const repricing = needsNewQuote(changes);
-  const hasQuote = request.status === 'quoted' || request.estimate?.source === 'quote';
+  const hasQuote = request.status === 'quoted' || Boolean(officialQuote(request));
   const willLeaveQueue = request.status === 'accepted' && repricing;
 
   const update = (key, value) => setDraft(current => ({ ...current, [key]: value }));

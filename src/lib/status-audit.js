@@ -1,4 +1,4 @@
-import { batchCompletionPatch } from './batch-progress';
+import { batchCompletionPatch } from './batch-progress.js';
 
 export function statusAuditEntry(current, next, actor, changedAt) {
   if (!next.status || next.status === current.status) return null;

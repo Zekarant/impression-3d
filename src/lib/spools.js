@@ -1,3 +1,4 @@
+import { officialQuote, printEstimate } from './quote-order.js';
 // Logique pure autour du stock de bobines : alerte de stock bas, suggestion de
 // la bobine correspondant à une couleur demandée, et lignes de consommation
 // proposées quand le propriétaire termine une impression.
@@ -132,12 +133,14 @@ export function buildUsageRows(req, spools, { fromQuote = true, planning = false
   const colors = req.colorType === 'multi' && req.colors?.length
     ? req.colors
     : [req.color || null];
-  if (fromQuote && req.estimate?.source === 'quote') {
-    const lines = quotedFilaments(req.estimate, colors);
+  const quote = officialQuote(req);
+  const estimate = printEstimate(req);
+  if (fromQuote && quote) {
+    const lines = quotedFilaments(quote, colors);
     if (lines.length) return quoteUsageRows(lines, colors, spools, req.material, planning);
   }
   const qty = req.quantity || 1;
-  const per = req.estimate?.perFilament;
+  const per = estimate?.perFilament;
   const usePer = Array.isArray(per) && per.filter((g) => g > 0).length === colors.length
     ? per.filter((g) => g > 0)
     : null;
@@ -145,7 +148,7 @@ export function buildUsageRows(req, spools, { fromQuote = true, planning = false
   return colors.map((c, i) => {
     let grams = '';
     if (usePer) grams = usePer[i] * qty;
-    else if (colors.length === 1 && req.estimate?.grams > 0) grams = Number(req.estimate.grams);
+    else if (colors.length === 1 && estimate?.grams > 0) grams = Number(estimate.grams);
     if (!planning && grams !== '') grams = round1(grams);
     return {
       label: c?.name || 'Au choix',
@@ -180,7 +183,7 @@ function plannedUsage(request, spools) {
   const rows = buildUsageRows(request, spools, { planning: true })
     .filter(row => Number.isFinite(row.grams) && row.grams > 0);
   const total = rows.reduce((sum, row) => sum + row.grams, 0);
-  const estimate = request.estimate?.grams;
+  const estimate = printEstimate(request)?.grams;
   const remaining = Number.isFinite(estimate) ? Math.max(0, estimate - total) : 0;
   return { rows, weight: total + remaining, remaining };
 }
@@ -217,7 +220,7 @@ export function buildStockForecast(spools, requests = [], excludeId = null) {
 export function quoteStockWarnings(request, quote, spools, requests = [], forecast) {
   if (!spools.length || !quote) return [];
   const { bySpool } = forecast ?? buildStockForecast(spools, requests, request.id);
-  const { rows, remaining } = plannedUsage({ ...request, estimate: quote }, spools);
+  const { rows, remaining } = plannedUsage({ ...request, quote }, spools);
   const wanted = usageBySpool(rows);
   const warnings = [];
   for (const spool of spools) {

@@ -16,7 +16,7 @@ import { statusAuditEntry } from '../status-audit';
 import { deleteRequestFile } from '../uploads';
 import { uid } from '../utils';
 import {
-  BATCH_LIMIT, feedbackRef, messagesRef, notificationDeliveryRef, photoRef, printRecipeRef,
+  BATCH_LIMIT, feedbackRef, messagesRef, notificationDeliveryRef, ownerAlertsRef, photoRef, printRecipeRef,
   publicQueueRef, publicReviewRef, requestRef, statusHistoryRef,
 } from './firestore-refs';
 import { transactStock } from './firestore-stock';
@@ -125,7 +125,11 @@ async function cleanupCloudRequest(id, action, checkDeadline) {
   // Garder le dossier et son pointeur jusqu'à la fin permet de reprendre en cas d'échec.
   const operations = [deleteRequestFile(request.file), deleteRequestEntries(messagesRef(id))];
   if (action === 'request') {
-    operations.push(deleteRequestEntries(statusHistoryRef(id)), deleteRequestEntries(notificationDeliveryRef(id)));
+    operations.push(
+      deleteRequestEntries(statusHistoryRef(id)),
+      deleteRequestEntries(notificationDeliveryRef(id)),
+      deleteRequestEntries(ownerAlertsRef(id)),
+    );
   }
   const results = await Promise.allSettled(operations);
   const failure = results.find(result => result.status === 'rejected');

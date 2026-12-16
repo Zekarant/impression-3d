@@ -10,7 +10,7 @@ import { materialDensity } from '../../constants/materials';
 import { orderInfo } from '../../constants/order-info';
 import { MODEL_RIGHTS, modelRight, rightsValue } from '../../constants/model-rights';
 import { localDay } from '../../lib/local-date';
-import { formatPickupDate } from '../../lib/quote-order';
+import { formatPickupDate, officialQuote, printEstimate } from '../../lib/quote-order';
 import QuoteDetails from '../request/QuoteDetails';
 import QuoteFilaments from './QuoteFilaments';
 import { quoteFilamentDraft } from '../../lib/quote-filaments';
@@ -23,9 +23,10 @@ const toInput = (n) => (Number.isFinite(n) && n > 0 ? String(n) : '');
 // La plupart des demandes arrivent avec un simple lien, donc sans estimation :
 // c'est ici que le prix devient fiable. Les champs sont préremplis si une
 // estimation existe déjà (G-code, valeurs saisies par le demandeur).
-export default function QuoteModal({ request, pricing, promotions, spools = [], requests = [], onConfirm, onSkip, onClose }) {
+export default function QuoteModal({ request, pricing, promotions, spools = [], requests = [], saving = false, onConfirm, onSkip, onClose }) {
   const modelLink = safeModelLink(request.link);
-  const prev = request.estimate || null;
+  const previousQuote = officialQuote(request);
+  const prev = printEstimate(request);
   const [grams, setGrams] = useState(toInput(prev?.grams));
   const [hours, setHours] = useState(toInput(prev?.hours));
   const [pickupBy, setPickupBy] = useState(prev?.order?.pickupBy ?? '');
@@ -37,7 +38,7 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
   const [importError, setImportError] = useState('');
   const [filaments, setFilaments] = useState(() => quoteFilamentDraft(request));
   const [custom, setCustom] = useState(() => (
-    prev?.source === 'quote' && (prev.adjusted || !(prev.grams > 0 || prev.hours > 0))
+    previousQuote && (prev.adjusted || !(prev.grams > 0 || prev.hours > 0))
       ? String(!(prev.grams > 0 || prev.hours > 0) ? prev.promotion?.originalTotal ?? prev.total : prev.total)
       : ''
   ));
@@ -61,7 +62,9 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
     if (!latest || (latest.total > 0 && (!validPickup || !modelRight(rightsStatus)?.sellable))) return;
     const rights = rightsValue(rightsStatus, credit);
     const withRights = rights ? { ...latest, rights } : latest;
-    onConfirm(latest.total > 0 ? { ...withRights, order: { ...orderInfo, pickupBy } } : withRights);
+    const draft = { grams: Number(grams), hours: Number(hours), override: custom === '' ? null : Number(custom),
+      filaments: rows, imported, rightsStatus, credit, pickupBy, previewTotal: latest.total };
+    onConfirm(draft, latest.total > 0 ? { ...withRights, order: { ...orderInfo, pickupBy } } : withRights);
   }
 
   const importPrintFile = async (event) => {
@@ -103,9 +106,9 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
   };
 
   return (
-    <Modal onClose={onClose} size="lg">
+    <Modal onClose={saving ? undefined : onClose} size="lg">
       <div className="atelier-kicker mb-2">
-        <ThumbsUp className="w-3.5 h-3.5" aria-hidden="true" /> {prev?.source === 'quote' ? 'Modifier le devis' : 'Préparer le devis'}
+        <ThumbsUp className="w-3.5 h-3.5" aria-hidden="true" /> {previousQuote ? 'Modifier le devis' : 'Préparer le devis'}
       </div>
       <h3 className="text-2xl font-semibold tracking-tight text-zinc-900 mb-1">{request.partName}</h3>
       <p className="text-sm text-zinc-500 mb-3">
@@ -221,9 +224,9 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
 
       <div className="flex flex-wrap gap-2 mt-6 justify-end">
         <button onClick={onClose} className="btn btn-secondary">Annuler</button>
-        <button onClick={onSkip} disabled={importing} className="btn btn-secondary">Valider sans prix</button>
+        <button onClick={onSkip} disabled={importing || saving} className="btn btn-secondary">Valider sans prix</button>
         <button onClick={sendQuote}
-          disabled={importing || !quote || (paidQuote && !validPickup) || rightsBlocked} className="btn btn-primary">
+          disabled={saving || importing || !quote || (paidQuote && !validPickup) || rightsBlocked} className="btn btn-primary">
           <ThumbsUp className="w-4 h-4" /> {quote && quote.total === 0 ? 'Valider gratuitement' : 'Envoyer le devis'}
         </button>
       </div>

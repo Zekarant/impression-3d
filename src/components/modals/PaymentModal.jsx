@@ -1,3 +1,4 @@
+import { officialQuote } from '../../lib/quote-order';
 import { useState } from 'react';
 import { Euro } from 'lucide-react';
 import { PAYMENT_METHODS, paidAmount, paymentMethodLabel } from '../../lib/payments';
@@ -11,7 +12,7 @@ export default function PaymentModal({ request, onSave, onClose }) {
   const [method, setMethod] = useState(paymentMethodLabel(request.paymentMethod) ? request.paymentMethod : '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const amount = paidAmount(request) ?? request.estimate?.total;
+  const amount = paidAmount(request) ?? officialQuote(request)?.total;
 
   const save = async (nextMethod) => {
     setSaving(true);

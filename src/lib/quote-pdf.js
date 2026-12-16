@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { materialName } from '../constants/materials.js';
 import { canDownloadQuote, quoteGcodeLines, quoteMeasures, quotePriceLines } from './quote-details.js';
-import { formatPickupDate, PAYMENT_TIMING, PICKUP_METHOD, quoteAcceptanceTime } from './quote-order.js';
+import { formatPickupDate, officialQuote, PAYMENT_TIMING, PICKUP_METHOD, quoteAcceptanceTime } from './quote-order.js';
 import { formatDate, formatEuros } from './utils.js';
 import { paidAmount, paymentMethodLabel } from './payments.js';
 
@@ -159,7 +159,7 @@ function createRequestPdf(request, { receipt = false, invoice = null, total }) {
   }
 
   paragraph(request.partName || 'Pièce à imprimer', 18, INK, 'bold', 8);
-  const credit = request.estimate?.rights?.credit;
+  const credit = officialQuote(request)?.rights?.credit;
   if (credit) paragraph(`Modèle : ${credit}`);
   const client = [request.firstName, request.lastName].filter(Boolean).join(' ');
   if (client) paragraph(client, 11, INK);
@@ -169,7 +169,7 @@ function createRequestPdf(request, { receipt = false, invoice = null, total }) {
   if (Number.isFinite(date) && date > 0) {
     paragraph(`${receipt ? 'Payé le' : 'Émis le'} ${formatDate(date, { day: 'numeric', month: 'long', year: 'numeric' })}`);
   }
-  const order = request.estimate?.order;
+  const order = officialQuote(request)?.order;
   const acceptedAt = quoteAcceptanceTime(request);
   const pickupDate = formatPickupDate(order?.pickupBy);
   if (!receipt && acceptedAt) {
@@ -181,7 +181,7 @@ function createRequestPdf(request, { receipt = false, invoice = null, total }) {
     paragraph(`Mode de paiement : ${paymentMethodLabel(request.paymentMethod) ?? 'Non renseigné'}`, 11, INK);
     y += 5;
   } else {
-    const quote = request.estimate;
+    const quote = officialQuote(request);
     const prices = quotePriceLines(quote).map(row => ({
       ...row,
       value: `${row.signed && row.amount > 0 ? '+' : ''}${formatEuros(row.amount)}`,
@@ -219,8 +219,9 @@ function createRequestPdf(request, { receipt = false, invoice = null, total }) {
 }
 
 export function createQuotePdf(request) {
-  if (!canDownloadQuote(request.estimate)) throw new TypeError('Devis indisponible');
-  return createRequestPdf(request, { total: request.estimate.total });
+  const quote = officialQuote(request);
+  if (!canDownloadQuote(quote)) throw new TypeError('Devis indisponible');
+  return createRequestPdf(request, { total: quote.total });
 }
 
 export function createReceiptPdf(request) {

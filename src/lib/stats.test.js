@@ -71,9 +71,9 @@ describe('computeStats', () => {
     expect(s.coverage).toMatchObject({ grams: 2, gramsMeasured: 1 });
   });
 
-  it('revenus : seulement les estimations, avec le nombre de demandes concernées', () => {
+  it('revenus : seuls les devis et paiements comptent', () => {
     const s = computeStats([
-      req({ estimate: { total: 4.5 } }), req({ estimate: { total: 5.25 } }), req({}),
+      req({ quote: { total: 4.5 } }), req({ estimate: { source: 'quote', total: 5.25 } }), req({ estimate: { total: 15 } }),
       req({ status: 'accepted', estimate: { total: 100 } }), // pas encore terminée : ignorée
     ], NOW);
     expect(s.revenue).toBe(9.75);
@@ -83,7 +83,7 @@ describe('computeStats', () => {
   it('paiement : encaissé (paid) séparé du reste à encaisser', () => {
     const s = computeStats([
       req({ estimate: { total: 4.5 }, paid: true }),
-      req({ estimate: { total: 5.25 } }),
+      req({ quote: { total: 5.25 } }),
       req({ estimate: { total: 10 }, paid: true }),
     ], NOW);
     expect(s.paidRevenue).toBe(14.5);
@@ -145,7 +145,7 @@ describe('computeStats', () => {
     const s = computeStats([
       req({ createdAt: ts(8, 21), printStartedAt: ts(9, 21), completedAt: ts(10), paid: true,
         paidAt: ts(11), paidAmount: 15, estimate: { grams: 20, total: 15 } }),
-      req({ createdAt: ts(9, 23, 59, 59), completedAt: ts(10, 23, 59, 59), estimate: { grams: 5, hours: 2, total: 10 } }),
+      req({ createdAt: ts(9, 23, 59, 59), completedAt: ts(10, 23, 59, 59), quote: { grams: 5, hours: 2, total: 10 } }),
       req({ completedAt: ts(9, 23, 59, 59), paid: true, paidAt: ts(10, 4), paidAmount: 27, estimate: { grams: 99, total: 125 } }),
       req({ completedAt: ts(11), estimate: { grams: 99, total: 99 } }),
       req({ status: 'pending', createdAt: ts(10, 14) }),

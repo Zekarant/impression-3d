@@ -8,7 +8,7 @@ import { formatDate, formatDateTime, formatEuros, cls } from '../../lib/utils';
 import { canEditRequest } from '../../lib/request-edits';
 import { batchQuantity, printedQuantity } from '../../lib/batch-progress';
 import { canDownloadQuote } from '../../lib/quote-details';
-import { formatPickupDate, PAYMENT_TIMING, PICKUP_METHOD, quoteAcceptanceTime } from '../../lib/quote-order';
+import { formatPickupDate, officialQuote, PAYMENT_TIMING, PICKUP_METHOD, quoteAcceptanceTime } from '../../lib/quote-order';
 import { paidAmount, paymentMethodLabel } from '../../lib/payments';
 import Field from '../ui/Field';
 import EmptyState from '../ui/EmptyState';
@@ -27,7 +27,7 @@ import NotificationPrompt from '../auth/NotificationPrompt';
 import { useReviewReminders } from '../../hooks/useReviewReminders';
 
 function OrderSummary({ request }) {
-  const order = request.estimate?.order;
+  const order = officialQuote(request)?.order;
   const pickupDate = formatPickupDate(order?.pickupBy);
   const acceptedAt = quoteAcceptanceTime(request);
   const quantity = request.quantity ?? 1;
@@ -191,9 +191,10 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
   const isQuoted = req.status === 'quoted';
   const isReady = req.status === 'completed';
   const isPickedUp = req.status === 'picked_up';
-  const hasTotal = Number.isFinite(req.estimate?.total);
-  const hasQuote = hasTotal && req.estimate.source === 'quote';
-  const paidQuote = hasQuote && req.estimate.total > 0;
+  const quote = officialQuote(req);
+  const hasQuote = Number.isFinite(quote?.total);
+  const hasEstimate = Number.isFinite(req.estimate?.total) && req.estimate.source !== 'quote';
+  const paidQuote = hasQuote && quote.total > 0;
   // Pour un devis, « Refuser » annule déjà la demande.
   const canChange = printedQuantity(req) === 0;
   const showCancelLink = Boolean(onCancel) && canChange && (isPending || req.status === 'accepted');
@@ -202,10 +203,10 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
   const isMulti = req.colorType === 'multi' && Array.isArray(req.colors) && req.colors.length > 0;
   const received = paidAmount(req);
   const paymentMethod = paymentMethodLabel(req.paymentMethod);
-  const showPayment = (isReady || isPickedUp) && (received !== null || req.estimate?.total > 0);
+  const showPayment = (isReady || isPickedUp) && (received !== null || paidQuote);
   const paymentText = showPayment && (
     <p className={cls('text-sm font-mono', req.paid ? 'text-emerald-700' : 'text-amber-700')}>
-      {req.paid ? ['Payé', formatEuros(received), paymentMethod].filter(Boolean).join(' · ') : `À régler · ${formatEuros(req.estimate.total)}`}
+      {req.paid ? ['Payé', formatEuros(received), paymentMethod].filter(Boolean).join(' · ') : `À régler · ${formatEuros(quote.total)}`}
     </p>
   );
 
@@ -222,7 +223,7 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
     <div className="mt-3">
       {paidQuote ? (
         <p className="mb-2 text-sm text-stone-700">
-          Total à régler lors de la remise <strong>{formatEuros(req.estimate.total)}</strong>.{' '}
+          Total à régler lors de la remise <strong>{formatEuros(quote.total)}</strong>.{' '}
           <a className="underline underline-offset-2" href={VIEW_LINKS.orderInfo} target="_blank" rel="noopener">
             Modalités de commande (nouvel onglet)
           </a>
@@ -278,10 +279,10 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
         )}
 
         {isQuoted && (hasQuote
-          ? <QuoteDetails quote={req.estimate} title={quoteTitle}>
+          ? <QuoteDetails quote={quote} title={quoteTitle}>
               {paidQuote && <OrderSummary request={req} />}
               {quoteActions}
-              {canDownloadQuote(req.estimate) && <RequestPdfButton request={req} />}
+              {canDownloadQuote(quote) && <RequestPdfButton request={req} />}
             </QuoteDetails>
           : <InfoBlock tone="amber" label={quoteTitle}>Le devis est en attente de confirmation.</InfoBlock>)}
 
@@ -317,15 +318,15 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
         <BatchProgress request={req} />
         {req.status === 'printing' && <PrintProgress req={req} timeOnly={batchQuantity(req) > 1} />}
 
-        {hasTotal && (!isQuoted || !hasQuote) && (hasQuote ? (
-            <QuoteDetails quote={req.estimate} title={quoteTitle}>
-              {paidQuote && (req.estimate.order || quoteAcceptanceTime(req)) && (
+        {(hasQuote ? !isQuoted : hasEstimate) && (hasQuote ? (
+            <QuoteDetails quote={quote} title={quoteTitle}>
+              {paidQuote && (quote.order || quoteAcceptanceTime(req)) && (
                 <>
                   <OrderSummary request={req} />
                   {req.status === 'accepted' && <p className="mt-2 text-sm text-stone-700">{PAYMENT_TIMING}.</p>}
                 </>
               )}
-              {canDownloadQuote(req.estimate) && <RequestPdfButton request={req} />}
+              {canDownloadQuote(quote) && <RequestPdfButton request={req} />}
               {showCancelLink && (
                 <div className="text-xs text-zinc-500 mt-2">
                   Tu peux encore annuler ta demande tant que l'impression n'a pas commencé.

@@ -389,6 +389,23 @@ La page **Modalités de commande** affiche les conditions de vente et les mentio
 - **Livre des recettes** : **Admin → Historique → Livre des recettes** exporte un encaissement par ligne, trié par date de paiement.
 - **Droits sur le modèle** : avant un devis payant, le propriétaire indique la licence du modèle dans la fenêtre du devis. Un modèle dont la vente est interdite bloque l’envoi. L’auteur à citer apparaît sur le devis et la facture.
 
+## Devis officiels en mode cloud
+
+Le formulaire conserve une estimation indicative. À l’envoi d’un devis, la route
+[api/quote.js](api/quote.js) contrôle le jeton Firebase de l’admin, relit la demande et les tarifs,
+puis calcule et enregistre le devis avec le statut, le journal et la file publique.
+
+Avant de déployer ce parcours sur Vercel, crée un compte de service dédié dans le
+projet Google Cloud de Firebase, avec le rôle **Cloud Datastore User**.
+Renseigne son JSON dans une variable serveur sensible **FIREBASE_QUOTE_SERVICE_ACCOUNT**
+sur Vercel, sans préfixe public. L’ID du projet doit correspondre à
+VITE_FIREBASE_PROJECT_ID. VITE_ADMIN_EMAILS reste la liste des comptes vérifiés
+autorisés à envoyer un devis. Le mode local calcule ses devis sur l’appareil.
+
+Publie les nouvelles règles Firestore avec le déploiement. Elles protègent le
+devis officiel des écritures directes du navigateur et conservent la lecture des
+anciens devis.
+
 ## Notifications Discord/Slack en mode cloud (Vercel)
 
 En mode cloud, l'URL du webhook reste **secrète côté serveur**. La route [`api/notify.js`](api/notify.js) vérifie le jeton Firebase et la demande avant d’envoyer un libellé générique et un lien vers l’administration. Le lien utilise `APP_URL` si elle est renseignée, puis le domaine de production fourni par Vercel. Pour ce projet, le domaine par défaut est `impression-3d.vercel.app`.
@@ -403,7 +420,7 @@ La même route gère aussi le devis (mode cloud) :
 | Événement | Qui l'envoie | Effet |
 |---|---|---|
 | `quote_sent` | le propriétaire, en envoyant un prix | **push** vers « Mes demandes » |
-| `quote_answered` | le demandeur, en acceptant/refusant | **alerte Discord/Slack** au propriétaire (une seule par réponse, au mieux) |
+| `quote_answered` | le demandeur, en acceptant/refusant | **alerte Discord/Slack** au propriétaire (une seule par réponse) |
 | `printing` | le propriétaire, en lançant l’impression | **push « impression lancée »** |
 | `ready` | le propriétaire, en passant une demande à « Terminé » | **push « ta pièce est prête »** |
 | `rejected` | le propriétaire, en refusant une demande | **push** de suivi du refus |
@@ -413,6 +430,20 @@ La même route gère aussi le devis (mode cloud) :
 En production, laisse `GMAIL_NOTIFICATIONS_ENABLED` à `false` ou absente. Pour désactiver aussi Gmail sur une ancienne version déployée, retire `GMAIL_USER`, `GMAIL_APP_PASSWORD` et son ancien alias `GMAIL_APP_PASWWORD` si présent, puis redéploie. Le devis reste accessible dans « Mes demandes ». Configure `VITE_ADMIN_EMAILS` pour permettre au propriétaire de déclencher les notifications push.
 
 Sans `WEBHOOK_URL`, les alertes Discord/Slack du mode cloud sont désactivées. En développement (`npm run dev`), `/api/notify` n'existe pas : utilise `vercel dev` pour la tester. La configuration se fait avec la variable serveur WEBHOOK_URL.
+
+Les alertes déclenchées par le demandeur (`new`, `quote_answered`, `feedback`) sont réservées dans `requests/{id}/ownerAlerts` avant l’envoi : le demandeur ne peut ni modifier ni supprimer ce document, donc une même alerte ne part qu’une fois, même si plusieurs instances Vercel reçoivent l’appel. Si le webhook échoue, l’alerte n’est pas renvoyée ; la demande reste visible dans l’administration.
+
+## App Check (anti-robots)
+
+App Check vérifie que les appels à Firestore et aux routes `api/` viennent bien de l’application, et pas d’un script. Le code est prêt mais reste éteint tant que la clé de site n’est pas renseignée.
+
+1. Console Google Cloud → reCAPTCHA Enterprise → crée une clé de site **Web** pour ton domaine Vercel (et `localhost` si besoin).
+2. Console Firebase → App Check → Applications → ton application Web → fournisseur **reCAPTCHA Enterprise**, avec cette clé.
+3. Vercel : `VITE_FIREBASE_APPCHECK_SITE_KEY` = la clé de site, puis redéploie.
+4. En local : ajoute un jeton de debug dans la console Firebase (App Check → ⋯ → Gérer les jetons de debug) et mets-le dans `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN` de ton `.env.local`.
+5. Surveille les métriques App Check quelques jours. Quand presque toutes les requêtes sont vérifiées, clique sur **Imposer** pour Cloud Firestore, puis ajoute `APPCHECK_ENFORCED=true` dans Vercel pour que `api/quote` exige aussi le jeton.
+
+`api/notify` transmet le jeton App Check du navigateur à Firestore : une fois App Check imposé, un appel sans jeton valide est refusé par Firestore.
 
 ## Stack
 

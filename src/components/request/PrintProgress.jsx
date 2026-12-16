@@ -3,6 +3,7 @@
 // durée estimée (estimate.hours, sinon durée par défaut). Se rafraîchit chaque
 // minute. Les mesures de la K2 sont affichées séparément dans l’administration.
 
+import { printEstimate } from '../../lib/quote-order';
 import { useEffect, useState } from 'react';
 import { Loader } from 'lucide-react';
 import { itemHours } from '../../lib/schedule';
@@ -18,7 +19,7 @@ export default function PrintProgress({ req, showEstimateLabel = false, timeOnly
 
   if (req.status !== 'printing') return null;
 
-  const hours = req.durationHours ?? req.estimate?.hours;
+  const hours = req.durationHours ?? printEstimate(req)?.hours;
   const hasEstimate = typeof hours === 'number' && hours > 0;
   const totalMs = itemHours(req) * 3600000;
   const start = req.printStartedAt || now;

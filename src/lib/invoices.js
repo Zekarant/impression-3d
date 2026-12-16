@@ -1,3 +1,4 @@
+import { officialQuote } from './quote-order.js';
 // Factures de la micro-entreprise.
 //
 // Une facture est émise quand le propriétaire enregistre le paiement, et seulement
@@ -19,7 +20,7 @@ export function canIssueInvoice(request, seller) {
 }
 
 export function invoiceDesignation(request) {
-  const credit = request.estimate?.rights?.credit;
+  const credit = officialQuote(request)?.rights?.credit;
   return [
     ['Impression 3D', request.partName || 'Pièce imprimée', materialName(request.material)].filter(Boolean).join(' · '),
     credit && `Modèle : ${credit}`,

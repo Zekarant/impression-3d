@@ -50,7 +50,7 @@ describe('factures', () => {
   });
 
   it('cite l’auteur du modèle quand la licence le demande', () => {
-    const request = { ...paid, estimate: { rights: rightsValue('free', ' « Clip » par Alex, CC BY ') } };
+    const request = { ...paid, quote: { rights: rightsValue('free', ' « Clip » par Alex, CC BY ') } };
     expect(nextInvoice(undefined, request, pro).invoice.designation).toMatch(/Modèle : « Clip » par Alex, CC BY$/);
     expect(rightsValue('original', 'ignoré')).toEqual({ status: 'original', credit: null });
     expect(rightsValue('inconnu')).toBeNull();

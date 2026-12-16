@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { assertPaymentVersion, canManagePayment, paidAmount, paymentMethodLabel, paymentPatch } from './payments';
 
-const request = { status: 'completed', estimate: { total: 3.87 } };
+const request = { status: 'completed', quote: { total: 3.87 }, estimate: { total: 1 } };
 
 describe('paiement d’une demande', () => {
   it('enregistre ensemble le mode, la date et le montant encaissé', () => {
@@ -33,8 +33,9 @@ describe('paiement d’une demande', () => {
 
   it('ne propose pas de paiement pour une demande gratuite ou encore en file', () => {
     expect(paidAmount(request)).toBeNull();
-    expect(canManagePayment({ ...request, estimate: { total: 0 } })).toBe(false);
+    expect(canManagePayment({ ...request, quote: { total: 0 } })).toBe(false);
     expect(canManagePayment({ ...request, status: 'accepted' })).toBe(false);
+    expect(canManagePayment({ ...request, quote: null })).toBe(false);
     expect(() => paymentPatch(request, 'unknown', 100)).toThrow('Choisis un mode');
   });
 });

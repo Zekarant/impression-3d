@@ -1,3 +1,4 @@
+import { officialQuote } from '../lib/quote-order';
 import { useEffect, useRef } from 'react';
 import { notify } from '../lib/notifications';
 import { hasWebPush } from '../lib/web-push';
@@ -43,8 +44,9 @@ export function useStatusNotifications(requests, user) {
           && !(prev === 'quoted' && curr === 'accepted')) {
         const statusLabel = STATUSES[curr]?.label || curr;
         // Devis : le prix proposé est dans la notification, le demandeur doit répondre.
-        const body = curr === 'quoted' && req?.estimate?.total != null
-          ? `Prix proposé : ${formatEuros(req.estimate.total)} · ouvre « Mes demandes » pour accepter ou refuser`
+        const quote = officialQuote(req);
+        const body = curr === 'quoted' && quote?.total != null
+          ? `Prix proposé : ${formatEuros(quote.total)} · ouvre « Mes demandes » pour accepter ou refuser`
           : `Nouveau statut : ${statusLabel}`;
         // Ces statuts arrivent déjà par push (voir api/notify) : pas de doublon.
         if (!(hasWebPush(user.uid) && ['quoted', 'printing', 'completed', 'rejected', 'picked_up'].includes(curr))) {

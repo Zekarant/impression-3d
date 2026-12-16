@@ -32,6 +32,7 @@ import AuthGate from './components/auth/AuthGate';
 import PinModal from './components/modals/PinModal';
 import NotificationsModal from './components/modals/NotificationsModal';
 import { isAdminEmail, ADMIN_WHITELIST_ENABLED } from './constants/admin';
+import { appCheckHeaders } from './firebase/config';
 import { getAdminSection, getCurrentView, VIEW_LINKS } from './constants/views';
 import AdminGate from './components/auth/AdminGate';
 
@@ -108,6 +109,7 @@ export default function PrintQueueApp() {
   const [showSettings, setShowSettings] = useState(false);
   const [printOutcome, setPrintOutcome] = useState(null);
   const [quoteSource, setQuoteSource] = useState(null);
+  const [savingQuote, setSavingQuote] = useState(false);
   const [paymentSource, setPaymentSource] = useState(null);
   const [editSource, setEditSource] = useState(null);
   const [cancellingId, setCancellingId] = useState(null);
@@ -233,22 +235,51 @@ export default function PrintQueueApp() {
     }
   };
 
-  // `quote` : devis { total, grams, hours, source: 'quote', … } ou null (validation sans prix).
-  const acceptRequest = async (quote) => {
+  const acceptRequest = async (draft, localQuote = null) => {
+    if (!quoteSource || savingQuote) return;
     const id = quoteSource.id;
-    setQuoteSource(null);
+    setSavingQuote(true);
     try {
-      // Avec un prix > 0 : le demandeur doit l'accepter avant d'entrer en file (« quoted »).
-      // Sans prix ou gratuit (0 €) : rien à accepter, la demande est validée directement.
-      const paid = quote && quote.total > 0;
-      await updateRequest(id, quoteSubmissionPatch(quote, Date.now()), quoteSource);
-      if (paid) notifyServerEvent(id, 'quote_sent');
-      showToast(paid
-        ? `Devis disponible · ${formatEuros(quote.total)}, en attente de réponse`
-        : quote ? 'Demande validée · gratuit' : 'Demande validée');
-    } catch (e) {
-      console.error('Échec de la validation:', e);
-      showToast(e.code === 'request-changed' ? e.message : "Échec de l'enregistrement, réessaie.", 'error');
+      let status;
+      let total;
+      if (auth.enabled) {
+        const response = await fetch('/api/quote', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + await auth.user.getIdToken(),
+            ...await appCheckHeaders(),
+          },
+          body: JSON.stringify({ requestId: id, draft, expected: {
+            status: quoteSource.status, editVersion: quoteSource.editVersion ?? 0, quotedAt: quoteSource.quotedAt ?? null,
+          } }),
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !['quoted', 'accepted'].includes(result?.status)) {
+          throw Object.assign(new Error('quote-write-failed'), { code: result?.error });
+        }
+        ({ status, total } = result);
+      } else {
+        const patch = quoteSubmissionPatch(localQuote, Date.now());
+        await updateRequest(id, patch, quoteSource);
+        status = patch.status;
+        total = localQuote?.total;
+      }
+      setQuoteSource(null);
+      if (status === 'quoted') notifyServerEvent(id, 'quote_sent');
+      showToast(status === 'quoted' ? 'Devis disponible · ' + formatEuros(total) + ', en attente de réponse'
+        : draft ? 'Demande validée · gratuit' : 'Demande validée');
+    } catch (error) {
+      const messages = {
+        'request-changed': 'La demande a changé. Rouvre-la avant d’envoyer le devis.',
+        'quote-price-changed': 'Le prix a changé. Rouvre le devis pour vérifier le nouveau total.',
+        'quote-service-not-configured': 'Le service de devis doit être configuré sur le serveur.',
+        'invalid-quantity': 'La quantité doit être un nombre entier entre 1 et 1 000.',
+        'invalid-quote': 'Vérifie les mesures, le prix et les conditions du devis.',
+      };
+      showToast(messages[error.code] ?? 'Impossible d’enregistrer le devis. Réessaie.', 'error');
+    } finally {
+      setSavingQuote(false);
     }
   };
 
@@ -536,6 +567,7 @@ export default function PrintQueueApp() {
           promotions={promotions}
           spools={spools}
           requests={data.requests}
+          saving={savingQuote}
           onConfirm={acceptRequest}
           onSkip={() => acceptRequest(null)}
           onClose={() => setQuoteSource(null)}

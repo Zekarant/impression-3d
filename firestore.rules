@@ -40,7 +40,81 @@ service cloud.firestore {
         && validModelLink(d.link)
         && validRequestFile(d.get('file', null))
         && validRepeatSource(d)
-        && d.quantity is number && d.quantity >= 1 && d.quantity <= 1000;
+        && validIndicativeEstimate(d.get('estimate', null))
+        && validQuantity(d.quantity);
+    }
+
+    function validQuantity(value) {
+      return value is int && value >= 1 && value <= 1000;
+    }
+
+    // Estimation indicative calculée par le navigateur du demandeur : elle n'est
+    // jamais un prix dû, mais son montant reste borné pour ne rien afficher d'absurde.
+    function validIndicativeEstimate(estimate) {
+      return estimate == null || (estimate is map
+        && estimate.keys().hasOnly(['total', 'grams', 'hours', 'source', 'promotion', 'perFilament'])
+        && estimate.get('source', null) in [null, 'volume', 'gcode', 'manual']
+        && (estimate.get('total', null) == null
+          || (estimate.total is number && estimate.total >= 0 && estimate.total <= 10000)));
+    }
+
+    // Prix officiel publié par api/quote (ou, pour les anciennes demandes, le devis
+    // rangé dans `estimate` avec la source « quote »). Même logique que officialQuote().
+    function officialTotal(d) {
+      return 'quote' in d
+        ? (d.quote is map ? d.quote.get('total', null) : null)
+        : (d.status != 'pending' && d.get('estimate', null) is map
+          && d.estimate.get('source', null) == 'quote' ? d.estimate.get('total', null) : null);
+    }
+
+    // Seul le propriétaire marque un paiement (aucun prestataire en ligne). Le montant
+    // encaissé doit être celui du devis officiel, sur une pièce terminée ou retirée.
+    // Un paiement déjà enregistré garde son montant quand on change seulement le mode.
+    function validPaymentChange(before, after) {
+      let fields = after.diff(before).affectedKeys();
+      let total = officialTotal(before);
+      return !fields.hasAny(['paid', 'paidAt', 'paymentMethod', 'paidAmount'])
+        || (after.get('paid', false) == false && after.get('paidAt', null) == null
+          && after.get('paymentMethod', null) == null && after.get('paidAmount', null) == null)
+        || (after.get('paid', false) == true
+          && after.status in ['completed', 'picked_up']
+          && after.get('paymentMethod', null) in ['cash', 'transfer', 'card', 'other']
+          && after.get('paidAmount', null) is number && after.paidAmount > 0
+          && ((total is number && after.paidAmount == total)
+            || (before.get('paid', false) == true && after.paidAmount == before.get('paidAmount', null))));
+    }
+
+    function adminCanCreateRequest() {
+      let d = request.resource.data;
+      // Uniquement pour la migration existante depuis queue/main. La voie
+      // normale de création n’est habilitée à fournir aucun devis.
+      return isAdmin() && !d.keys().hasAny(['quote']) && validQuantity(d.get('quantity', 1))
+        && ((d.status != 'quoted' && validIndicativeEstimate(d.get('estimate', null))
+              && d.get('quotedAt', null) == null)
+          || (exists(/databases/$(database)/documents/queue/main)
+            && !exists(/databases/$(database)/documents/config/migration)));
+    }
+
+    function adminCanUpdateRequest() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let fields = after.diff(before).affectedKeys();
+      return isAdmin()
+        && !fields.hasAny(['quote', 'estimate', 'quotedAt', 'quoteAcceptance'])
+        && validPaymentChange(before, after)
+        && (after.status != 'quoted' || before.status == 'quoted')
+        && (!fields.hasAny(['quantity']) || (before.status == 'pending' && validQuantity(after.quantity)));
+    }
+
+    function quoteFor(d) {
+      let legacy = d.get('estimate', null);
+      return d.get('quote', legacy is map && legacy.get('source', null) == 'quote' ? legacy : null);
+    }
+
+    function measuresFor(d) {
+      let quote = quoteFor(d);
+      let estimate = d.get('estimate', null);
+      return quote is map ? quote : (estimate is map && estimate.get('source', null) != 'quote' ? estimate : null);
     }
 
     function validRepeatSource(data) {
@@ -84,7 +158,7 @@ service cloud.firestore {
       let before = resource.data;
       let after = request.resource.data;
       let acceptance = after.get('quoteAcceptance', null);
-      let estimate = before.get('estimate', null);
+      let quote = quoteFor(before);
       let changes = after.diff(before).affectedKeys();
       return signedIn()
         && before.ownerUid == request.auth.uid
@@ -94,7 +168,7 @@ service cloud.firestore {
           ? acceptance is map && acceptance.keys().hasOnly(['quotedAt', 'acceptedAt'])
             && before.get('quotedAt', null) is number && acceptance.quotedAt == before.quotedAt
             && acceptance.acceptedAt == request.time
-          : !(estimate is map && estimate.get('order', null) is map));
+          : !before.keys().hasAny(['quote']) && !(quote is map && quote.get('order', null) is map));
     }
 
     function validEditColor(color) {
@@ -126,17 +200,18 @@ service cloud.firestore {
         && before.status in ['pending', 'quoted', 'accepted']
         && before.get('printedQuantity', 0) == 0
         && fields.hasOnly(['file', 'link', 'quantity', 'colorType', 'color', 'colors',
-          'editVersion', 'estimate', 'volumeCm3', 'quotedAt', 'status', 'lastStatusChangeId'])
+          'editVersion', 'estimate', 'quote', 'quoteAcceptance', 'volumeCm3', 'quotedAt', 'status', 'lastStatusChangeId'])
         && (repricing || fields.hasAny(['color']))
         && after.editVersion is int && after.editVersion == before.get('editVersion', 0) + 1
         && (!fields.hasAny(['file']) || validRequestFile(after.get('file', null)))
         && (!fields.hasAny(['link']) || validModelLink(after.link))
-        && (!fields.hasAny(['quantity']) || (after.quantity is int && after.quantity >= 1 && after.quantity <= 1000))
+        && (!fields.hasAny(['quantity']) || validQuantity(after.quantity))
         && (!fields.hasAny(['color', 'colors', 'colorType']) || validEditColors(after))
         && (repricing
           ? (after.status == 'pending' && after.get('estimate', null) == null
+            && after.get('quote', null) == null && after.get('quoteAcceptance', null) == null
             && after.get('volumeCm3', null) == null && after.get('quotedAt', null) == null)
-          : !fields.hasAny(['status', 'estimate', 'volumeCm3', 'quotedAt']));
+          : !fields.hasAny(['status', 'estimate', 'quote', 'quoteAcceptance', 'volumeCm3', 'quotedAt']));
     }
 
     // ---------- File d'attente ----------
@@ -260,7 +335,7 @@ service cloud.firestore {
         && summary.status in ['pending', 'quoted', 'accepted', 'printing', 'completed', 'picked_up', 'rejected', 'cancelled']
         && summary.status == original.status
         && summary.order == publicOrder(original.get('order', null))
-        && summary.durationHours == publicHours(original, original.get('estimate', null))
+        && summary.durationHours == publicHours(original, measuresFor(original))
         && summary.printStartedAt == publicStart(original, original.get('printStartedAt', null))
         && summary.get('urgent', false) == (original.status in ['accepted', 'printing']
           && original.get('urgent', false) == true);
@@ -291,9 +366,9 @@ service cloud.firestore {
     // Les détails d'une demande sont accessibles à son auteur et au propriétaire.
     match /requests/{requestId} {
       allow read: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
-      allow create: if isAdmin() || (signedIn() && isValidNewRequest(requestId)
+      allow create: if adminCanCreateRequest() || (signedIn() && isValidNewRequest(requestId)
         && matchesQueueEntry(getAfter(queuePath(requestId)).data, request.resource.data));
-      allow update: if (isAdmin() || ((isOwnerCancel() || isQuoteAccept() || isOwnerEdit())
+      allow update: if (adminCanUpdateRequest() || ((isOwnerCancel() || isQuoteAccept() || isOwnerEdit())
         && matchesQueueEntry(getAfter(queuePath(requestId)).data, request.resource.data))
         || isRequesterMessageUpdate(requestId))
         && hasStatusAudit(requestId) && validBatchProgress() && canUpdateDuringCleanup();
@@ -336,6 +411,19 @@ service cloud.firestore {
 
         allow read: if isAdmin();
         allow create, update: if isAdmin() && get(requestPath(requestId)).data.get('retentionCleanup', null) == null && validDelivery();
+        allow delete: if canCleanEntries(requestId, false);
+      }
+
+      // Alertes envoyées au propriétaire (webhook) à l'initiative du demandeur.
+      // api/notify réserve chaque alerte en créant ce document avec le jeton du
+      // demandeur : il ne peut ni le modifier ni le supprimer, donc une même
+      // alerte ne part qu'une fois, quelle que soit l'instance serveur.
+      match /ownerAlerts/{alertId} {
+        allow read: if isAdmin() || ownsRequest(requestId);
+        allow create: if ownsRequest(requestId)
+          && request.resource.data.keys().hasOnly(['event'])
+          && request.resource.data.event in ['new', 'quote_answered', 'feedback']
+          && alertId.matches('^' + request.resource.data.event + '(-[0-9A-Za-z_]{1,40}){0,2}$');
         allow delete: if canCleanEntries(requestId, false);
       }
 

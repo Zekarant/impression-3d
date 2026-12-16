@@ -306,6 +306,8 @@ describe('requests', () => {
     await assertFails(writeRequest(ada(), newRequest({ description: 'x'.repeat(5001) })));
     await assertFails(writeRequest(ada(), newRequest({ partName: 'x'.repeat(201) })));
     await assertFails(writeRequest(ada(), newRequest({ quantity: 0 })));
+    await assertFails(writeRequest(ada(), newRequest({ quantity: 1.5 })));
+    await assertFails(writeRequest(admin(), newRequest({ quantity: 1.5 })));
     await assertFails(writeRequest(ada(), newRequest({ quantity: 1001 })));
     await assertFails(writeRequest(ada(), newRequest({ quantity: '2' })));
   });
@@ -416,9 +418,12 @@ describe('requests', () => {
       await assertFails(updateDoc(ref(bob()), { status: 'cancelled' }));
     });
 
-    it('le propriétaire envoie le devis (pending → quoted)', async () => {
-      await seedRequest();
-      await assertSucceeds(changeRequest(admin(), 'r1', { status: 'quoted', estimate: quote }));
+    it('réserve la publication du devis officiel au serveur', async () => {
+      await seedRequest({ estimate: { total: 1, source: 'volume' } });
+      await assertFails(changeRequest(admin(), 'r1', { status: 'quoted', quote, quotedAt: 150 }));
+      await assertFails(changeRequest(admin(), 'r1', { status: 'quoted', estimate: quote }));
+      await assertFails(writeRequest(ada(), newRequest({ id: 'foreign-quote', quote })));
+      await assertFails(writeRequest(ada(), newRequest({ id: 'legacy-quote', estimate: quote })));
     });
 
     it('l\'auteur ne peut pas s\'auto-envoyer un devis', async () => {
@@ -443,8 +448,57 @@ describe('requests', () => {
     await assertFails(getDoc(doc(anon(), 'requests', 'r1')));
   });
 
+  it('n’encaisse que le montant du devis officiel, sur une pièce terminée', async () => {
+    const quote = { source: 'quote', total: 5.63, hours: 2 };
+    const payment = (over = {}) => ({ paid: true, paidAmount: 5.63, paidAt: 100, paymentMethod: 'cash', ...over });
+    const pay = (id, patch) => updateDoc(doc(admin(), 'requests', id), patch);
+    await seedRequest({ id: 'p1', status: 'completed', quote, quotedAt: 150 });
+    await assertFails(pay('p1', payment({ paidAmount: 0.01 })));
+    await assertFails(pay('p1', payment({ paymentMethod: 'crypto' })));
+    await assertFails(pay('p1', payment({ paidAmount: -5.63 })));
+    await assertSucceeds(pay('p1', payment()));
+    // Changer seulement le mode garde le montant ; annuler remet tout à zéro.
+    await assertSucceeds(pay('p1', payment({ paymentMethod: 'card' })));
+    await assertSucceeds(pay('p1', { paid: false, paidAt: null, paymentMethod: null, paidAmount: null }));
+
+    await seedRequest({ id: 'p2', status: 'accepted', quote, quotedAt: 150 });
+    await assertFails(pay('p2', payment()));
+    // Sans devis officiel, l'estimation du demandeur ne vaut pas montant dû.
+    await seedRequest({ id: 'p3', status: 'completed', estimate: { source: 'volume', total: 5.63 } });
+    await assertFails(pay('p3', payment()));
+  });
+
+  it('borne le montant de l’estimation indicative envoyée par le demandeur', async () => {
+    for (const total of [-1, 10_001, 'gratuit']) {
+      await assertFails(writeRequest(ada(), newRequest({ id: `e${String(total).length}`, estimate: { total, source: 'volume' } })));
+    }
+    await assertSucceeds(writeRequest(ada(), newRequest({ id: 'e_ok', estimate: { total: 12.5, source: 'volume' } })));
+  });
+
   it('le propriétaire peut aussi créer (ex. migration)', async () => {
     await assertSucceeds(setDoc(doc(admin(), 'requests', 'r9'), newRequest({ id: 'r9', status: 'accepted', ownerUid: 'autre' })));
+  });
+});
+
+describe('alertes au propriétaire déclenchées par le demandeur', () => {
+  const alert = (db, id, requestId = 'r1') => doc(db, 'requests', requestId, 'ownerAlerts', id);
+
+  it('le demandeur réserve chaque alerte une seule fois, sans pouvoir la rejouer', async () => {
+    await seedRequest();
+    await assertSucceeds(setDoc(alert(ada(), 'new'), { event: 'new' }));
+    await assertFails(setDoc(alert(ada(), 'new'), { event: 'new' }));
+    await assertFails(deleteDoc(alert(ada(), 'new')));
+    await assertSucceeds(getDoc(alert(ada(), 'new')));
+    await assertSucceeds(setDoc(alert(ada(), 'quote_answered-150-accepted'), { event: 'quote_answered' }));
+  });
+
+  it('refuse les autres utilisateurs et les identifiants ou contenus inattendus', async () => {
+    await seedRequest();
+    await assertFails(setDoc(alert(bob(), 'new'), { event: 'new' }));
+    await assertFails(getDoc(alert(bob(), 'new')));
+    await assertFails(setDoc(alert(ada(), 'new-2'), { event: 'feedback' }));
+    await assertFails(setDoc(alert(ada(), 'ready'), { event: 'ready' }));
+    await assertFails(setDoc(alert(ada(), 'new'), { event: 'new', extra: true }));
   });
 });
 
@@ -474,22 +528,22 @@ describe('journal d’audit des statuts', () => {
     const request = newRequest();
     await seedRequest(request);
     stockContext.db = admin();
-    await storage.updateRequest(request.id, { status: 'quoted', estimate: { total: 5.63 } });
-    stockContext.db = ada();
     await storage.updateRequest(request.id, { status: 'accepted' });
+    stockContext.db = ada();
+    await storage.updateRequest(request.id, { status: 'cancelled' });
     stockContext.db = admin();
     await storage.updateRequest(request.id, { urgent: true });
 
     const history = historyRef(admin(), request.id);
     const entries = (await getDocs(query(history, orderBy('changedAt')))).docs;
     expect(entries.map(entry => entry.data())).toMatchObject([
-      { from: 'pending', to: 'quoted', actorUid: 'uid_admin', actorEmail: ADMIN_EMAIL, actorRole: 'admin' },
-      { from: 'quoted', to: 'accepted', actorUid: 'uid_ada', actorEmail: 'ada@example.com', actorRole: 'requester' },
+      { from: 'pending', to: 'accepted', actorUid: 'uid_admin', actorEmail: ADMIN_EMAIL, actorRole: 'admin' },
+      { from: 'accepted', to: 'cancelled', actorUid: 'uid_ada', actorEmail: 'ada@example.com', actorRole: 'requester' },
     ]);
     expect(entries.every(entry => entry.data().changedAt.toMillis() > 0)).toBe(true);
     const published = (await getDoc(doc(anon(), 'publicQueue', request.id))).data();
     expect(published).not.toHaveProperty('lastStatusChangeId');
-    expect(published.status).toBe('accepted');
+    expect(published.status).toBe('cancelled');
 
     for (const viewer of [ada(), bob(), anon()]) {
       await assertFails(getDocs(historyRef(viewer, request.id)));
@@ -905,6 +959,7 @@ describe('modification d’une demande', () => {
     await assertFails(changeRequest(ada(), 'r1', { color: white, estimate: { total: 1 }, editVersion: 1 }));
     await assertFails(changeRequest(ada(), 'r1', { color: white, paid: true, editVersion: 1 }));
     await assertFails(changeRequest(ada(), 'r1', { ...clearQuote, quantity: 1001 }));
+    await assertFails(changeRequest(ada(), 'r1', { ...clearQuote, quantity: 1.5 }));
     await assertFails(changeRequest(ada(), 'r1', { ...clearQuote, file: { ...replacement, fileId: 'foreign-file' } }));
     await assertFails(changeRequest(bob(), 'r1', { ...clearQuote, quantity: 2 }));
 
@@ -976,6 +1031,19 @@ describe('discussion privée d’une demande', () => {
 });
 
 describe('publicQueue', () => {
+  it('annule le devis officiel lors d’un changement de quantité, sans permettre son remplacement', async () => {
+    const quote = { source: 'quote', total: 5, hours: 2 };
+    const request = newRequest({ status: 'quoted', quote, quotedAt: 150, estimate: { total: 1, source: 'volume' } });
+    await seedRequest(request);
+    await assertFails(changeRequest(admin(), request.id, { quote: { ...quote, total: 1 } }));
+    await assertFails(changeRequest(ada(), request.id, { quote: { ...quote, total: 1 } }));
+    stockContext.db = ada();
+    await storage.editRequest(request, { quantity: 3 });
+    expect((await getDoc(doc(ada(), 'requests', request.id))).data()).toMatchObject({
+      status: 'pending', quantity: 3, quote: null, estimate: null, quotedAt: null, editVersion: 1,
+    });
+  });
+
   it('publie uniquement le statut et les paramètres du délai public', async () => {
     stockContext.db = ada();
     const request = newRequest({ order: 20, estimate: { hours: 2, total: 15 } });
@@ -991,8 +1059,7 @@ describe('publicQueue', () => {
     await assertFails(updateDoc(doc(ada(), 'publicQueue', request.id), { ownerEmail: 'ada@example.com' }));
     await assertFails(updateDoc(doc(admin(), 'publicQueue', request.id), { file: { name: 'modèle.stl' } }));
 
-    stockContext.db = admin();
-    await storage.updateRequest(request.id, { status: 'quoted' });
+    await seedRequest({ ...request, status: 'quoted', quote: { source: 'quote', hours: 2, total: 5 }, quotedAt: 150 });
     stockContext.db = ada();
     await storage.updateRequest(request.id, { status: 'accepted' });
     expect((await getDoc(entry)).data()).toEqual({

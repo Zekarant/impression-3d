@@ -1,4 +1,4 @@
-import { configuredPromotions, priceAfterPromotion } from './promotions';
+import { configuredPromotions, priceAfterPromotion } from './promotions.js';
 
 // Estimation simple du prix d'une pièce imprimée.
 //

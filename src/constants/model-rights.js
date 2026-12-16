@@ -10,7 +10,7 @@ export const MODEL_RIGHTS = {
 
 export const modelRight = status => Object.hasOwn(MODEL_RIGHTS, status) ? MODEL_RIGHTS[status] : null;
 
-// Valeur stockée dans le devis (`estimate.rights`).
+// Valeur stockée dans le devis (`quote.rights`).
 export function rightsValue(status, credit) {
   const right = modelRight(status);
   if (!right) return null;

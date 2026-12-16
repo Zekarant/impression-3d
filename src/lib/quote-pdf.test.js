@@ -26,7 +26,7 @@ const request = {
 
 describe('devis PDF', () => {
   it('efface le prix et la confirmation précédente si le propriétaire valide sans prix', () => {
-    expect(quoteSubmissionPatch(null, 500)).toEqual({ status: 'accepted', estimate: null, quotedAt: null, quoteAcceptance: null });
+    expect(quoteSubmissionPatch(null, 500)).toEqual({ status: 'accepted', quote: null, quotedAt: null, quoteAcceptance: null });
     expect(quoteSubmissionPatch(request.estimate, 500)).toMatchObject({ status: 'quoted', quotedAt: 500, quoteAcceptance: null });
   });
   it('reprend la date de remise, les conditions enregistrées et la confirmation du bon devis', () => {

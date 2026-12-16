@@ -1,3 +1,4 @@
+import { officialQuote, printEstimate } from './quote-order.js';
 // Statistiques du tableau de bord propriétaire, calculées à partir des demandes.
 // Module pur (aucun accès réseau ni DOM) : facile à tester.
 //
@@ -23,7 +24,7 @@ function hoursOf(r) {
   if (Number.isFinite(r.printStartedAt) && r.printStartedAt > 0 && Number.isFinite(r.completedAt) && r.completedAt > r.printStartedAt) {
     return { value: (r.completedAt - r.printStartedAt) / HOUR, measured: true };
   }
-  const h = r.estimate?.hours;
+  const h = printEstimate(r)?.hours;
   return Number.isFinite(h) && h > 0 ? { value: h, measured: false } : null;
 }
 
@@ -32,7 +33,7 @@ function gramsOf(r) {
     const g = totalFilamentGrams(r.filamentUsed);
     if (g > 0) return { value: g, measured: true };
   }
-  const g = r.estimate?.grams;
+  const g = printEstimate(r)?.grams;
   return Number.isFinite(g) && g > 0 ? { value: g, measured: false } : null;
 }
 
@@ -98,9 +99,10 @@ export function computeStats(requests, now = Date.now(), { months = 6, topN = 5,
     const g = gramsOf(r);
     if (h) { hours += h.value; hoursKnown++; if (h.measured) hoursMeasured++; }
     if (g) { grams += g.value; gramsKnown++; if (g.measured) gramsMeasured++; }
-    if (Number.isFinite(r.estimate?.total)) {
-      revenue += r.estimate.total; revenueKnown++;
-      if (!r.paid) unpaidRevenue += r.estimate.total;
+    const total = officialQuote(r)?.total ?? paidAmount(r);
+    if (Number.isFinite(total)) {
+      revenue += total; revenueKnown++;
+      if (!r.paid) unpaidRevenue += total;
     }
     if (r.completedAt && r.createdAt && r.completedAt > r.createdAt) {
       leadSum += r.completedAt - r.createdAt; leadKnown++;

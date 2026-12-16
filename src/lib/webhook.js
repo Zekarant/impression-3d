@@ -3,11 +3,13 @@
 // d'être créée ; la route api/notify vérifie le jeton Firebase et que la
 // demande appartient bien à l'appelant avant d'envoyer quoi que ce soit.
 // `event` : 'new' (défaut), 'quote_sent' (e-mail du devis) ou 'quote_answered'.
+import { appCheckHeaders } from '../firebase/config';
+
 export async function notifyRequestEvent(idToken, requestId, event = 'new', retry) {
   try {
     const response = await fetch('/api/notify', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}`, ...await appCheckHeaders() },
       body: JSON.stringify({ requestId, event, retry }),
     });
     const result = await response.json().catch(() => null);

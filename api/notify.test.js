@@ -226,6 +226,57 @@ describe('api/notify', () => {
     expect(JSON.parse(hook.init.body)).toEqual({ content: `Nouvelle demande d’impression\n${ADMIN_URL}` });
   });
 
+  it('une seule alerte « nouvelle demande », même sur une autre instance serveur', async () => {
+    const journal = new Map();
+    const calls = setupFetch({ journal });
+    expect((await run()).statusCode).toBe(200);
+    const again = await run();
+    expect(again.statusCode).toBe(409);
+    expect(again.body.error).toBe('already_sent');
+    expect(calls.filter(c => c.url === WEBHOOK)).toHaveLength(1);
+    const reservation = calls.find(c => c.url.endsWith('/documents:commit'));
+    expect(reservation.init.headers.Authorization).toBe('Bearer good-token');
+    expect(JSON.parse(reservation.init.body).writes[0]).toMatchObject({
+      update: { name: 'projects/proj/databases/(default)/documents/requests/req_1/ownerAlerts/new',
+        fields: { event: { stringValue: 'new' } } },
+      currentDocument: { exists: false },
+    });
+  });
+
+  it('transmet le jeton App Check du navigateur à Firestore, et rien d’autre', async () => {
+    let calls = setupFetch();
+    await run(mockReq({ headers: { authorization: 'Bearer good-token', 'x-firebase-appcheck': 'app.check-token_1' } }));
+    const firestoreCalls = calls.filter(c => c.url.includes('firestore.googleapis.com'));
+    expect(firestoreCalls.length).toBeGreaterThan(0);
+    for (const call of firestoreCalls) expect(call.init.headers['X-Firebase-AppCheck']).toBe('app.check-token_1');
+
+    calls = setupFetch();
+    await run(mockReq({ headers: { authorization: 'Bearer good-token', 'x-firebase-appcheck': 'bad\r\nheader' } }));
+    expect(calls.find(c => c.url.includes('firestore.googleapis.com')).init.headers).not.toHaveProperty('X-Firebase-AppCheck');
+  });
+
+  it('reconnaît une alerte déjà réservée quand Firestore refuse la réécriture', async () => {
+    const calls = setupFetch();
+    const fetchMock = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      if (String(url).endsWith('/documents:commit')) return { ok: false, status: 403, json: async () => ({}) };
+      if (String(url).endsWith('/ownerAlerts/new')) return { ok: true, json: async () => ({}) };
+      return fetchMock(url, init);
+    }));
+    expect((await run()).statusCode).toBe(409);
+    expect(calls.some(c => c.url === WEBHOOK)).toBe(false);
+  });
+
+  it('se replie sur la mémoire de l’instance si les règles refusent la réservation', async () => {
+    const calls = setupFetch({ journalDenied: true });
+    const fetchMock = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => (String(url).includes('/ownerAlerts/')
+      ? { ok: false, status: 403 } : fetchMock(url, init))));
+    expect((await run(mockReq({ body: { requestId: 'req_fallback' } }))).statusCode).toBe(200);
+    expect((await run(mockReq({ body: { requestId: 'req_fallback' } }))).statusCode).toBe(409);
+    expect(calls.filter(c => c.url === WEBHOOK)).toHaveLength(1);
+  });
+
   it('ne transmet rien si Firestore refuse la lecture privée', async () => {
     const calls = setupFetch({ doc: { ok: false, status: 403 } });
     expect((await run()).statusCode).toBe(403);
@@ -388,10 +439,12 @@ describe('api/notify · feedback (alerte propriétaire)', () => {
 
   it('une seule alerte par version du retour', async () => {
     const updatedAt = { timestampValue: new Date().toISOString() };
-    setupFetch({ doc: pickedUp(), feedback: feedbackDoc({ updatedAt }) });
+    const journal = new Map();
+    setupFetch({ doc: pickedUp(), feedback: feedbackDoc({ updatedAt }), journal });
     expect((await send('fb_2')).statusCode).toBe(200);
-    setupFetch({ doc: pickedUp(), feedback: feedbackDoc({ updatedAt }) });
+    setupFetch({ doc: pickedUp(), feedback: feedbackDoc({ updatedAt }), journal });
     expect((await send('fb_2')).statusCode).toBe(409);
+    expect([...journal.keys()]).toEqual([`feedback-${Date.parse(updatedAt.timestampValue)}`]);
   });
 
   it('refuse un autre demandeur, une demande non retirée, un retour absent ou ancien', async () => {

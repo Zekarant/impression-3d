@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 const storageUnavailable = 'journal_unavailable';
 
-async function writeEntry(url, headers, entry, updateTime) {
+function writeEntry(url, headers, entry, updateTime) {
   const endpoint = new URL(url);
   const name = endpoint.pathname.slice('/v1/'.length);
   endpoint.pathname = `${endpoint.pathname.split('/documents/')[0]}/documents:commit`;
@@ -19,6 +19,28 @@ async function writeEntry(url, headers, entry, updateTime) {
       }],
     }),
   });
+}
+
+// Reserves an alert to the owner that the requester triggers (new request, quote
+// answer, feedback). The document is created with the requester's token and the
+// rules forbid changing or deleting it, so the alert goes out once across all
+// server instances. Returns 'reserved', 'duplicate' or 'unavailable'.
+export async function reserveOwnerAlert({ requestUrl, headers, event, key }) {
+  const url = `${requestUrl}/ownerAlerts/${key}`;
+  try {
+    const created = await writeEntry(url, headers, { event });
+    if (created.ok) return 'reserved';
+    const code = (await created.json().catch(() => null))?.error?.status;
+    if ([409, 412].includes(created.status) || ['FAILED_PRECONDITION', 'ALREADY_EXISTS'].includes(code)) {
+      return 'duplicate';
+    }
+    if (created.status !== 403) return 'unavailable';
+    // A write on an existing document is evaluated as an update, which the rules refuse.
+    const existing = await fetch(url, { headers });
+    return existing.ok ? 'duplicate' : 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
 }
 
 // Each channel has its own document so a retry never overwrites the other channel.

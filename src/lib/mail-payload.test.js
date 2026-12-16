@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildQuoteEmail, buildReadyEmail, clip, escapeHtml } from './mail-payload';
 
-const req = { firstName: 'Ada', partName: 'Engrenage', estimate: { total: 5.63, grams: 45, hours: 3 } };
+const req = { firstName: 'Ada', partName: 'Engrenage', quote: { total: 5.63, grams: 45, hours: 3 }, estimate: { total: 1 } };
 
 describe('mail-payload', () => {
   it('clip borne et nettoie les textes du demandeur', () => {
@@ -30,6 +30,6 @@ describe('mail-payload', () => {
   it('e-mail « prête » : montant dû seulement si non payé', () => {
     expect(buildReadyEmail(req, 'https://app.test').text).toContain('5,63 €');
     expect(buildReadyEmail({ ...req, paid: true }, 'https://app.test').text).not.toContain('5,63 €');
-    expect(buildReadyEmail({ ...req, estimate: { total: 0 } }, 'https://app.test').text).not.toContain('régler');
+    expect(buildReadyEmail({ ...req, quote: null }, 'https://app.test').text).not.toContain('régler');
   });
 });

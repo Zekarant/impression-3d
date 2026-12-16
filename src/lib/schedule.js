@@ -1,4 +1,5 @@
-import { queueOrder } from './queue-order';
+import { queueOrder } from './queue-order.js';
+import { printEstimate } from './quote-order.js';
 
 // Estimation du planning de la file : à quelle date chaque demande validée
 // devrait passer en impression, en cumulant les durées estimées des demandes
@@ -25,7 +26,7 @@ export function assertQueueCanStart(until, now) {
 // Les bornes et les valeurs nulles correspondent à la projection Firestore.
 export function publicQueueFields(req) {
   const active = req.status === 'accepted' || req.status === 'printing';
-  const hours = req.estimate?.hours;
+  const hours = printEstimate(req)?.hours;
   const started = req.printStartedAt;
   return {
     status: req.status,
@@ -39,7 +40,7 @@ export function publicQueueFields(req) {
 
 // Durée estimée (heures) d'une demande. `estimate.hours` inclut déjà la quantité.
 export const itemHours = (req) => {
-  const h = req?.durationHours ?? req?.estimate?.hours;
+  const h = req?.durationHours ?? printEstimate(req)?.hours;
   return typeof h === 'number' && h > 0 ? h : DEFAULT_PRINT_HOURS;
 };
 

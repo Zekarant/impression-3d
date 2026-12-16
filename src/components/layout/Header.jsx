@@ -21,7 +21,7 @@ export default function Header({
   return (
     <header className="atelier-header">
       <div className="atelier-container">
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 py-2 md:pt-3 md:pb-2">
           <a href={VIEW_LINKS.home} className="flex items-center gap-2.5" aria-label="Impression 3D, accueil">
             <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[var(--brand-solid)]">
               <Printer className="h-[18px] w-[18px] text-white" aria-hidden="true" />
@@ -84,6 +84,7 @@ export default function Header({
           </div>
         </div>
 
+        {/* Sous 768 px, la navigation passe dans la barre d'onglets du bas (MobileTabBar). */}
         <nav className="atelier-nav" aria-label="Navigation principale">
           {navigation.map(({ view, label, icon: Icon }) => (
             <TabButton key={view} active={tab === view} href={VIEW_LINKS[view]}>

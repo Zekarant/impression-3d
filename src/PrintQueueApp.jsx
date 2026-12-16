@@ -14,6 +14,7 @@ import { useActivePromotions } from './hooks/useActivePromotions';
 
 import Header from './components/layout/Header';
 import Footer from './components/layout/Footer';
+import MobileTabBar from './components/layout/MobileTabBar';
 import Toast from './components/ui/Toast';
 
 import QueueView from './components/views/QueueView';
@@ -361,7 +362,7 @@ export default function PrintQueueApp() {
   }
 
   return (
-    <div className="min-h-screen app-bg flex flex-col">
+    <div className="min-h-screen app-bg flex flex-col has-mobile-tabbar">
       <Header
         tab={tab}
         isAdmin={isAdmin}
@@ -470,6 +471,8 @@ export default function PrintQueueApp() {
       </main>
 
       <Footer />
+
+      <MobileTabBar tab={tab} isAdmin={isAdmin} pendingCount={stats.pending} />
 
       {auth.user && notificationsUid === auth.user.uid && (
         <NotificationsModal entries={notifications.entries} onRead={notifications.markRead}

@@ -1,6 +1,5 @@
 import { Bell, Printer, Lock, Unlock, LogIn, LogOut, ListOrdered, Plus, User, LayoutDashboard, House, Euro, Images } from 'lucide-react';
 import { VIEW_LINKS } from '../../constants/views';
-import StatCell from '../ui/StatCell';
 import TabButton from '../ui/TabButton';
 
 const navigation = [
@@ -22,50 +21,50 @@ export default function Header({
   return (
     <header className="atelier-header">
       <div className="atelier-container">
-        <div className="flex flex-wrap items-center justify-between gap-3 py-4">
-          <a href={VIEW_LINKS.home} className="flex items-center gap-3" aria-label="Impression 3D, accueil">
-            <span className="w-11 h-11 rounded-lg brand-gradient flex items-center justify-center">
-              <Printer className="w-5 h-5 text-white" aria-hidden="true" />
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 pb-2">
+          <a href={VIEW_LINKS.home} className="flex items-center gap-2.5" aria-label="Impression 3D, accueil">
+            <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[var(--brand-solid)]">
+              <Printer className="h-[18px] w-[18px] text-white" aria-hidden="true" />
             </span>
             <span>
-              <span className="atelier-display block text-2xl font-bold leading-none">Impression 3D</span>
-              <span className="text-[11px] font-mono text-stone-600">Creality K2 Combo</span>
+              <span className="atelier-display block text-[17px] font-semibold leading-tight">Impression 3D</span>
+              <span className="block font-mono text-[11px] text-zinc-600">Creality K2 Combo</span>
             </span>
           </a>
 
           <div className="flex flex-wrap items-center gap-2">
             {auth.enabled && (auth.user ? (
               <>
-                <button type="button" className="btn-icon relative min-h-11 min-w-11"
+                <button type="button" className="btn-icon relative h-11 w-11"
                   aria-label={notificationsLabel}
                   aria-haspopup="dialog" title="Notifications" onClick={onNotifications}>
-                  <Bell className="h-5 w-5" aria-hidden="true" />
+                  <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
                   {unreadNotifications > 0 && (
                     <span aria-hidden="true" className="absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--brand-solid)] px-1 text-[10px] font-bold text-white ring-2 ring-white">
                       {unreadNotifications > 9 ? '9+' : unreadNotifications}
                     </span>
                   )}
                 </button>
-                <div className="hidden sm:flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white">
+                <div className="hidden h-11 items-center gap-2 rounded-[10px] border border-zinc-200 px-3 sm:flex">
                   {auth.user.photoURL ? (
-                    <img src={auth.user.photoURL} alt="" referrerPolicy="no-referrer" className="w-5 h-5 rounded-full" />
+                    <img src={auth.user.photoURL} alt="" referrerPolicy="no-referrer" className="h-6 w-6 rounded-full" />
                   ) : (
-                    <span className="w-5 h-5 rounded-full bg-[var(--brand-soft)] text-[var(--brand-solid)] inline-flex items-center justify-center text-[10px] font-bold">
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--brand-soft)] text-[11px] font-bold text-[var(--brand-solid)]">
                       {accountName[0].toUpperCase()}
                     </span>
                   )}
-                  <span className="text-xs text-stone-700 truncate max-w-[140px]">{accountName}</span>
+                  <span className="max-w-[160px] truncate text-[13px] text-zinc-800">{accountName}</span>
                 </div>
-                <button onClick={auth.signOut} className="btn-icon" aria-label="Se déconnecter" title="Se déconnecter">
-                  <LogOut className="w-4 h-4" />
+                <button type="button" onClick={auth.signOut} className="btn-icon h-11 w-11" aria-label="Se déconnecter" title="Se déconnecter">
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
                 </button>
               </>
             ) : (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <button onClick={auth.signIn} className="btn btn-secondary">
-                  <LogIn className="w-4 h-4" /> Connexion Google
+                <button type="button" onClick={auth.signIn} className="btn btn-secondary">
+                  <LogIn className="h-4 w-4" aria-hidden="true" /> Connexion Google
                 </button>
-                <a className="text-xs text-stone-600 underline underline-offset-2" href={VIEW_LINKS.privacy}>
+                <a className="text-xs text-zinc-600 underline underline-offset-2" href={VIEW_LINKS.privacy}>
                   Confidentialité
                 </a>
               </div>
@@ -73,10 +72,10 @@ export default function Header({
             {/* Mode local uniquement : en mode cloud, le compte propriétaire ouvre l'admin tout seul. */}
             {onAdminToggle && (
               <button type="button" onClick={onAdminToggle} className="btn btn-secondary relative" aria-pressed={isAdmin}>
-                {isAdmin ? <Unlock className="w-4 h-4 text-[var(--brand-solid)]" /> : <Lock className="w-4 h-4" />}
+                {isAdmin ? <Unlock className="h-4 w-4 text-[var(--brand-solid)]" aria-hidden="true" /> : <Lock className="h-4 w-4" aria-hidden="true" />}
                 Propriétaire
                 {!isAdmin && unseenCount > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full text-[10px] font-mono font-bold text-white inline-flex items-center justify-center ring-2 ring-white bg-[var(--brand-solid)]">
+                  <span className="absolute -right-1.5 -top-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--brand-solid)] px-1 text-[10px] font-bold text-white ring-2 ring-white">
                     {unseenCount}
                   </span>
                 )}
@@ -85,24 +84,15 @@ export default function Header({
           </div>
         </div>
 
-        {tab === 'admin' && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pb-4">
-            <StatCell label="À valider" value={stats.pending} accent={stats.pending > 0} />
-            <StatCell label="En file" value={stats.active} />
-            <StatCell label="En cours" value={stats.printing} />
-            <StatCell label="Terminées" value={stats.completed} />
-          </div>
-        )}
-
         <nav className="atelier-nav" aria-label="Navigation principale">
           {navigation.map(({ view, label, icon: Icon }) => (
             <TabButton key={view} active={tab === view} href={VIEW_LINKS[view]}>
-              <Icon className="w-4 h-4" aria-hidden="true" /> {label}
+              <Icon className="h-4 w-4" aria-hidden="true" /> {label}
             </TabButton>
           ))}
           {isAdmin && (
             <TabButton active={tab === 'admin'} href={VIEW_LINKS.admin} highlight badge={stats.pending}>
-              <LayoutDashboard className="w-4 h-4" aria-hidden="true" /> Admin
+              <LayoutDashboard className="h-4 w-4" aria-hidden="true" /> Admin
             </TabButton>
           )}
         </nav>

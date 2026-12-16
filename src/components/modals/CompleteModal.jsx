@@ -42,11 +42,11 @@ export default function CompleteModal({ request, spools, onConfirm, onClose, fai
 
   return (
     <Modal onClose={saving ? undefined : onClose} size="lg" labelledBy={titleId}>
-      <div id={titleId} className="flex items-center gap-2 text-[11px] font-mono tracking-[0.2em] text-zinc-500 mb-2">
+      <div id={titleId} className="flex items-center gap-2 text-sm font-medium text-zinc-700 mb-2">
         {failed ? <><AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /> Impression échouée</>
           : <><CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> Impression terminée</>}
       </div>
-      <h3 className="text-2xl font-bold text-zinc-900 mb-1">{request.partName}</h3>
+      <h3 className="text-2xl font-semibold tracking-tight text-zinc-900 mb-1">{request.partName}</h3>
       {!failed && quantity > 1 && (
         <p className="mb-3 text-sm text-stone-700">
           Confirme que les {quantity} exemplaires sont terminés. Si tu fais le décompte, indique le filament consommé pour tout le lot.

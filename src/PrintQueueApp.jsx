@@ -352,7 +352,10 @@ export default function PrintQueueApp() {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center app-bg">
-        <div className="font-mono text-sm tracking-wider text-zinc-500">INITIALISATION…</div>
+        <p role="status" className="flex items-center gap-3 text-sm text-zinc-600">
+          <span aria-hidden="true" className="h-2 w-2 animate-pulse rounded-full bg-[var(--brand-solid)]" />
+          Chargement de l’atelier…
+        </p>
       </div>
     );
   }
@@ -436,9 +439,10 @@ export default function PrintQueueApp() {
           <AdminGate auth={auth} canAdmin={canAdmin} whitelistEnabled={ADMIN_WHITELIST_ENABLED} onLocalUnlock={handleAdminToggle} />
         )}
         {tab === 'admin' && isAdmin && (
-          <Suspense fallback={<p role="status" className="card p-8 text-center font-mono text-sm text-zinc-400">CHARGEMENT…</p>}>
+          <Suspense fallback={<p role="status" className="card p-8 text-center text-sm text-zinc-600">Chargement de l’administration…</p>}>
           <AdminView
             section={adminSection}
+            stats={stats}
             onSettings={() => setShowSettings(true)}
             pausedUntil={pausedUntil}
             onQueuePause={setQueuePause}
@@ -504,7 +508,7 @@ export default function PrintQueueApp() {
         <ConfirmModal
           title="Supprimer cette demande ?"
           message="Cette action est définitive."
-          confirmLabel="SUPPRIMER"
+          confirmLabel="Supprimer"
           danger busy={deletingRequest}
           onConfirm={() => handleDelete(confirmDeleteId)}
           onClose={() => setConfirmDeleteId(null)}
@@ -515,7 +519,7 @@ export default function PrintQueueApp() {
         <ConfirmModal
           title="Annuler cette demande ?"
           message="Elle sera retirée de la file d'attente. Tu pourras en soumettre une nouvelle à tout moment."
-          confirmLabel="ANNULER LA DEMANDE"
+          confirmLabel="Annuler la demande"
           danger
           onConfirm={handleCancel}
           onClose={() => setCancellingId(null)}

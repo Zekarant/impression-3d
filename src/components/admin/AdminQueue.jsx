@@ -46,8 +46,8 @@ export default function AdminQueue({
     <AdminSection title="En file d'attente" icon={FileText} count={requests.length} emptyMsg="La file est vide.">
       {requests.length > 0 && (
         <div>
-          {canReorder && <p className="mb-2 text-sm text-stone-700">Glisse une pièce à la place voulue, ou utilise les flèches.</p>}
-          <p role="status" className="text-sm text-stone-700">{saving ? 'Enregistrement de l’ordre…' : notice}</p>
+          {canReorder && <p className="mb-2 text-[13px] text-zinc-600">Glisse une pièce à la place voulue, ou utilise les flèches.</p>}
+          <p role="status" className="text-sm text-zinc-700">{saving ? 'Enregistrement de l’ordre…' : notice}</p>
           {error && <p role="alert" className="mt-1 text-sm text-rose-700">{error}</p>}
           <ol className="space-y-2">
             {requests.map((req, index) => {
@@ -84,7 +84,19 @@ export default function AdminQueue({
                   }}
                 >
                   <AdminCard req={req} onDiscussion={onDiscussion} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <AdminActions
+                      primary={[
+                        { label: 'Lancer', icon: Play, disabled: saving || Boolean(pausedUntil),
+                          title: pausedUntil ? 'La file est en pause' : undefined,
+                          onClick: () => onUpdate(req.id, { status: 'printing' }) },
+                      ]}
+                      secondary={[
+                        { label: isUrgent ? 'Retirer l’urgence' : 'Marquer comme urgente', icon: Flag, disabled: saving,
+                          onClick: () => onUpdate(req.id, { urgent: !isUrgent }) },
+                        { label: 'Refuser', icon: XCircle, onClick: () => onReject(req.id) },
+                        { label: 'Supprimer', icon: Trash2, danger: true, onClick: () => onDelete(req.id) },
+                      ]}
+                    >
                       {canReorder && (
                         <span
                           className={cls('btn-icon touch-none select-none', saving ? 'opacity-35' : 'cursor-grab active:cursor-grabbing')}
@@ -109,26 +121,7 @@ export default function AdminQueue({
                         disabled={saving || index === requests.length - 1} className="btn-icon" title="Descendre" aria-label={`Descendre ${req.partName}`}>
                         <ChevronDown className="w-4 h-4" aria-hidden="true" />
                       </button>
-                      <div className="flex-1" />
-                      <AdminActions
-                        primary={[
-                          { label: 'LANCER', icon: Play, color: 'blue', disabled: saving || Boolean(pausedUntil), onClick: () => onUpdate(req.id, { status: 'printing' }) },
-                        ]}
-                        secondary={[
-                          { label: 'Refuser', icon: XCircle, onClick: () => onReject(req.id) },
-                          { label: 'Supprimer', icon: Trash2, onClick: () => onDelete(req.id) },
-                        ]}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className="mt-2 btn btn-secondary px-2.5 py-1.5 text-xs"
-                      disabled={saving}
-                      onClick={() => onUpdate(req.id, { urgent: !isUrgent })}
-                    >
-                      <Flag size={14} aria-hidden="true" />
-                      {isUrgent ? 'Retirer l’urgence' : 'Marquer comme urgente'}
-                    </button>
+                    </AdminActions>
                   </AdminCard>
                 </li>
               );

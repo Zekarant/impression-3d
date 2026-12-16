@@ -55,10 +55,10 @@ export default function SettingsModal({ currentUrl, currentPricing, onSave, onCl
 
   return (
     <Modal onClose={onClose} size="lg">
-      <div className="flex items-center gap-2 text-[11px] font-mono tracking-[0.2em] text-zinc-500 mb-2">
-        <Settings2 className="w-3.5 h-3.5" /> PARAMÈTRES
+      <div className="flex items-center gap-2 text-sm font-medium text-zinc-700 mb-2">
+        <Settings2 className="w-3.5 h-3.5" aria-hidden="true" /> Paramètres
       </div>
-      <h3 className="text-2xl font-bold text-zinc-900 mb-4">Configuration</h3>
+      <h3 className="text-2xl font-semibold tracking-tight text-zinc-900 mb-4">Configuration</h3>
 
       {/* Onglets */}
       <div className="flex flex-wrap gap-1 mb-5 border-b border-zinc-200">
@@ -89,8 +89,8 @@ export default function SettingsModal({ currentUrl, currentPricing, onSave, onCl
 
       {saveError && <p role="alert" className="mt-4 text-sm text-rose-700">L’enregistrement a échoué. Réessaie.</p>}
       <div className="flex gap-2 mt-6 justify-end">
-        <button onClick={onClose} className="btn btn-secondary">ANNULER</button>
-        <button onClick={handleSave} disabled={saving} className="btn btn-primary">{saving ? 'ENREGISTREMENT…' : 'ENREGISTRER'}</button>
+        <button onClick={onClose} className="btn btn-secondary">Annuler</button>
+        <button onClick={handleSave} disabled={saving} className="btn btn-primary">{saving ? 'Enregistrement…' : 'Enregistrer'}</button>
       </div>
     </Modal>
   );
@@ -106,7 +106,7 @@ function TabBtn({ active, onClick, icon: Icon, children }) {
           : 'text-zinc-500 border-transparent hover:text-zinc-900'
       }`}
     >
-      <Icon className="w-4 h-4" /> {children}
+      <Icon className="w-4 h-4" aria-hidden="true" /> {children}
     </button>
   );
 }
@@ -115,7 +115,7 @@ function WebhookSettings({ url, setUrl, type, testing, testResult, onTest }) {
   return (
     <div className="space-y-4">
       <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs space-y-1.5 text-amber-900">
-        <div className="font-mono font-bold">COMMENT OBTENIR UN WEBHOOK ?</div>
+        <div className="font-semibold">Comment obtenir un webhook ?</div>
         <div><strong>Discord</strong> (recommandé) :</div>
         <ol className="list-decimal list-inside space-y-0.5 ml-1">
           <li>Ouvre/crée un canal sur ton serveur Discord</li>
@@ -157,7 +157,7 @@ function WebhookSettings({ url, setUrl, type, testing, testResult, onTest }) {
 
       <button onClick={onTest} disabled={!url.trim() || testing} className="btn btn-secondary">
         <Send className={`w-3.5 h-3.5 ${testing ? 'spin-slow' : ''}`} />
-        {testing ? 'ENVOI…' : 'TESTER LE WEBHOOK'}
+        {testing ? 'Envoi…' : 'Tester le webhook'}
       </button>
     </div>
   );

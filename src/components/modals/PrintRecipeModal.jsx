@@ -54,7 +54,7 @@ export default function PrintRecipeModal({ request, onClose }) {
   return (
     <Modal onClose={saving ? undefined : onClose} size="lg" labelledBy={`${fieldId}-title`}>
       <header className="mb-4">
-        <h2 id={`${fieldId}-title`} className="atelier-display text-2xl font-bold">Fiche d’impression</h2>
+        <h2 id={`${fieldId}-title`} className="atelier-display text-2xl font-semibold">Fiche d’impression</h2>
         <p className="break-words text-sm text-stone-600">{request.partName} · réservée à l’admin</p>
       </header>
       {loadError ? (

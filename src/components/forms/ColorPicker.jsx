@@ -32,11 +32,11 @@ export default function ColorPicker({ mode, mono, multi, availableColors = null,
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2">
         <ModeBtn active={mode === 'mono'} onClick={() => onChangeMode('mono')}>
-          <span className="w-3.5 h-3.5 rounded-full border border-current inline-block" />
+          <span className="w-3.5 h-3.5 rounded-full border border-current inline-block" aria-hidden="true" />
           Une couleur
         </ModeBtn>
         <ModeBtn active={mode === 'multi'} onClick={() => onChangeMode('multi')}>
-          <Layers className="w-3.5 h-3.5" />
+          <Layers className="w-3.5 h-3.5" aria-hidden="true" />
           Multicolore
         </ModeBtn>
       </div>
@@ -78,10 +78,7 @@ function ModeBtn({ active, onClick, children }) {
           ? 'border-transparent text-white'
           : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300',
       )}
-      style={active ? {
-        background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
-        boxShadow: '0 2px 8px rgba(124, 58, 237, 0.25)',
-      } : {}}
+      style={active ? { background: 'var(--brand-solid)' } : {}}
     >
       {children}
     </button>
@@ -114,7 +111,7 @@ function Swatches({ colors, selectedKeys, onPick, showOrder, maxReached }) {
             }}
           >
             {c.hex === null && !selected && (
-              <Palette className="w-3.5 h-3.5 absolute inset-0 m-auto text-zinc-700" />
+              <Palette className="w-3.5 h-3.5 absolute inset-0 m-auto text-zinc-700" aria-hidden="true" />
             )}
             {selected && showOrder && (
               <span

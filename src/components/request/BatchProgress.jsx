@@ -30,11 +30,11 @@ export default function BatchProgress({ request, onUpdate }) {
   };
 
   return (
-    <div className="mt-2 space-y-2 rounded-lg border border-violet-200 bg-violet-50 p-3">
+    <div className="mt-3 space-y-2 rounded-xl border border-zinc-200 bg-[var(--atelier-paper)] p-3">
       <p className="text-sm font-semibold tabular-nums text-violet-950" aria-live="polite">
         {printed} sur {total} exemplaires imprimés
       </p>
-      <progress className="block h-2 w-full accent-violet-700" aria-label="Exemplaires imprimés" value={printed} max={total} />
+      <progress className="block h-1.5 w-full appearance-none overflow-hidden rounded-full bg-violet-100 [&::-moz-progress-bar]:bg-[var(--brand-solid)] [&::-webkit-progress-bar]:bg-violet-100 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-[var(--brand-solid)]"aria-label="Exemplaires imprimés" value={printed} max={total} />
       {onUpdate && (
         <>
           {!editing ? (

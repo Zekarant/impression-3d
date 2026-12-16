@@ -34,7 +34,7 @@ export default function AdminMembers({ members }) {
                   {m.displayName || '—'}
                 </span>
                 {isAdmin && (
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded brand-gradient text-white">
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--brand-solid)] text-white">
                     ADMIN
                   </span>
                 )}

@@ -121,7 +121,7 @@ export default function AdminGallery() {
     <section className="mt-8 border-t border-zinc-200 pt-6" aria-labelledby={`${id}-heading`}>
       <div className="mb-4 flex items-center gap-2">
         <Images className="h-4 w-4 text-zinc-500" aria-hidden="true" />
-        <h3 id={`${id}-heading`} className="text-sm font-mono tracking-wider text-zinc-700">GALERIE</h3>
+        <h3 id={`${id}-heading`} className="text-sm font-medium text-zinc-700">Galerie</h3>
         {items && <span className="text-xs text-zinc-500">{items.length} photo{items.length > 1 ? 's' : ''}</span>}
       </div>
 

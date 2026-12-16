@@ -21,10 +21,10 @@ export default function PinModal({ mode, currentPin, onSubmit, onClose }) {
 
   return (
     <Modal onClose={onClose}>
-      <div className="flex items-center gap-2 text-[11px] font-mono tracking-[0.2em] text-zinc-500 mb-2">
-        <Lock className="w-3.5 h-3.5" /> {mode === 'set' ? 'DÉFINIR LE PIN' : 'AUTHENTIFICATION'}
+      <div className="flex items-center gap-2 text-sm font-medium text-zinc-700 mb-2">
+        <Lock className="w-3.5 h-3.5" aria-hidden="true" /> {mode === 'set' ? 'Définir le PIN' : 'Authentification'}
       </div>
-      <h3 className="text-2xl font-bold text-zinc-900 mb-1">
+      <h3 className="text-2xl font-semibold tracking-tight text-zinc-900 mb-1">
         {mode === 'set' ? 'Premier accès' : 'Mode propriétaire'}
       </h3>
       <p className="text-sm text-zinc-500 mb-5">
@@ -43,13 +43,13 @@ export default function PinModal({ mode, currentPin, onSubmit, onClose }) {
       />
       {error && (
         <div className="mt-2 text-sm flex items-center gap-1.5 text-rose-600">
-          <AlertCircle className="w-4 h-4" /> {error}
+          <AlertCircle className="w-4 h-4" aria-hidden="true" /> {error}
         </div>
       )}
       <div className="flex gap-2 mt-5 justify-end">
-        <button onClick={onClose} className="btn btn-secondary">ANNULER</button>
+        <button onClick={onClose} className="btn btn-secondary">Annuler</button>
         <button onClick={submit} className="btn btn-primary">
-          {mode === 'set' ? 'DÉFINIR' : 'VALIDER'}
+          {mode === 'set' ? 'Définir' : 'Valider'}
         </button>
       </div>
     </Modal>

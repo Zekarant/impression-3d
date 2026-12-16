@@ -24,7 +24,7 @@ function GalleryPhotoModal({ item, onRequest, onClose }) {
       <img src={photo || item.thumb} alt={item.title}
         className="mb-4 max-h-[70vh] w-full rounded-xl border border-stone-200 bg-stone-50 object-contain" />
       {error && <p role="alert" className="mb-2 text-sm text-rose-700">La photo en grand est indisponible, voici la vignette.</p>}
-      <h2 id={titleId} className="atelier-display text-2xl font-bold">{item.title}</h2>
+      <h2 id={titleId} className="atelier-display text-2xl font-semibold">{item.title}</h2>
       {item.description && <p className="mt-2 whitespace-pre-wrap text-sm text-stone-700 [overflow-wrap:anywhere]">{item.description}</p>}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button type="button" className="btn btn-secondary" onClick={onClose}>Fermer</button>

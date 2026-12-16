@@ -44,7 +44,7 @@ export default function PriceGrid({ pricing, offersByQuantity }) {
         </p>
       )}
       <div className="atelier-rate-table">
-        <h2 className="atelier-display text-3xl font-bold" id="pricing-examples">Exemples de prix</h2>
+        <h2 className="atelier-display text-3xl font-semibold" id="pricing-examples">Exemples de prix</h2>
         <div className="overflow-x-auto">
           <table className="w-full text-sm" aria-labelledby="pricing-examples">
             <thead>
@@ -81,7 +81,7 @@ function Rate({ icon: Icon, label, price, unit, detail }) {
     <div className="atelier-rate">
       <span className="atelier-icon"><Icon size={20} aria-hidden="true" /></span>
       <div>
-        <h2 className="atelier-display text-xl font-bold">{label}</h2>
+        <h2 className="atelier-display text-xl font-semibold">{label}</h2>
         <p className="mt-1 flex flex-wrap items-baseline gap-x-2 font-mono">
           <PreviousPrice price={price} className="text-base font-medium" />
           <strong className={`whitespace-nowrap text-3xl font-semibold ${price.promotion ? 'text-violet-800' : ''}`}>{formatEuros(price.total)}</strong>

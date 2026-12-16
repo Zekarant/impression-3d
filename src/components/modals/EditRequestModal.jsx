@@ -52,7 +52,7 @@ export default function EditRequestModal({ request, stockColors, onSave, onClose
 
   return (
     <Modal onClose={saving ? undefined : onClose} size="lg" labelledBy={titleId}>
-      <h2 id={titleId} className="atelier-display text-2xl font-bold">Modifier la demande</h2>
+      <h2 id={titleId} className="atelier-display text-2xl font-semibold">Modifier la demande</h2>
       <p className="mb-4 text-sm text-stone-600">{request.partName}</p>
       <form className="space-y-4" onSubmit={save}>
         <fieldset className="grid gap-4" disabled={saving}>

@@ -1,33 +1,28 @@
+import { Children } from 'react';
 import { cls } from '../../lib/utils';
 
-export default function AdminSection({ title, icon: Icon, count, emphasis, spinIcon, emptyMsg, children }) {
-  const isEmpty = !children || (Array.isArray(children) && children.length === 0);
+// Bloc de l'administration : titre, compteur et liste de cartes.
+// `emptyMsg` remplace la liste quand elle est vide ; `emptyAction` peut proposer une suite.
+export default function AdminSection({ title, icon: Icon, count, emphasis, spinIcon, emptyMsg, emptyAction, children }) {
+  const isEmpty = Children.toArray(children).length === 0;
   return (
-    <div className="mb-8">
-      <div className="flex items-center gap-3 mb-3">
-        <div
-          className={cls(
-            'inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono tracking-wider font-semibold',
-            emphasis
-              ? 'text-white'
-              : 'bg-zinc-900 text-zinc-100',
-          )}
-          style={emphasis ? {
-            background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #a855f7 100%)',
-          } : {}}
-        >
-          <Icon className={cls('w-4 h-4', spinIcon && 'spin-slow')} />
-          {title.toUpperCase()}
-          <span className="opacity-60">·</span>
-          <span>{String(count).padStart(2, '0')}</span>
-        </div>
-        <div className="flex-1 border-t border-dashed border-zinc-200" />
-      </div>
+    <section className="mb-8">
+      <h2 className="mb-3 flex items-center gap-2 text-[17px] font-semibold text-zinc-900">
+        {Icon && <Icon size={18} aria-hidden="true" className={cls(emphasis ? 'text-[var(--brand-solid)]' : 'text-zinc-500', spinIcon && count > 0 && 'spin-slow')} />}
+        {title}
+        <span className={cls(
+          'rounded-full px-2 text-xs font-semibold leading-5 tabular-nums',
+          emphasis ? 'bg-[var(--brand-solid)] text-white' : 'bg-zinc-100 text-zinc-600',
+        )}>{count}</span>
+      </h2>
       {isEmpty ? (
-        <div className="text-sm text-zinc-400 italic px-2">{emptyMsg}</div>
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-dashed border-zinc-300 px-4 py-3 text-sm text-zinc-600">
+          {emptyMsg}
+          {emptyAction}
+        </p>
       ) : (
         <div className="space-y-2">{children}</div>
       )}
-    </div>
+    </section>
   );
 }

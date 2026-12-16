@@ -3,7 +3,7 @@ import { VIEW_LINKS } from '../../constants/views';
 import { legalNotice, sellerLines } from '../../lib/terms';
 import SectionHeader from '../ui/SectionHeader';
 
-const heading = 'atelier-display text-xl font-bold text-stone-900';
+const heading = 'atelier-display text-xl font-semibold text-stone-900';
 
 export default function OrderInfoView() {
   const identity = sellerLines(seller);

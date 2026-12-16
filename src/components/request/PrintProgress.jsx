@@ -36,20 +36,20 @@ export default function PrintProgress({ req, showEstimateLabel = false, timeOnly
   }
 
   return (
-    <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-3 mt-2">
+    <div className="rounded-lg border border-violet-200 bg-violet-50/60 p-3 mt-2">
       <div className="flex items-center justify-between mb-1.5">
-        <div className="text-[10px] font-mono tracking-widest text-indigo-700 font-semibold inline-flex items-center gap-1.5">
-          <Loader className="w-3 h-3 spin-slow" /> {showEstimateLabel ? 'PROGRESSION ESTIMÉE' : 'IMPRESSION EN COURS'}
+        <div className="text-sm font-medium text-violet-800 inline-flex items-center gap-1.5">
+          <Loader className="w-3 h-3 spin-slow" aria-hidden="true" /> {showEstimateLabel ? 'Progression estimée' : 'Impression en cours'}
         </div>
-        <div className="font-mono text-xs text-indigo-700 font-semibold">{pct}%</div>
+        <div className="font-mono text-xs text-violet-700 font-semibold">{pct}%</div>
       </div>
-      <div className="h-2 rounded-full bg-indigo-100 overflow-hidden">
+      <div className="h-2 rounded-full bg-violet-100 overflow-hidden">
         <div
-          className="h-full bg-indigo-500 transition-all duration-700"
+          className="h-full bg-violet-600 transition-all duration-700"
           style={{ width: `${pct}%` }}
         />
       </div>
-      <div className="mt-1.5 text-[11px] text-zinc-600 font-mono">
+      <div className="mt-1.5 text-xs text-zinc-600 tabular-nums">
         {pct >= 100
           ? 'Bientôt terminé…'
           : `≈ ${formatDuration(remainingMs)} restantes`}

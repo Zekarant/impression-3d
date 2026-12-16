@@ -17,7 +17,7 @@ export default function StatusAuditModal({ request, onClose }) {
   return (
     <Modal onClose={onClose} size="lg" labelledBy={titleId}>
       <header className="mb-4">
-        <h2 id={titleId} className="atelier-display text-2xl font-bold">Journal d’audit</h2>
+        <h2 id={titleId} className="atelier-display text-2xl font-semibold">Journal d’audit</h2>
         <p className="text-sm text-stone-600">{request.partName}</p>
       </header>
       {error ? (

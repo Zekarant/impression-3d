@@ -103,9 +103,9 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
   return (
     <Modal onClose={onClose} size="lg">
       <div className="atelier-kicker mb-2">
-        <ThumbsUp className="w-3.5 h-3.5" /> {prev?.source === 'quote' ? 'Modifier le devis' : 'Préparer le devis'}
+        <ThumbsUp className="w-3.5 h-3.5" aria-hidden="true" /> {prev?.source === 'quote' ? 'Modifier le devis' : 'Préparer le devis'}
       </div>
-      <h3 className="text-2xl font-bold text-zinc-900 mb-1">{request.partName}</h3>
+      <h3 className="text-2xl font-semibold tracking-tight text-zinc-900 mb-1">{request.partName}</h3>
       <p className="text-sm text-zinc-500 mb-3">
         {request.firstName} {request.lastName}
         {request.quantity > 1 ? ` · ×${request.quantity}` : ''}
@@ -137,13 +137,13 @@ export default function QuoteModal({ request, pricing, promotions, spools = [], 
 
       <div className="grid grid-cols-2 gap-3">
         <label className="flex flex-col gap-1">
-          <span className="text-[10px] font-mono tracking-wider text-zinc-500">POIDS TOTAL (g)</span>
+          <span className="text-xs font-medium text-zinc-600">Poids total (g)</span>
           <input type="number" min="0" step="any" inputMode="decimal" autoFocus
                  className="field font-mono" placeholder="Ex : 45"
                  value={grams} disabled={importing} onChange={(e) => setGrams(e.target.value)} />
         </label>
         <label className="flex flex-col gap-1">
-          <span className="text-[10px] font-mono tracking-wider text-zinc-500">DURÉE TOTALE (h)</span>
+          <span className="text-xs font-medium text-zinc-600">Durée totale (h)</span>
           <input type="number" min="0" step="any" inputMode="decimal"
                  className="field font-mono" placeholder="Ex : 2.5"
                  value={hours} disabled={importing} onChange={(e) => setHours(e.target.value)} />

@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import {
   Inbox, Loader, Package,
-  ThumbsUp, ThumbsDown, CheckCircle2, XCircle, Check,
-  ChevronUp, Trash2, Euro, Mail, AlertTriangle,
-  Printer, Boxes, Images, History, Settings2,
+  ThumbsUp, XCircle, Check, CheckCircle2,
+  ChevronUp, Trash2, Euro, Mail, AlertTriangle, Pause,
+  Printer, Boxes, Images, History, Settings2, MessageSquare,
 } from 'lucide-react';
 import { adminLink } from '../../constants/views';
 import { isLow } from '../../lib/spools';
-import SectionHeader from '../ui/SectionHeader';
+import StatCell from '../ui/StatCell';
 import AdminSection from '../admin/AdminSection';
 import AdminCard from '../admin/AdminCard';
 import AdminActions from '../admin/AdminActions';
@@ -31,6 +31,11 @@ const DAY = 86_400_000;
 const fmtAge = (ms) => (ms < 3_600_000 ? 'moins d\'une heure'
   : ms < DAY ? `${Math.floor(ms / 3_600_000)} h` : `${Math.floor(ms / DAY)} j`);
 
+const SECTION_TITLES = {
+  demandes: 'Demandes', imprimante: 'Imprimante', stock: 'Stock', galerie: 'Galerie',
+  historique: 'Historique', reglages: 'Réglages',
+};
+
 function AdminNav({ section, badges }) {
   const items = [
     { id: 'demandes', label: 'Demandes', icon: Inbox },
@@ -44,8 +49,8 @@ function AdminNav({ section, badges }) {
     <nav className="admin-subnav" aria-label="Sections de l’administration">
       {items.map(({ id, label, icon: Icon }) => (
         <a key={id} href={adminLink(id)} aria-current={section === id ? 'page' : undefined}>
-          <Icon size={16} aria-hidden="true" /> {label}
-          {badges[id] > 0 && <span className="admin-subnav-badge font-mono">{badges[id]}</span>}
+          <Icon size={17} aria-hidden="true" /> {label}
+          {badges[id] > 0 && <span className="admin-subnav-badge tabular-nums">{badges[id]}</span>}
         </a>
       ))}
     </nav>
@@ -53,7 +58,7 @@ function AdminNav({ section, badges }) {
 }
 
 export default function AdminView({
-  section = 'demandes', onSettings,
+  section = 'demandes', stats, onSettings,
   requests, queuePositions, schedule = {}, members = [],
   spools = [], onAddSpool, onUpdateSpool, onDeleteSpool,
   onUpdate, onQuote, onPayment, onRemind, onDelete, onReorder, onReject, onDiscussion, onPrintFailure, onPrintedQuantity,
@@ -73,25 +78,40 @@ export default function AdminView({
   const badges = { demandes: pending.length + replies.length, stock: spools.filter(isLow).length };
 
   return (
-    <div>
-      <SectionHeader title="Administration" />
+    <div className="admin-layout">
       <AdminNav section={section} badges={badges} />
 
       <div className="admin-panel">
+      <header className="mb-6">
+        <h1 className="atelier-display text-3xl font-semibold">{SECTION_TITLES[section] ?? 'Administration'}</h1>
+        {section === 'demandes' && stats && (
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <StatCell label="À valider" value={stats.pending} accent={stats.pending > 0} />
+            <StatCell label="En file" value={stats.active} />
+            <StatCell label="En cours" value={stats.printing} />
+            <StatCell label="Terminées" value={stats.completed} />
+          </div>
+        )}
+      </header>
+
       {section === 'demandes' && (<>
       {pausedUntil && (
-        <p className="card mb-5 p-3 text-sm text-amber-800">
-          La file est en pause. <a className="atelier-link" href={adminLink('reglages')}>Gérer la pause</a>
+        <p className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span className="inline-flex items-center gap-2"><Pause size={16} aria-hidden="true" /> La file est en pause.</span>
+          <a className="atelier-link" href={adminLink('reglages')}>Gérer la pause</a>
         </p>
       )}
 
       {replies.length > 0 && (
-        <section className="card p-4 mb-5" aria-labelledby="latest-replies">
-          <h3 id="latest-replies" className="font-semibold mb-2">Réponses des demandeurs</h3>
-          <ul className="space-y-1">
+        <section className="card mb-8 px-5 py-4" aria-labelledby="latest-replies">
+          <h2 id="latest-replies" className="mb-1 flex items-center gap-2 font-semibold">
+            <MessageSquare size={17} aria-hidden="true" className="text-[var(--brand-solid)]" />
+            Réponses des demandeurs
+          </h2>
+          <ul>
             {replies.map(req => (
               <li key={req.id}>
-                <button type="button" className="atelier-link text-sm" onClick={() => onDiscussion(req.id)}>
+                <button type="button" className="atelier-link min-h-9 text-sm" onClick={() => onDiscussion(req.id)}>
                   {req.partName} · {req.firstName} {req.lastName}
                 </button>
               </li>
@@ -111,11 +131,11 @@ export default function AdminView({
           <AdminCard key={req.id} req={req} onDiscussion={onDiscussion}>
             <AdminActions
               primary={[
-                { label: 'ACCEPTER', icon: ThumbsUp, color: 'green', onClick: () => onUpdate(req.id, { status: 'accepted' }) },
-                { label: 'REFUSER',  icon: ThumbsDown, color: 'red',  onClick: () => onReject(req.id) },
+                { label: 'Refuser', icon: XCircle, onClick: () => onReject(req.id) },
+                { label: 'Accepter', icon: ThumbsUp, onClick: () => onUpdate(req.id, { status: 'accepted' }) },
               ]}
               secondary={[
-                { label: 'Supprimer', icon: Trash2, onClick: () => onDelete(req.id) },
+                { label: 'Supprimer', icon: Trash2, danger: true, onClick: () => onDelete(req.id) },
               ]}
             />
           </AdminCard>
@@ -131,19 +151,19 @@ export default function AdminView({
         {quoted.map(req => (
           <AdminCard key={req.id} req={req} onDiscussion={onDiscussion}>
             {req.quotedAt && (
-              <div className={`mb-1 text-[11px] font-mono ${now - req.quotedAt > 3 * DAY ? 'text-amber-700' : 'text-zinc-500'}`}>
-                sans réponse depuis {fmtAge(now - req.quotedAt)}
-              </div>
+              <p className={`mb-2 text-[13px] font-medium ${now - req.quotedAt > 3 * DAY ? 'text-amber-800' : 'text-zinc-600'}`}>
+                Sans réponse depuis {fmtAge(now - req.quotedAt)}
+              </p>
             )}
             <AdminActions
               primary={[
-                { label: 'MODIFIER LE PRIX', icon: Euro, color: 'green', onClick: () => onQuote(req.id) },
-                { label: 'RELANCER', icon: Mail, color: 'blue', onClick: () => onRemind(req.id) },
+                { label: 'Modifier le prix', icon: Euro, onClick: () => onQuote(req.id) },
+                { label: 'Relancer', icon: Mail, onClick: () => onRemind(req.id) },
               ]}
               secondary={[
                 { label: 'Valider sans attendre', icon: ThumbsUp, onClick: () => onUpdate(req.id, { status: 'accepted' }) },
                 { label: 'Refuser', icon: XCircle, onClick: () => onReject(req.id) },
-                { label: 'Supprimer', icon: Trash2, onClick: () => onDelete(req.id) },
+                { label: 'Supprimer', icon: Trash2, danger: true, onClick: () => onDelete(req.id) },
               ]}
             />
           </AdminCard>
@@ -156,17 +176,19 @@ export default function AdminView({
         count={printing.length}
         spinIcon
         emptyMsg="Aucune impression en cours."
+        emptyAction={accepted.length > 0 && !pausedUntil
+          ? <span>La prochaine pièce de la file est prête à être lancée.</span> : null}
       >
         {printing.map(req => (
           <AdminCard key={req.id} req={req} onDiscussion={onDiscussion} onPrintedQuantity={onPrintedQuantity}
             position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}>
             <AdminActions
               primary={[
-                { label: batchQuantity(req) > 1 ? 'TERMINER LE LOT' : 'TERMINÉ', icon: CheckCircle2, color: 'green',
+                { label: 'Impression échouée', icon: AlertTriangle, onClick: () => onPrintFailure(req) },
+                { label: batchQuantity(req) > 1 ? 'Terminer le lot' : 'Terminé', icon: CheckCircle2,
                   onClick: () => onUpdate(req.id, { status: 'completed' }) },
               ]}
               secondary={[
-                { label: 'Impression échouée', icon: AlertTriangle, onClick: () => onPrintFailure(req) },
                 { label: 'Refuser', icon: XCircle, onClick: () => onReject(req.id) },
               ]}
             />
@@ -187,8 +209,8 @@ export default function AdminView({
           <AdminCard key={req.id} req={req} onDiscussion={onDiscussion}>
             <AdminActions
               primary={[
-                { label: 'CLORE LA DEMANDE', icon: Check, color: 'green', onClick: () => onUpdate(req.id, { status: 'picked_up' }) },
-                ...(canManagePayment(req) ? [{ label: req.paid ? 'GÉRER LE PAIEMENT' : 'MARQUER COMME PAYÉ', icon: Euro, color: req.paid ? 'blue' : 'green', onClick: () => onPayment(req) }] : []),
+                ...(canManagePayment(req) ? [{ label: req.paid ? 'Gérer le paiement' : 'Marquer comme payé', icon: Euro, onClick: () => onPayment(req) }] : []),
+                { label: 'Clore la demande', icon: Check, onClick: () => onUpdate(req.id, { status: 'picked_up' }) },
               ]}
               secondary={[
                 { label: 'Remettre en file', icon: ChevronUp, onClick: () => onUpdate(req.id, { status: 'accepted' }) },
@@ -217,8 +239,8 @@ export default function AdminView({
         {onQueuePause && <QueuePauseSettings pausedUntil={pausedUntil} onSave={onQueuePause} />}
         <section className="card mb-5 flex flex-wrap items-center justify-between gap-3 p-4" aria-labelledby="admin-settings-title">
           <div>
-            <h3 id="admin-settings-title" className="font-semibold">Tarifs, promotions et notifications</h3>
-            <p className="text-sm text-zinc-500">Prix du filament et de l’heure, promotions en cours, webhook Discord ou Slack.</p>
+            <h2 id="admin-settings-title" className="font-semibold">Tarifs, promotions et notifications</h2>
+            <p className="text-sm text-zinc-600">Prix du filament et de l’heure, promotions en cours, webhook Discord ou Slack.</p>
           </div>
           <button type="button" className="btn btn-secondary" onClick={onSettings}>
             <Settings2 size={16} aria-hidden="true" /> Modifier

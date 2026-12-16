@@ -42,11 +42,11 @@ export default function AdminSpools({ spools = [], requests, onAdd, onUpdate, on
   return (
     <div className="mt-8 border-t border-zinc-200 pt-6">
       <div className="flex items-center gap-2 mb-4">
-        <Boxes className="w-4 h-4 text-zinc-500" />
-        <h3 className="text-sm font-mono tracking-wider text-zinc-700">STOCK FILAMENT</h3>
+        <Boxes className="w-4 h-4 text-zinc-500" aria-hidden="true" />
+        <h3 className="text-sm font-medium text-zinc-700">Stock de filament</h3>
         {lowCount > 0 && (
-          <span className="inline-flex items-center gap-1 text-[11px] font-mono px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
-            <AlertTriangle className="w-3 h-3" /> {lowCount} bobine{lowCount > 1 ? 's' : ''} à recharger
+          <span className="inline-flex items-center gap-1 text-xs font-medium px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
+            <AlertTriangle className="w-3 h-3" aria-hidden="true" /> {lowCount} bobine{lowCount > 1 ? 's' : ''} à recharger
           </span>
         )}
       </div>
@@ -81,7 +81,7 @@ export default function AdminSpools({ spools = [], requests, onAdd, onUpdate, on
                 />
                 <div className="min-w-[120px]">
                   <div className="text-sm font-medium text-zinc-900 leading-tight">{s.name}</div>
-                  <div className="text-[11px] font-mono text-zinc-500">{materialName(s.material) || s.material}</div>
+                  <div className="text-xs text-zinc-500">{materialName(s.material) || s.material}</div>
                 </div>
 
                 <div className="flex-1 min-w-[140px]">
@@ -91,7 +91,7 @@ export default function AdminSpools({ spools = [], requests, onAdd, onUpdate, on
                       style={{ width: `${pct}%` }}
                     />
                   </div>
-                  <div className={`mt-1 text-[11px] font-mono ${low ? 'text-amber-700' : 'text-zinc-500'}`}>
+                  <div className={`mt-1 text-xs tabular-nums ${low ? 'text-amber-700' : 'text-zinc-500'}`}>
                     {pct} % du poids initial
                     {low && ' · stock bas'}
                   </div>
@@ -121,11 +121,10 @@ export default function AdminSpools({ spools = [], requests, onAdd, onUpdate, on
                   <span className="text-[11px] text-zinc-400 font-mono">g</span>
                   <button
                     onClick={() => save(() => onDelete(s.id))}
-                    className="btn-icon ml-1"
-                    style={{ color: '#dc2626', borderColor: '#fecaca' }}
+                    className="btn-icon ml-1 text-rose-700 border-rose-200 hover:text-rose-800 hover:border-rose-300"
                     title="Supprimer la bobine"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
                 <dl className="grid w-full grid-cols-3 gap-2 border-t border-stone-100 pt-2 text-sm tabular-nums">
@@ -157,11 +156,11 @@ export default function AdminSpools({ spools = [], requests, onAdd, onUpdate, on
 
       {/* Ajout d'une bobine */}
       <div className="card p-3">
-        <div className="text-[10px] font-mono tracking-widest text-zinc-500 mb-2">AJOUTER UNE BOBINE</div>
+        <div className="text-sm font-medium text-zinc-700 mb-2">Ajouter une bobine</div>
         <p className="mb-3 text-xs text-stone-600">Même matériau et même couleur&nbsp;: le poids s’ajoute au stock existant.</p>
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1">
-            <span className="text-[10px] font-mono text-zinc-400">NOM</span>
+            <span className="text-xs font-medium text-zinc-600">Nom</span>
             <input
               className="field text-sm"
               placeholder="Ex: PLA noir Bambu"
@@ -171,7 +170,7 @@ export default function AdminSpools({ spools = [], requests, onAdd, onUpdate, on
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[10px] font-mono text-zinc-400">MATÉRIAU</span>
+            <span className="text-xs font-medium text-zinc-600">Matériau</span>
             <select
               className="field text-sm"
               value={draft.material}
@@ -183,7 +182,7 @@ export default function AdminSpools({ spools = [], requests, onAdd, onUpdate, on
             </select>
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[10px] font-mono text-zinc-400">COULEUR</span>
+            <span className="text-xs font-medium text-zinc-600">Couleur</span>
             <div className="flex items-start gap-1.5">
               <input
                 type="color"
@@ -210,7 +209,7 @@ export default function AdminSpools({ spools = [], requests, onAdd, onUpdate, on
             </div>
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[10px] font-mono text-zinc-400">POIDS (g)</span>
+            <span className="text-xs font-medium text-zinc-600">Poids (g)</span>
             <input
               type="number"
               min="1"
@@ -222,7 +221,7 @@ export default function AdminSpools({ spools = [], requests, onAdd, onUpdate, on
             />
           </label>
           <button onClick={handleAdd} disabled={adding || draft.totalGrams <= 0} className="btn btn-primary">
-            <Plus className="w-4 h-4" /> AJOUTER
+            <Plus className="w-4 h-4" aria-hidden="true" /> Ajouter
           </button>
         </div>
       </div>

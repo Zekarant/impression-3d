@@ -8,7 +8,7 @@ import { VIEW_LINKS } from '../../constants/views';
 function GateCard({ title, children }) {
   return (
     <div className="card mx-auto max-w-xl p-8 text-center sm:p-10">
-      <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl brand-gradient">
+      <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--brand-solid)]">
         <Lock className="h-6 w-6 text-white" aria-hidden="true" />
       </div>
       <h2 className="mb-2 text-2xl font-bold text-zinc-900">{title}</h2>

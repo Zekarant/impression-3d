@@ -1,6 +1,6 @@
 import { CalendarClock, Clock, Search, Settings2, User } from 'lucide-react';
 import { STATUSES } from '../../constants/statuses';
-import { adminLink } from '../../constants/views';
+import { adminLink, VIEW_LINKS } from '../../constants/views';
 import PrintProgress from '../request/PrintProgress';
 import QueuePauseNotice from '../request/QueuePauseNotice';
 import UrgentBadge from '../request/UrgentBadge';
@@ -72,8 +72,10 @@ export default function QueueView({
       {!hasRequests ? (
         <EmptyState
           title="Aucune demande pour le moment"
-          desc="Sois le premier à passer une commande via l'onglet « Nouvelle demande »."
-        />
+          desc="Sois le premier à passer une commande."
+        >
+          <a className="btn btn-primary" href={VIEW_LINKS.new}>Nouvelle demande</a>
+        </EmptyState>
       ) : requests.length === 0 ? (
         <EmptyState
           icon={Search}
@@ -103,12 +105,11 @@ function QueueCard({ entry, position, scheduleEntry, details, mine }) {
     <article className={cls('card flex items-start gap-4 p-4 sm:p-5', mine && 'border-violet-300 bg-violet-50/40')}>
       <div className="shrink-0">
         {queued ? (
-          <div className="position-badge flex h-12 w-12 flex-col items-center justify-center" aria-label={`Position ${position}`}>
-            <span className="text-[8px] tracking-widest opacity-60" aria-hidden="true">N°</span>
-            <span className="text-lg font-bold leading-none" aria-hidden="true">{String(position).padStart(2, '0')}</span>
+          <div className="position-badge flex h-11 w-11 items-center justify-center text-base font-medium" aria-label={`Position ${position}`}>
+            <span aria-hidden="true">{String(position).padStart(2, '0')}</span>
           </div>
         ) : (
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-stone-200 bg-stone-50 text-stone-500">
+          <div className="flex h-11 w-11 items-center justify-center rounded-[10px] border border-zinc-200 bg-zinc-50 text-zinc-500">
             <Clock className="h-5 w-5" aria-hidden="true" />
           </div>
         )}
@@ -117,7 +118,7 @@ function QueueCard({ entry, position, scheduleEntry, details, mine }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold leading-tight">
             {title}
-            {mine && <span className="ml-2 rounded-full bg-violet-700 px-2 py-0.5 align-middle text-xs font-medium text-white">C’est ta demande</span>}
+            {mine && <span className="ml-2 rounded-full bg-violet-100 px-2 py-0.5 align-middle text-xs font-medium text-violet-800">C’est ta demande</span>}
           </h2>
           <div className="flex flex-wrap items-center gap-2">
             <UrgentBadge entry={entry} />

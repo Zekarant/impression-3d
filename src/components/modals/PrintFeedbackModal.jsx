@@ -111,7 +111,7 @@ export default function PrintFeedbackModal({ request, readOnly = false, canPubli
   return (
     <Modal onClose={saving ? undefined : onClose} labelledBy={`${fieldId}-title`}>
       <header className="mb-4">
-        <h2 id={`${fieldId}-title`} className="atelier-display text-2xl font-bold">Retour sur l’impression</h2>
+        <h2 id={`${fieldId}-title`} className="atelier-display text-2xl font-semibold">Retour sur l’impression</h2>
         <p className="text-sm text-stone-600">{request.partName}</p>
       </header>
 

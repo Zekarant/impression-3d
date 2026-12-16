@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Search, Link2, ExternalLink, Layers, CalendarClock, XCircle, ThumbsUp, ThumbsDown, Copy, PackageCheck, MessageSquare, Pencil, Star } from 'lucide-react';
-import { STATUSES, STATUS_TONES } from '../../constants/statuses';
+import { Search, Link2, ExternalLink, Layers, CalendarClock, XCircle, ThumbsUp, ThumbsDown, Copy, PackageCheck, MessageSquare, Pencil, Star, Check } from 'lucide-react';
+import Badge from '../ui/Badge';
 import { materialName } from '../../constants/materials';
 import { VIEW_LINKS } from '../../constants/views';
 import { formatDate, formatDateTime, formatEuros, cls } from '../../lib/utils';
@@ -43,6 +43,46 @@ function OrderSummary({ request }) {
         </details>
       )}
     </div>
+  );
+}
+
+// Étapes du parcours, dans l'ordre. Une demande refusée ou annulée n'affiche pas la frise.
+const STEPS = [
+  { status: 'pending', label: 'Envoyée' },
+  { status: 'quoted', label: 'Devis' },
+  { status: 'accepted', label: 'En file' },
+  { status: 'printing', label: 'Impression' },
+  { status: 'completed', label: 'Prête' },
+  { status: 'picked_up', label: 'Récupérée' },
+];
+
+function RequestSteps({ status }) {
+  const current = STEPS.findIndex(step => step.status === status);
+  if (current === -1) return null;
+  return (
+    <ol className="mb-4 grid grid-cols-6 gap-1.5" aria-label="Avancement de la demande">
+      {STEPS.map((step, index) => {
+        const done = index < current || status === 'picked_up';
+        const active = index === current && !done;
+        return (
+          <li key={step.status} aria-current={active ? 'step' : undefined} className="min-w-0">
+            <span aria-hidden="true" className={cls(
+              'block h-1.5 rounded-full',
+              done || active ? 'bg-[var(--brand-solid)]' : 'bg-zinc-200',
+              active && status === 'printing' && 'animate-pulse',
+            )} />
+            <span className={cls(
+              'mt-1.5 flex items-center gap-1 truncate text-xs',
+              active ? 'font-semibold text-zinc-900' : done ? 'text-zinc-700' : 'text-zinc-500',
+            )}>
+              {done && <Check size={12} aria-hidden="true" className="shrink-0 text-[var(--brand-solid)]" />}
+              {step.label}
+              {done && <span className="sr-only"> (fait)</span>}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -119,7 +159,9 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
           desc={isAuthMode
             ? "Tes futures soumissions apparaîtront ici, automatiquement."
             : `Aucune commande au nom de "${searchName}".`}
-        />
+        >
+          {isAuthMode && <a className="btn btn-primary" href={VIEW_LINKS.new}>Nouvelle demande</a>}
+        </EmptyState>
       ) : (
         <div className="space-y-3">
           {sorted.map((req) => (
@@ -142,8 +184,6 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
 function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsReview, onFeedbackClosed, onCancel, onRespondQuote, onRepeat, onDiscussion, onEdit }) {
   const [responding, setResponding] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
-  const status = STATUSES[req.status];
-  const tone = STATUS_TONES[status.tone];
   const isActive = req.status === 'accepted' || req.status === 'printing';
   const isPending = req.status === 'pending';
   const isQuoted = req.status === 'quoted';
@@ -200,19 +240,14 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
   ));
 
   return (
-    <div className="card card-hover overflow-hidden">
-      <div className={`h-1 ${tone.dot}`} />
-      <div className="p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+    <article className="card p-5">
+      <div>
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
           <div>
-            <h3 className="text-xl font-semibold text-zinc-900">{req.partName}</h3>
-            <div className="text-sm text-zinc-500 mt-0.5 flex items-center gap-2 flex-wrap">
+            <h3 className="text-xl font-semibold tracking-tight text-zinc-900">{req.partName}</h3>
+            <div className="text-sm text-zinc-600 mt-1 flex items-center gap-2 flex-wrap">
               <span>{req.firstName} {req.lastName} · {formatDate(req.createdAt)}</span>
-              {materialName(req.material) && (
-                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600">
-                  {materialName(req.material)}
-                </span>
-              )}
+              {materialName(req.material) && <Badge mono>{materialName(req.material)}</Badge>}
               {isMulti && (
                 <span className="inline-flex items-center gap-1">
                   <Layers className="w-3 h-3" />
@@ -228,6 +263,8 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
           </div>
           <StatusBadge status={req.status} />
         </div>
+
+        <RequestSteps status={req.status} />
 
         {onDiscussion && req.lastMessage?.role === 'owner' && (
           <div className="mb-3 rounded-lg bg-[var(--brand-soft)] p-3 flex flex-wrap items-center justify-between gap-2">
@@ -256,7 +293,7 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
         )}
 
         {isPending && (
-          <InfoBlock tone="amber" label="STATUT">
+          <InfoBlock tone="amber" label="Statut">
             Ta demande attend la validation du propriétaire. Tu recevras une position dans la file dès qu'elle sera acceptée.
           </InfoBlock>
         )}
@@ -294,7 +331,7 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
               )}
             </QuoteDetails>
           ) : (
-            <InfoBlock tone="violet" label="ESTIMATION INDICATIVE">
+            <InfoBlock tone="violet" label="Estimation indicative">
               <div className="font-mono text-sm">
                 <PreviousPrice price={req.estimate} className="mr-2" />
                 ≈ <span className="font-bold text-violet-700">{formatEuros(req.estimate.total)}</span>
@@ -331,7 +368,7 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
         )}
 
         {req.ownerNotes && (
-          <InfoBlock tone="amber" label="NOTE DU PROPRIÉTAIRE">
+          <InfoBlock tone="amber" label="Note du propriétaire">
             <div className="whitespace-pre-wrap text-zinc-700 text-sm">{req.ownerNotes}</div>
           </InfoBlock>
         )}
@@ -368,22 +405,22 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
         {showFeedback && isPickedUp && allowFeedback &&
           <PrintFeedbackModal request={req} onClose={() => { setShowFeedback(false); onFeedbackClosed?.(); }} />}
       </div>
-    </div>
+    </article>
   );
 }
 
 function InfoBlock({ tone, label, children }) {
   const toneClasses = {
-    amber:  'border-amber-200 bg-amber-50/60',
-    violet: 'border-violet-200 bg-gradient-to-br from-violet-50 to-indigo-50',
+    amber:  'border-amber-200 bg-amber-50',
+    violet: 'border-violet-200 bg-violet-50',
   };
   const labelClasses = {
-    amber:  'text-amber-700',
-    violet: 'text-violet-700',
+    amber:  'text-amber-900',
+    violet: 'text-violet-800',
   };
   return (
-    <div className={cls('rounded-lg border p-3 mt-2', toneClasses[tone])}>
-      <div className={cls('text-[10px] font-mono tracking-widest font-semibold mb-1', labelClasses[tone])}>
+    <div className={cls('rounded-xl border p-3.5 mt-2', toneClasses[tone])}>
+      <div className={cls('text-[13px] font-semibold mb-1', labelClasses[tone])}>
         {label}
       </div>
       <div>{children}</div>

@@ -32,7 +32,7 @@ export default function EditCompletionPhotoModal({ request, onClose }) {
   return (
     <Modal onClose={saving ? undefined : onClose} labelledBy={titleId}>
       <header className="mb-4">
-        <h2 id={titleId} className="atelier-display text-2xl font-bold">
+        <h2 id={titleId} className="atelier-display text-2xl font-semibold">
           {replacing ? 'Remplacer la photo' : 'Ajouter une photo'}
         </h2>
         <p className="text-sm text-stone-600">{expected.partName}</p>

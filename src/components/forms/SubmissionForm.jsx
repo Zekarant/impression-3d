@@ -271,7 +271,7 @@ export default function SubmissionForm({ onSubmit, pricing, promotions, stockCol
         <div>
           <p className="text-sm font-medium text-violet-800">Étape {step + 1} sur {STEPS.length}</p>
           <h2 id="submission-step-title" ref={headingRef} tabIndex={-1}
-            className="atelier-display scroll-mt-24 text-2xl font-bold focus:outline-none">
+            className="atelier-display scroll-mt-24 text-2xl font-semibold focus:outline-none">
             {STEPS[step]}
           </h2>
         </div>

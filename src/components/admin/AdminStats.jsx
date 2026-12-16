@@ -54,7 +54,7 @@ export default function AdminStats({ requests }) {
     <section className="mt-8 border-t border-zinc-200 pt-6" aria-labelledby="admin-stats-title">
       <div className="flex items-center gap-2 mb-4">
         <BarChart3 className="w-4 h-4 text-zinc-500" aria-hidden="true" />
-        <h3 id="admin-stats-title" className="text-sm font-mono tracking-wider text-zinc-700">STATISTIQUES</h3>
+        <h3 id="admin-stats-title" className="text-sm font-medium text-zinc-700">Statistiques</h3>
       </div>
 
       <div className="card mb-4 space-y-3 p-4">
@@ -117,9 +117,9 @@ export default function AdminStats({ requests }) {
         </p>
         {s.monthly.length > 0 && <MonthlyChart months={s.monthly} />}
         <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          <RankList title="MATÉRIAUX" rows={s.byMaterial} empty="Aucune impression terminée." />
-          <RankList title="FILAMENT PAR BOBINE" rows={s.bySpool} by="grams" empty="Aucune consommation pesée." />
-          <RankList title="TOP DEMANDEURS" rows={s.topRequesters} empty="Aucune impression terminée." />
+          <RankList title="Matériaux" rows={s.byMaterial} empty="Aucune impression terminée." />
+          <RankList title="Filament par bobine" rows={s.bySpool} by="grams" empty="Aucune consommation pesée." />
+          <RankList title="Top demandeurs" rows={s.topRequesters} empty="Aucune impression terminée." />
         </div>
       </>}
     </section>
@@ -129,7 +129,7 @@ export default function AdminStats({ requests }) {
 function Tile({ label, value, hint }) {
   return (
     <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3">
-      <div className="text-[10px] font-mono tracking-[0.2em] uppercase text-zinc-500 mb-1">{label}</div>
+      <div className="text-xs font-medium text-zinc-600 mb-1">{label}</div>
       <div className="text-2xl font-bold leading-none font-mono text-zinc-900">{value}</div>
       <div className="mt-1.5 text-[11px] text-zinc-500 leading-snug">{hint}</div>
     </div>
@@ -140,9 +140,9 @@ function Tile({ label, value, hint }) {
 // ni légende ni dégradé de couleurs ; l'identité vient du titre. Valeur affichée
 // sur le mois le plus actif et le mois en cours, les autres au survol / dans le tableau.
 const METRICS = {
-  count: { tab: 'Impressions', title: 'IMPRESSIONS TERMINÉES PAR MOIS', format: (n) => fmtNum(n), total: (n) => `${fmtNum(n)}` },
-  paid: { tab: 'Encaissements', title: 'MONTANTS ENCAISSÉS PAR MOIS', format: (n) => formatEuros(n), total: (n) => formatEuros(n) },
-  grams: { tab: 'Filament', title: 'FILAMENT CONSOMMÉ PAR MOIS', format: (n) => fmtGrams(n), total: (n) => fmtGrams(n) },
+  count: { tab: 'Impressions', title: 'Impressions terminées par mois', format: (n) => fmtNum(n), total: (n) => `${fmtNum(n)}` },
+  paid: { tab: 'Encaissements', title: 'Montants encaissés par mois', format: (n) => formatEuros(n), total: (n) => formatEuros(n) },
+  grams: { tab: 'Filament', title: 'Filament consommé par mois', format: (n) => fmtGrams(n), total: (n) => fmtGrams(n) },
 };
 
 function MonthlyChart({ months }) {
@@ -157,7 +157,7 @@ function MonthlyChart({ months }) {
   return (
     <div className="card p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="text-[10px] font-mono tracking-widest text-zinc-500">{title}</div>
+        <div className="text-sm font-medium text-zinc-700">{title}</div>
         <div role="group" aria-label="Donnée affichée" className="flex gap-1">
           {Object.entries(METRICS).map(([key, { tab }]) => (
             <button key={key} type="button" aria-pressed={metric === key} onClick={() => setMetric(key)}
@@ -202,15 +202,15 @@ function MonthlyChart({ months }) {
 
       <details className="mt-3 text-xs text-zinc-600">
         <summary className="cursor-pointer select-none text-zinc-500 hover:text-zinc-800">Voir le tableau</summary>
-        <table className="mt-2 w-full text-left font-mono">
+        <table className="mt-2 w-full text-left tabular-nums">
           <thead>
-            <tr className="text-[10px] tracking-wider text-zinc-400">
-              <th className="font-normal py-1">MOIS</th>
-              <th className="font-normal py-1 text-right">IMPRESSIONS</th>
-              <th className="font-normal py-1 text-right">FILAMENT</th>
-              <th className="font-normal py-1 text-right">HEURES</th>
-              <th className="font-normal py-1 text-right">ENCAISSÉ</th>
-              <th className="font-normal py-1 text-right">NOTE</th>
+            <tr className="text-xs text-zinc-600">
+              <th className="font-medium py-1">Mois</th>
+              <th className="font-medium py-1 text-right">Impressions</th>
+              <th className="font-medium py-1 text-right">Filament</th>
+              <th className="font-medium py-1 text-right">Heures</th>
+              <th className="font-medium py-1 text-right">Encaissé</th>
+              <th className="font-medium py-1 text-right">Note</th>
             </tr>
           </thead>
           <tbody>
@@ -238,7 +238,7 @@ function RankList({ title, rows, empty, by = 'count' }) {
   const max = Math.max(1, ...rows.map((r) => r[by]));
   return (
     <div className="card p-4">
-      <div className="text-[10px] font-mono tracking-widest text-zinc-500 mb-3">{title}</div>
+      <div className="text-sm font-medium text-zinc-700 mb-3">{title}</div>
       {rows.length === 0 ? (
         <div className="text-sm text-zinc-400 italic">{empty}</div>
       ) : (

@@ -56,7 +56,7 @@ export default function NotificationDeliveryModal({ request, onClose }) {
   return (
     <Modal onClose={onClose} size="lg" labelledBy={titleId}>
       <header className="mb-4">
-        <h2 id={titleId} className="atelier-display text-2xl font-bold">Notifications</h2>
+        <h2 id={titleId} className="atelier-display text-2xl font-semibold">Notifications</h2>
         <p className="text-sm text-stone-600">{request.partName}</p>
       </header>
       {loadError ? (

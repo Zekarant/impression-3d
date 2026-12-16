@@ -140,15 +140,15 @@ export default function ModelViewer({ file }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(o => !o)}
-        className="text-[11px] font-mono tracking-wider text-violet-700 hover:text-violet-900 inline-flex items-center gap-1.5"
+        className="text-sm font-medium text-violet-700 hover:text-violet-900 inline-flex items-center gap-1.5"
       >
-        <Box className="w-3.5 h-3.5" /> {open ? "MASQUER L'APERÇU 3D" : 'APERÇU 3D'}
+        <Box className="w-3.5 h-3.5" aria-hidden="true" /> {open ? "Masquer l'aperçu 3D" : 'Aperçu 3D'}
       </button>
       {open && (
         <div className="mt-2 rounded-lg overflow-hidden border border-zinc-200 relative bg-zinc-100" style={{ height: 280 }}>
           <div ref={mountRef} className="w-full h-full" />
           {status && (
-            <div className="absolute inset-0 flex items-center justify-center text-xs font-mono text-zinc-500 pointer-events-none">
+            <div className="absolute inset-0 flex items-center justify-center text-xs text-zinc-500 pointer-events-none">
               {status}
             </div>
           )}

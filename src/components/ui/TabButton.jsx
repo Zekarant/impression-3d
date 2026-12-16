@@ -6,29 +6,20 @@ export default function TabButton({ active, href, children, highlight, badge }) 
       href={href}
       aria-current={active ? 'page' : undefined}
       className={cls(
-        'relative flex shrink-0 items-center gap-2 px-3 sm:px-4 py-3 text-sm font-semibold transition-colors -mb-px',
+        'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors',
         active
-          ? 'text-[var(--brand-solid)]'
-          : 'text-zinc-500 hover:text-zinc-900',
+          ? 'bg-[var(--brand-soft)] text-[var(--brand-solid)]'
+          : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900',
       )}
     >
       {children}
       {badge !== undefined && badge > 0 && (
-        <span
-          className="ml-0.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-mono font-bold text-white"
-          style={{ background: highlight ? '#dc2626' : 'var(--brand-solid)' }}
-        >
+        <span className={cls(
+          'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums text-white',
+          highlight ? 'bg-rose-700' : 'bg-[var(--brand-solid)]',
+        )}>
           {badge}
         </span>
-      )}
-      {active && (
-        <span
-          className="absolute left-0 right-0 -bottom-px h-0.5"
-          style={{ background: highlight
-            ? 'linear-gradient(90deg, #f59e0b, #dc2626)'
-            : 'var(--brand-solid)',
-          }}
-        />
       )}
     </a>
   );

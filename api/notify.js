@@ -24,6 +24,8 @@
 
 import { officialQuote } from '../src/lib/quote-order.js';
 import nodemailer from 'nodemailer';
+import { VIEW_LINKS } from '../src/constants/views.js';
+import { siteUrlFromEnv } from '../src/lib/terms.js';
 import { buildWebhookAlert } from '../src/lib/webhook-payload.js';
 import {
   buildPickedUpEmail, buildPrintingEmail, buildQuoteEmail, buildReadyEmail, buildRejectedEmail,
@@ -33,6 +35,10 @@ import { notificationEvents, notificationVersion } from '../src/lib/notification
 import { recordNotificationDelivery, reserveOwnerAlert } from '../src/lib/write-notification-delivery.js';
 
 const MAX_AGE_MS = 10 * 60 * 1000;
+
+// Adresse du site dans les alertes et les e-mails : toujours la configuration du
+// serveur, jamais l'en-tête Host de la requête (il est fourni par l'appelant).
+const siteUrl = () => siteUrlFromEnv(process.env) || 'https://impression-3d.vercel.app';
 
 // Événements envoyés au demandeur par le propriétaire : statut exigé et e-mail.
 const requesterMail = {
@@ -69,12 +75,10 @@ const adminEmails = () =>
 
 async function sendWebhook(webhookUrl, event) {
   try {
-    const vercelDomain = process.env.VERCEL_PROJECT_PRODUCTION_URL || 'impression-3d.vercel.app';
-    const appUrl = process.env.APP_URL || `https://${vercelDomain}`;
     const hook = await fetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildWebhookAlert(webhookUrl, event, appUrl)),
+      body: JSON.stringify(buildWebhookAlert(webhookUrl, event, siteUrl())),
     });
     return hook.ok;
   } catch {
@@ -82,10 +86,9 @@ async function sendWebhook(webhookUrl, event) {
   }
 }
 
-async function sendEmail(request, event, req, mailAuth) {
-  const appUrl = process.env.APP_URL || `https://${req.headers['x-forwarded-host'] || req.headers.host || ''}`;
+async function sendEmail(request, event, mailAuth) {
   try {
-    const mail = requesterMail[event](request, appUrl);
+    const mail = requesterMail[event](request, `${siteUrl()}/${VIEW_LINKS.mine}`);
     const transport = nodemailer.createTransport({
       service: 'gmail',
       auth: mailAuth,
@@ -233,7 +236,7 @@ export default async function handler(req, res) {
     email: async () => {
       if (!mailConfigured) return 'unconfigured';
       if (!request.ownerEmail) return 'no_recipient';
-      return await sendEmail(request, event, req, mailAuth) ? 'sent' : 'failed';
+      return await sendEmail(request, event, mailAuth) ? 'sent' : 'failed';
     },
     push: async () => {
       if (!pushConfigured) return 'unconfigured';

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatDuration, formatGrams, cls, uid } from './utils';
+import { formatDuration, cls, uid } from './utils';
 
 describe('formatDuration', () => {
   it('formate minutes et heures', () => {
@@ -17,14 +17,12 @@ describe('formatDuration', () => {
 });
 
 describe('divers', () => {
-  it('formatGrams', () => {
-    expect(formatGrams(12.34)).toBe('12.3 g');
-    expect(formatGrams(NaN)).toBe('—');
-  });
   it('cls ignore les valeurs falsy', () => {
     expect(cls('a', false, null, 'b')).toBe('a b');
   });
   it('uid est unique', () => {
-    expect(new Set(Array.from({ length: 200 }, uid)).size).toBe(200);
+    const ids = Array.from({ length: 200 }, uid);
+    expect(new Set(ids).size).toBe(200);
+    expect(ids.every(id => /^req_[a-z0-9]{16}$/.test(id))).toBe(true);
   });
 });

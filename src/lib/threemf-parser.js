@@ -22,6 +22,10 @@ const UNIT_TO_MM = {
   foot: 304.8,
 };
 
+// Seuls les modèles sont décompressés (ni textures, ni vignettes, ni G-code), et
+// une archive piégée ne peut pas remplir la mémoire de l'onglet.
+const MAX_MODEL_BYTES = 256 * 1024 * 1024;
+
 // Récupère des éléments par nom local, en tolérant les espaces de noms (la
 // plupart des 3MF déclarent un namespace par défaut) avec repli sans namespace.
 const elementsByTag = (parent, tag) => {
@@ -77,20 +81,21 @@ const modelVolumeMm3 = (xmlText) => {
 export async function parse3MF(file) {
   try {
     const buffer = new Uint8Array(await file.arrayBuffer());
-    const entries = unzipSync(buffer);
+    const entries = unzipSync(buffer, {
+      filter: ({ name, originalSize }) => /\.model$/i.test(name) && originalSize <= MAX_MODEL_BYTES,
+    });
 
     // On parse TOUS les fichiers *.model de l'archive. Les 3MF de slicers
     // (extension "production") placent les maillages dans des fichiers séparés
     // (3D/Objects/*.model), le 3dmodel.model principal ne contenant que des
     // références — d'où un volume nul si on ne lisait que ce dernier.
-    const modelNames = Object.keys(entries).filter(n => /\.model$/i.test(n));
+    const modelNames = Object.keys(entries);
     if (modelNames.length === 0) return null;
 
     let volumeMm3 = 0;
     for (const name of modelNames) {
       volumeMm3 += modelVolumeMm3(strFromU8(entries[name]));
     }
-    console.log('[parse3MF] modèles =', modelNames, '| volume mm³ =', volumeMm3);
     if (!(volumeMm3 > 0)) return null;
 
     return { volumeCm3: volumeMm3 / 1000, format: '3mf' };

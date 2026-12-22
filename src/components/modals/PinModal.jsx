@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { AlertCircle, Lock } from 'lucide-react';
 import Modal from '../ui/Modal';
 
 export default function PinModal({ mode, currentPin, onSubmit, onClose }) {
+  const titleId = useId();
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
 
@@ -20,11 +21,11 @@ export default function PinModal({ mode, currentPin, onSubmit, onClose }) {
   };
 
   return (
-    <Modal onClose={onClose}>
+    <Modal onClose={onClose} labelledBy={titleId}>
       <div className="flex items-center gap-2 text-sm font-medium text-zinc-700 mb-2">
         <Lock className="w-3.5 h-3.5" aria-hidden="true" /> {mode === 'set' ? 'Définir le PIN' : 'Authentification'}
       </div>
-      <h3 className="text-2xl font-semibold tracking-tight text-zinc-900 mb-1">
+      <h3 id={titleId} className="text-2xl font-semibold tracking-tight text-zinc-900 mb-1">
         {mode === 'set' ? 'Premier accès' : 'Mode propriétaire'}
       </h3>
       <p className="text-sm text-zinc-500 mb-5">
@@ -34,6 +35,7 @@ export default function PinModal({ mode, currentPin, onSubmit, onClose }) {
       </p>
       <input
         type="password"
+        aria-labelledby={titleId}
         autoFocus
         className="field font-mono tracking-widest text-lg text-center"
         placeholder="••••"

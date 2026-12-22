@@ -18,8 +18,14 @@ export const QUOTE_VALIDITY_DAYS = 30;
 export const quoteValidUntil = quotedAt =>
   Number.isFinite(quotedAt) && quotedAt > 0 ? quotedAt + QUOTE_VALIDITY_DAYS * 86_400_000 : null;
 
+// Même limite que quoteStillValid() dans firestore.rules.
+export function isQuoteExpired(request, now) {
+  const until = quoteValidUntil(request.quotedAt);
+  return request.status === 'quoted' && until !== null && now > until;
+}
+
 // Adresse publique du site : APP_URL ou domaine Vercel côté serveur, origine de la page côté navigateur.
-function siteUrlFromEnv(env) {
+export function siteUrlFromEnv(env) {
   const url = clean(env.APP_URL)
     || (clean(env.VERCEL_PROJECT_PRODUCTION_URL) && `https://${clean(env.VERCEL_PROJECT_PRODUCTION_URL)}`);
   return /^https?:\/\/[^\s/]+/i.test(url) ? url.replace(/\/+$/, '') : '';

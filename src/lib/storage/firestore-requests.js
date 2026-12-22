@@ -298,21 +298,6 @@ export const firestoreRequests = {
     });
   },
 
-  swapRequests(idA, idB) {
-    return runTransaction(db, async (transaction) => {
-      const a = requestRef(idA);
-      const b = requestRef(idB);
-      const [first, second] = await Promise.all([transaction.get(a), transaction.get(b)]);
-      if (!first.exists() || !second.exists()) return;
-      const nextA = { ...first.data(), order: second.data().order ?? 0 };
-      const nextB = { ...second.data(), order: first.data().order ?? 0 };
-      transaction.update(a, { order: nextA.order });
-      transaction.update(b, { order: nextB.order });
-      transaction.set(publicQueueRef(idA), publicQueueFields(nextA));
-      transaction.set(publicQueueRef(idB), publicQueueFields(nextB));
-    });
-  },
-
   reorderQueue({ expected, updates }) {
     return runTransaction(db, async (transaction) => {
       const snapshots = await Promise.all(expected.map(({ id }) => transaction.get(requestRef(id))));

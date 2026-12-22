@@ -24,7 +24,7 @@ export default function PrivacyView() {
         <section className="space-y-2">
           <h2 className="atelier-display text-xl font-semibold text-stone-900">Qui peut voir tes données ?</h2>
           <p>Le suivi détaillé, les fichiers et les échanges sont accessibles à toi et à Colin. La file publique affiche le statut, l’ordre et les délais, sans afficher ton nom ni tes fichiers.</p>
-          <p>Le site utilise Vercel pour l’hébergement, Google Firebase pour la connexion et les données, Google Fonts pour les polices et le service push de ton navigateur si tu l’actives. Le canal d’alerte de Colin, sur Discord ou Slack selon la configuration, reçoit le type d’événement et un lien vers l’administration.</p>
+          <p>Le site utilise Vercel pour l’hébergement, Google Firebase pour la connexion et les données, et le service push de ton navigateur si tu l’actives. Le canal d’alerte de Colin, sur Discord ou Slack selon la configuration, reçoit le type d’événement et un lien vers l’administration.</p>
           <p>Ton navigateur conserve la session de connexion, l’état de lecture des notifications et les réglages de notification liés à cet appareil.</p>
           {transfers && <p className="whitespace-pre-line">{transfers}</p>}
         </section>

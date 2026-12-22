@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Camera } from 'lucide-react';
-import { prepareCompletionPhoto } from '../../lib/completion-photo';
+import { preparePhoto } from '../../lib/completion-photo';
 
 export default function CompletionPhotoPicker({ photo, onPhoto, preparing, onPreparing, replacing = false }) {
   const [error, setError] = useState('');
@@ -12,7 +12,7 @@ export default function CompletionPhotoPicker({ photo, onPhoto, preparing, onPre
     setError('');
     onPreparing(true);
     try {
-      onPhoto(await prepareCompletionPhoto(file));
+      onPhoto(await preparePhoto(file));
     } catch (problem) {
       setError(problem.message);
     } finally {

@@ -24,45 +24,35 @@ de l'imprimante de les valider, suivre et facturer.
 ## Architecture
 
 ```
+api/                         Fonctions Vercel : notify (push, Discord/Slack) et quote (devis officiels)
+firestore.rules              Contrôle d'accès et validation des données
+public/                      Service worker et icônes de l'application installable
+scripts/                     Relais K2 et lancement des tests de règles
+tests/rules/                 Tests des règles Firestore
 src/
 ├── main.jsx                 Bootstrap React
-├── App.jsx                  Racine, monte PrintQueueApp
-├── PrintQueueApp.jsx        Orchestrateur (~150 lignes)
-├── index.css                Tailwind + styles de l'atelier
-│
-├── constants/
-│   ├── statuses.js          Définitions des statuts + tons de couleur
-│   └── colors.js            Palette de couleurs filament
-│
-├── lib/
-│   ├── storage.js           Abstraction Firestore ⇄ localStorage
-│   ├── pricing.js           Estimation du prix (volume → poids → €)
-│   ├── stl-parser.js        Parser STL binaire/ASCII (volume cm³)
-│   ├── webhook.js           Notifications Discord/Slack
-│   └── utils.js             Helpers (uid, formatters)
-│
-├── firebase/
-│   └── config.js            Init Firebase (lit les env vars Vite)
-│
-├── hooks/
-│   ├── useAuth.js           Connexion Google
-│   ├── useRequests.js       CRUD + sync temps réel + stats
-│   └── useToast.js          Toast léger
-│
+├── PrintQueueApp.jsx        Orchestrateur : navigation, fenêtres et actions
+├── index.css                Tailwind, polices et styles communs
+├── constants/               Statuts, couleurs de filament
+├── firebase/                Initialisation de Firebase (variables Vite)
+├── hooks/                   Connexion, demandes, stock, toasts…
+├── lib/                     Logique métier (prix, planning, lecture des fichiers, devis…)
+│   ├── storage.js           Choix du stockage : Firestore ou localStorage
+│   └── storage/             Implémentations par domaine
 └── components/
-    ├── ui/                  Atomes (Modal, Toast, Field, StatCell, …)
-    ├── layout/              Header, Footer
-    ├── request/             ColorSwatches, PrintProgress, FileAttachment…
-    ├── forms/               SubmissionForm, ColorPicker, PriceEstimator
-    ├── modals/              Pin, Confirm, Reject, Settings
-    ├── admin/               AdminSection, AdminCard, AdminActions
-    └── views/               QueueView, MyRequestsView, AdminView
+    ├── ui/                  Éléments de base (Modal, Toast, Field…)
+    ├── layout/              En-tête, navigation, pied de page
+    ├── auth/                Connexion et notifications
+    ├── request/             Cartes et détails d'une demande
+    ├── forms/               Nouvelle demande
+    ├── modals/              Fenêtres
+    ├── admin/               Blocs de l'administration
+    └── views/               Pages
 ```
 
-Le composant `PrintQueueApp` orchestre uniquement les hooks et délègue tout le
-rendu aux vues. La logique métier (stockage, calcul, notifications) est isolée
-dans `lib/`. Aucun composant ne dépend directement de Firebase : l'abstraction
-`storage.js` choisit le backend approprié.
+`PrintQueueApp` relie les hooks aux pages, chargées à la demande. La logique
+métier est isolée dans `lib/`, et `storage.js` choisit le stockage : les
+composants n'écrivent pas eux-mêmes dans Firestore.
 
 ## Installation locale
 
@@ -290,6 +280,8 @@ Le workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaqu
 
 Chaque `git push` redéploie automatiquement.
 
+Les en-têtes de sécurité (anti-iframe, `nosniff`, politique de contenu, permissions) sont définis dans [`vercel.json`](vercel.json).
+
 ## Estimation du prix
 
 L'estimation est calculée **uniquement si l'utilisateur joint un fichier STL, 3MF ou G-code**.
@@ -337,6 +329,8 @@ Workflow du devis :
 
 Dans « Devis envoyés », chaque devis affiche « sans réponse depuis X j » (en orange après 3 jours) et un bouton **Relancer** pour renvoyer une notification push au demandeur s’il a activé ce canal.
 
+Un devis reste valable **30 jours**. La date limite est affichée dans « Mes demandes ». Passé ce délai, le demandeur peut encore refuser mais plus accepter (vérifié aussi par les règles Firestore), et l'admin propose **Renouveler le devis** à la place de **Relancer**.
+
 Republie `firestore.rules` avant de déployer le parcours payant. Firestore vérifie que la confirmation porte sur le devis en cours et conserve le prix. La réponse au devis exige d'être connecté en mode cloud.
 
 Le lien **Modalités de commande** du pied de page explique le devis et le retrait sur place. `VITE_ORDER_SELLER_NOTICE` et `VITE_ORDER_TERMS` sont des textes publics configurables dans Vercel. Quand ils sont renseignés, ils figurent dans les nouveaux devis payants et restent associés à la version envoyée. Renseigne les mentions et règles applicables une fois le cadre de l’activité confirmé, notamment les éventuels droits de rétractation et leur parcours d’exercice.
@@ -368,6 +362,7 @@ Dans **Admin → Historique → Conservation des données**, clique sur **Vérif
 - Après 90 jours, le nettoyage des demandes récupérées supprime le modèle, le lien, la photo privée et la discussion. Le résumé et le reçu éventuel restent accessibles pendant 12 mois après le retrait. Une demande facturée est gardée 10 ans, la durée de conservation des factures.
 - Les demandes refusées ou annulées sont signalées après 90 jours sans échange depuis leur clôture. Les demandes en attente ou les devis sans réponse sont signalés pour une vérification manuelle. Si une ancienne demande n’a pas de date de clôture fiable, vérifie-la dans l’historique avant toute suppression.
 - Avant de supprimer une demande complète, archive séparément le justificatif que tu dois conserver. La suppression retire aussi la demande des statistiques et de l’export CSV. Une opération interrompue peut être reprise depuis cette section.
+- **Admin → Historique → Fichiers inutilisés** liste les pièces jointes qui ne sont plus rattachées à une demande, par exemple après le remplacement d’un modèle. Le rattachement est revérifié juste avant chaque suppression, qui est définitive.
 - Pour une demande de retrait d’une photo publique, supprime sa copie dans **Admin → Galerie**. Pour un commentaire public, ouvre le retour de la demande dans **Admin → Historique** et masque l’avis.
 - Pour une demande d’accès, de correction ou d’effacement, vérifie l’identité de la personne avant de traiter les données de son compte. Pour une clôture de compte, vérifie séparément le profil `users`, les abonnements `pushSubscriptions` et le compte Firebase Authentication depuis les consoles administratives. Ces éléments sont distincts des dossiers d’impression.
 
@@ -449,7 +444,7 @@ App Check vérifie que les appels à Firestore et aux routes `api/` viennent bie
 
 - **React 19** + **Vite 8** — outillage minimal et rapide
 - **Tailwind 4** — styles de l'atelier
-- **Firebase 11** (modulaire) — Auth + Firestore
+- **Firebase 13** (modulaire) — Auth + Firestore
 - **lucide-react** — icônes
 
 ## Versions

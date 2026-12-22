@@ -13,5 +13,3 @@ export async function parseModel(file) {
   if (/\.stl$/i.test(file.name)) return parseSTL(file);
   return null;
 }
-
-export { parseSTL, parse3MF };

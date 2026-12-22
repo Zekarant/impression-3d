@@ -18,6 +18,7 @@ import QueuePauseSettings from '../admin/QueuePauseSettings';
 import AdminQueue from '../admin/AdminQueue';
 import AdminHistory from '../admin/AdminHistory';
 import AdminRetention from '../admin/AdminRetention';
+import AdminOrphanFiles from '../admin/AdminOrphanFiles';
 import PrinterMonitor from '../admin/PrinterMonitor';
 import AdminGallery from '../admin/AdminGallery';
 import AdminReviews from '../admin/AdminReviews';
@@ -26,6 +27,7 @@ import { backendName } from '../../lib/storage';
 import { compareQueueOrder } from '../../lib/queue-order';
 import { canManagePayment } from '../../lib/payments';
 import { batchQuantity } from '../../lib/batch-progress';
+import { isQuoteExpired } from '../../lib/terms';
 
 const DAY = 86_400_000;
 const fmtAge = (ms) => (ms < 3_600_000 ? 'moins d\'une heure'
@@ -148,17 +150,19 @@ export default function AdminView({
         count={quoted.length}
         emptyMsg="Aucun devis en attente de réponse."
       >
-        {quoted.map(req => (
+        {quoted.map(req => {
+          const expired = isQuoteExpired(req, now);
+          return (
           <AdminCard key={req.id} req={req} onDiscussion={onDiscussion}>
             {req.quotedAt && (
               <p className={`mb-2 text-[13px] font-medium ${now - req.quotedAt > 3 * DAY ? 'text-amber-800' : 'text-zinc-600'}`}>
-                Sans réponse depuis {fmtAge(now - req.quotedAt)}
+                {expired ? 'Devis expiré · sans réponse depuis ' : 'Sans réponse depuis '}{fmtAge(now - req.quotedAt)}
               </p>
             )}
             <AdminActions
               primary={[
-                { label: 'Modifier le prix', icon: Euro, onClick: () => onQuote(req.id) },
-                { label: 'Relancer', icon: Mail, onClick: () => onRemind(req.id) },
+                { label: expired ? 'Renouveler le devis' : 'Modifier le prix', icon: Euro, onClick: () => onQuote(req.id) },
+                ...(expired ? [] : [{ label: 'Relancer', icon: Mail, onClick: () => onRemind(req.id) }]),
               ]}
               secondary={[
                 { label: 'Valider sans attendre', icon: ThumbsUp, onClick: () => onUpdate(req.id, { status: 'accepted' }) },
@@ -167,7 +171,8 @@ export default function AdminView({
               ]}
             />
           </AdminCard>
-        ))}
+          );
+        })}
       </AdminSection>
 
       <AdminSection
@@ -232,6 +237,7 @@ export default function AdminView({
       {section === 'historique' && (<>
         <AdminStats requests={requests} />
         {backendName === 'cloud' && <AdminRetention requests={requests} />}
+        {backendName === 'cloud' && <AdminOrphanFiles />}
         <AdminHistory requests={requests} onPayment={onPayment} onDelete={onDelete} onDiscussion={onDiscussion} defaultOpen />
       </>)}
 

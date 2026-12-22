@@ -31,11 +31,11 @@ export default function SubmissionReview({ form, update, onEdit, estimate, forma
       <fieldset className="grid gap-3 sm:grid-cols-2" disabled={submitting}>
         <legend className="mb-2 font-semibold">Tes coordonnées</legend>
         <Field label="Prénom" htmlFor="print-first-name" required>
-          <input id="print-first-name" className="field" autoComplete="given-name" required pattern={NON_BLANK}
+          <input id="print-first-name" className="field" autoComplete="given-name" required maxLength={100} pattern={NON_BLANK}
             value={form.firstName} onChange={event => update('firstName', event.target.value)} />
         </Field>
         <Field label="Nom" htmlFor="print-last-name" required>
-          <input id="print-last-name" className="field" autoComplete="family-name" required pattern={NON_BLANK}
+          <input id="print-last-name" className="field" autoComplete="family-name" required maxLength={100} pattern={NON_BLANK}
             value={form.lastName} onChange={event => update('lastName', event.target.value)} />
         </Field>
       </fieldset>

@@ -59,8 +59,8 @@ const fakeAdmin = () =>
 const seed = (fn) => env.withSecurityRulesDisabled(async (ctx) => fn(ctx.firestore()));
 
 // ----- Données -----
-const newRequest = (over = {}) => ({
-  id: 'r1', createdAt: Date.now(), order: Date.now(), status: 'pending', ownerNotes: '',
+const newRequest = (over = {}, now = Date.now()) => ({
+  id: 'r1', createdAt: now, order: now, status: 'pending', ownerNotes: '',
   firstName: 'Ada', lastName: 'Lovelace', partName: 'Engrenage', description: 'Pour une horloge',
   quantity: 1, material: 'pla', colorType: 'mono', color: { name: 'Noir', hex: '#1a1a1a' },
   colors: [], link: '', file: null, estimate: null, volumeCm3: null,
@@ -1046,24 +1046,24 @@ describe('publicQueue', () => {
 
   it('publie uniquement le statut et les paramètres du délai public', async () => {
     stockContext.db = ada();
-    const request = newRequest({ order: 20, estimate: { hours: 2, total: 15 } });
+    const request = newRequest({ estimate: { hours: 2, total: 15 } });
     await assertFails(setDoc(doc(ada(), 'requests', request.id), request));
     await storage.addRequest(request);
     const entry = doc(anon(), 'publicQueue', request.id);
     expect((await assertSucceeds(getDoc(entry))).data()).toEqual({
-      status: 'pending', order: 20, durationHours: null, printStartedAt: null,
+      status: 'pending', order: request.order, durationHours: null, printStartedAt: null,
     });
     await assertSucceeds(getDocs(collection(anon(), 'publicQueue')));
     await assertFails(updateDoc(doc(ada(), 'publicQueue', request.id), { status: 'printing' }));
-    await assertFails(updateDoc(doc(bob(), 'publicQueue', request.id), { order: 20 }));
+    await assertFails(updateDoc(doc(bob(), 'publicQueue', request.id), { order: request.order }));
     await assertFails(updateDoc(doc(ada(), 'publicQueue', request.id), { ownerEmail: 'ada@example.com' }));
     await assertFails(updateDoc(doc(admin(), 'publicQueue', request.id), { file: { name: 'modèle.stl' } }));
 
-    await seedRequest({ ...request, status: 'quoted', quote: { source: 'quote', hours: 2, total: 5 }, quotedAt: 150 });
+    await seedRequest({ ...request, status: 'quoted', quote: { source: 'quote', hours: 2, total: 5 }, quotedAt: Date.now() });
     stockContext.db = ada();
     await storage.updateRequest(request.id, { status: 'accepted' });
     expect((await getDoc(entry)).data()).toEqual({
-      status: 'accepted', order: 20, durationHours: 2, printStartedAt: null,
+      status: 'accepted', order: request.order, durationHours: 2, printStartedAt: null,
     });
     await assertFails(updateDoc(doc(ada(), 'requests', request.id), { status: 'cancelled' }));
     await storage.updateRequest(request.id, { status: 'cancelled' });
@@ -1463,7 +1463,7 @@ describe('réorganisation de la file', () => {
 });
 
 describe('files (pièces jointes)', () => {
-  const file = (ownerUid = 'uid_ada') => ({ ownerUid, name: 'a.stl', chunkCount: 1 });
+  const file = (ownerUid = 'uid_ada') => ({ ownerUid, name: 'a.stl', size: 12, chunkCount: 1 });
 
   it('un fragment historique sans métadonnées reste réservé au propriétaire', async () => {
     const fragment = (db) => doc(db, 'files', 'historique', 'chunks', '0');
@@ -1536,6 +1536,85 @@ describe('files (pièces jointes)', () => {
   });
 });
 
+describe('bornes des écritures du demandeur', () => {
+  const submit = (over) => {
+    const request = newRequest(over);
+    const db = ada();
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'requests', request.id), request);
+    batch.set(doc(db, 'publicQueue', request.id), publicQueueFields(request));
+    return batch.commit();
+  };
+
+  it('un demandeur ne choisit pas sa place dans la file', async () => {
+    const now = Date.now();
+    await assertFails(submit({ order: 0 }));
+    await assertFails(submit({ createdAt: 0, order: 0 }));
+    await assertFails(submit({ createdAt: now - 2 * 3_600_000, order: now - 2 * 3_600_000 }));
+    await assertFails(submit({ createdAt: now + 2 * 3_600_000, order: now + 2 * 3_600_000 }));
+    await assertSucceeds(submit({ createdAt: now - 5 * 60_000, order: now - 5 * 60_000 }));
+  });
+
+  it('refuse un matériau, des couleurs ou un volume mal formés', async () => {
+    await assertFails(submit({ material: 'x'.repeat(21) }));
+    await assertFails(submit({ colorType: 'autre' }));
+    await assertFails(submit({ color: { name: 'Noir', hex: 'url(https://example.org)' } }));
+    await assertFails(submit({ colorType: 'multi', color: null, colors: [null] }));
+    await assertFails(submit({ volumeCm3: 'beaucoup' }));
+    await assertSucceeds(submit({
+      colorType: 'multi', color: null, volumeCm3: 12.5,
+      colors: [{ name: 'Noir', hex: '#1a1a1a' }, { name: 'Au choix', hex: null }],
+    }));
+  });
+
+  it('un devis de plus de 30 jours ne peut plus être accepté', async () => {
+    const DAY = 86_400_000;
+    const quote = { source: 'quote', total: 5 };
+    const accept = id => {
+      stockContext.db = ada();
+      return storage.updateRequest(id, { status: 'accepted' });
+    };
+    await seedRequest({ id: 'perime', status: 'quoted', quote, quotedAt: Date.now() - 31 * DAY });
+    await seedRequest({ id: 'valable', status: 'quoted', quote, quotedAt: Date.now() - 29 * DAY });
+    await assertFails(accept('perime'));
+    await assertSucceeds(accept('valable'));
+    // Refuser reste possible.
+    stockContext.db = ada();
+    await assertSucceeds(storage.updateRequest('perime', { status: 'cancelled' }));
+  });
+
+  it('un fichier est limité à ses morceaux déclarés', async () => {
+    const meta = { ownerUid: 'uid_ada', name: 'a.stl', size: 12, mime: '', chunkCount: 2 };
+    const chunk = (id, data) => setDoc(doc(ada(), 'privateFiles', 'f1', 'chunks', id), data);
+    await assertFails(setDoc(doc(ada(), 'privateFiles', 'f1'), { ...meta, size: 11 * 1024 * 1024 }));
+    await assertFails(setDoc(doc(ada(), 'privateFiles', 'f1'), { ...meta, name: 'x'.repeat(256) }));
+    await assertSucceeds(setDoc(doc(ada(), 'privateFiles', 'f1'), meta));
+    await assertSucceeds(chunk('1', { i: 1, data: 'x'.repeat(900_000) }));
+    await assertFails(chunk('2', { i: 2, data: 'abc' }));
+    await assertFails(chunk('0', { i: 1, data: 'abc' }));
+    await assertFails(chunk('autre', { i: 0, data: 'abc' }));
+    await assertFails(chunk('0', { i: 0, data: 'x'.repeat(900_001) }));
+    await assertFails(chunk('0', { i: 0, data: 'abc', extra: 1 }));
+  });
+
+  it('le propriétaire supprime un fichier inutilisé, jamais un fichier joint', async () => {
+    const file = { fileId: 'joint', private: true, name: 'a.stl', size: 12 };
+    await seedRequest({ file });
+    await seed(async (db) => {
+      for (const id of ['joint', 'perdu']) {
+        await setDoc(doc(db, 'privateFiles', id), { ownerUid: 'uid_ada', name: 'a.stl', size: 12, chunkCount: 1 });
+        await setDoc(doc(db, 'privateFiles', id, 'chunks', '0'), { i: 0, data: 'abc' });
+      }
+    });
+    stockContext.db = admin();
+    expect(await storage.deleteOrphanFile('joint')).toBe(false);
+    expect(await storage.deleteOrphanFile('perdu')).toBe(true);
+    expect((await getDoc(doc(admin(), 'privateFiles', 'joint'))).exists()).toBe(true);
+    expect((await getDoc(doc(admin(), 'privateFiles', 'perdu'))).exists()).toBe(false);
+    expect((await getDocs(collection(admin(), 'privateFiles', 'perdu', 'chunks'))).empty).toBe(true);
+  });
+});
+
 describe('users (profils)', () => {
   const profile = (uid, over = {}) => ({
     uid, displayName: 'Ada', email: 'ada@example.com', photoURL: null, lastSeenAt: 1, ...over,
@@ -1564,6 +1643,11 @@ describe('users (profils)', () => {
   it('refuse les champs inattendus et un uid qui ne correspond pas', async () => {
     await assertFails(setDoc(doc(ada(), 'users', 'uid_ada'), profile('uid_ada', { isAdmin: true })));
     await assertFails(setDoc(doc(ada(), 'users', 'uid_ada'), profile('uid_bob')));
+  });
+
+  it('refuse l’e-mail d’un autre et un nom démesuré', async () => {
+    await assertFails(setDoc(doc(ada(), 'users', 'uid_ada'), profile('uid_ada', { email: 'bob@example.com' })));
+    await assertFails(setDoc(doc(ada(), 'users', 'uid_ada'), profile('uid_ada', { displayName: 'x'.repeat(201) })));
   });
 
   it('un visiteur non connecté ne peut rien', async () => {

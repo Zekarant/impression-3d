@@ -14,7 +14,7 @@ export default function SubmissionPiece({
     <div className="space-y-5">
       <Field label="Nom de la pièce" htmlFor="print-part" required>
         <input id="print-part" className="field" placeholder="Ex. Support de téléphone"
-          required pattern={NON_BLANK} value={form.partName}
+          required maxLength={200} pattern={NON_BLANK} value={form.partName}
           onChange={event => update('partName', event.target.value)} />
       </Field>
 
@@ -77,7 +77,7 @@ export default function SubmissionPiece({
         )}
         {details.description && (
           <Field label="Description" htmlFor="print-description" hint="Indique les dimensions, l’usage ou les contraintes que tu connais.">
-            <textarea id="print-description" className="field" rows={3} value={form.description}
+            <textarea id="print-description" className="field" rows={3} maxLength={5000} value={form.description}
               onChange={event => update('description', event.target.value)} />
           </Field>
         )}

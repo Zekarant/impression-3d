@@ -1,0 +1,19 @@
+import { expect, it } from 'vitest';
+import { isQuoteExpired, quoteValidUntil, siteUrlFromEnv } from './terms';
+
+const DAY = 86_400_000;
+
+it('un devis expire 30 jours après son envoi, seulement s’il attend une réponse', () => {
+  const quotedAt = 100 * DAY;
+  expect(quoteValidUntil(quotedAt)).toBe(130 * DAY);
+  expect(isQuoteExpired({ status: 'quoted', quotedAt }, 130 * DAY)).toBe(false);
+  expect(isQuoteExpired({ status: 'quoted', quotedAt }, 130 * DAY + 1)).toBe(true);
+  expect(isQuoteExpired({ status: 'accepted', quotedAt }, 200 * DAY)).toBe(false);
+  expect(isQuoteExpired({ status: 'quoted' }, 200 * DAY)).toBe(false);
+});
+
+it('l’adresse du site vient de la configuration du serveur', () => {
+  expect(siteUrlFromEnv({ APP_URL: 'https://a.example/' })).toBe('https://a.example');
+  expect(siteUrlFromEnv({ VERCEL_PROJECT_PRODUCTION_URL: 'b.example' })).toBe('https://b.example');
+  expect(siteUrlFromEnv({})).toBe('');
+});

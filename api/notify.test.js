@@ -485,6 +485,17 @@ describe('api/notify · quote_sent (e-mail au demandeur)', () => {
     }));
   });
 
+  it('ignore l’en-tête Host de la requête pour les liens de l’e-mail', async () => {
+    delete process.env.APP_URL;
+    setupFetch({ lookup: adminLookup, doc: quoted() });
+    const res = await run(mockReq({
+      headers: { authorization: 'Bearer good-token', 'x-forwarded-host': 'pirate.example.org' },
+      body: body('quote_sent', 'qs_1'),
+    }));
+    expect(res.statusCode).toBe(200);
+    expect(sendMail.mock.calls[0][0].html).not.toContain('pirate.example.org');
+  });
+
   it('le propriétaire envoie l\'e-mail au demandeur, contenu issu de Firestore', async () => {
     setupFetch({ lookup: adminLookup, doc: quoted({ partName: str('<b>Pièce</b>') }) });
     const res = await go();
@@ -494,7 +505,7 @@ describe('api/notify · quote_sent (e-mail au demandeur)', () => {
     expect(mail.to).toBe('ada@exemple.fr');
     expect(mail.from).toContain('boss@gmail.com');
     expect(mail.subject).toContain('5,63 €');
-    expect(mail.html).toContain('https://app.exemple.fr');
+    expect(mail.html).toContain('href="https://app.exemple.fr/#mes-demandes"');
     expect(mail.html).not.toContain('<b>Pièce</b>'); // échappé
   });
 

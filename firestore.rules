@@ -31,8 +31,7 @@ service cloud.firestore {
         && (d.ownerEmail == null || d.ownerEmail == request.auth.token.email)
         && d.status == 'pending'
         && d.ownerNotes == ''
-        && d.createdAt is number
-        && d.order is number
+        && validSubmissionTime(d)
         && d.firstName is string && d.firstName.size() <= 100
         && d.lastName is string && d.lastName.size() <= 100
         && d.partName is string && d.partName.size() <= 200
@@ -41,7 +40,19 @@ service cloud.firestore {
         && validRequestFile(d.get('file', null))
         && validRepeatSource(d)
         && validIndicativeEstimate(d.get('estimate', null))
-        && validQuantity(d.quantity);
+        && validQuantity(d.quantity)
+        && (d.get('material', null) == null || (d.material is string && d.material.size() <= 20))
+        && d.get('colorType', 'mono') in ['mono', 'multi']
+        && validEditColors(d)
+        && (d.get('volumeCm3', null) == null || d.volumeCm3 is number);
+    }
+
+    // `order` fixe la place dans la file : sans borne, un demandeur pourrait passer
+    // devant tout le monde. Il vaut l'heure d'envoi, à une heure près (horloges décalées).
+    function validSubmissionTime(d) {
+      return d.createdAt is number && d.order == d.createdAt
+        && d.createdAt >= request.time.toMillis() - 3600000
+        && d.createdAt <= request.time.toMillis() + 3600000;
     }
 
     function validQuantity(value) {
@@ -153,6 +164,12 @@ service cloud.firestore {
         && request.resource.data.status == 'cancelled';
     }
 
+    // Un devis reste valable 30 jours (QUOTE_VALIDITY_DAYS dans src/lib/terms.js).
+    function quoteStillValid(d) {
+      return !(d.get('quotedAt', null) is number)
+        || request.time.toMillis() <= d.quotedAt + 30 * 86400000;
+    }
+
     // Le demandeur accepte le prix proposé (« quoted » → « accepted »), rien d'autre ne change.
     function isQuoteAccept() {
       let before = resource.data;
@@ -163,6 +180,7 @@ service cloud.firestore {
       return signedIn()
         && before.ownerUid == request.auth.uid
         && before.status == 'quoted' && after.status == 'accepted'
+        && quoteStillValid(before)
         && changes.hasOnly(['status', 'lastStatusChangeId', 'quoteAcceptance'])
         && (changes.hasAny(['quoteAcceptance'])
           ? acceptance is map && acceptance.keys().hasOnly(['quotedAt', 'acceptedAt'])
@@ -615,13 +633,32 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'size', 'mime', 'chunkCount'])
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.chunkCount is int
-        && request.resource.data.chunkCount >= 1 && request.resource.data.chunkCount <= 16);
+        && request.resource.data.chunkCount >= 1 && request.resource.data.chunkCount <= 16
+        && request.resource.data.name is string && request.resource.data.name.size() <= 255
+        && request.resource.data.size is number && request.resource.data.size <= 10485760
+        && request.resource.data.get('mime', '') is string && request.resource.data.get('mime', '').size() <= 200);
       allow update, delete: if isAdmin();
 
       match /chunks/{chunkId} {
-        allow read, create: if isAdmin() || (signedIn() && ownsFile('privateFiles', fileId));
+        // Au plus `chunkCount` morceaux, numérotés de 0 à chunkCount - 1.
+        function validChunk() {
+          let file = get(/databases/$(database)/documents/privateFiles/$(fileId)).data;
+          let chunk = request.resource.data;
+          return file is map && file.get('ownerUid', null) == request.auth.uid
+            && chunk.keys().hasOnly(['i', 'data'])
+            && chunk.i is int && chunk.i >= 0 && chunk.i < file.chunkCount
+            && chunkId == string(chunk.i)
+            && chunk.data is string && chunk.data.size() <= 900000;
+        }
+
+        allow read: if isAdmin() || (signedIn() && ownsFile('privateFiles', fileId));
+        allow create: if isAdmin() || (signedIn() && validChunk());
         allow update, delete: if isAdmin();
       }
+    }
+
+    function validProfileText(value, maxSize) {
+      return value == null || (value is string && value.size() <= maxSize);
     }
 
     // Profils : chacun écrit le sien, seul le propriétaire liste les membres.
@@ -631,7 +668,10 @@ service cloud.firestore {
         && request.auth.uid == userId
         && request.resource.data.keys().hasOnly(
              ['uid', 'displayName', 'email', 'photoURL', 'lastSeenAt'])
-        && request.resource.data.uid == userId;
+        && request.resource.data.uid == userId
+        && request.resource.data.get('email', null) in [null, request.auth.token.get('email', null)]
+        && validProfileText(request.resource.data.get('displayName', null), 200)
+        && validProfileText(request.resource.data.get('photoURL', null), 2000);
     }
 
     // Ancien document unique (avant la découpe en collections).

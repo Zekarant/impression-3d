@@ -2,6 +2,7 @@
 import { isFirebaseEnabled } from '../firebase/config';
 import { firestoreActivity } from './storage/firestore-activity';
 import { firestoreConfig } from './storage/firestore-config';
+import { firestoreFiles } from './storage/firestore-files';
 import { firestoreMaintenance } from './storage/firestore-migrations';
 import { firestorePublications } from './storage/firestore-publications';
 import { firestoreRequests } from './storage/firestore-requests';
@@ -16,6 +17,7 @@ const firestoreBackend = {
   ...firestoreActivity,
   ...firestorePublications,
   ...firestoreMaintenance,
+  ...firestoreFiles,
   ...firestoreStock,
 };
 

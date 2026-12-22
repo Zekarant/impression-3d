@@ -10,6 +10,7 @@ import { batchQuantity, printedQuantity } from '../../lib/batch-progress';
 import { canDownloadQuote } from '../../lib/quote-details';
 import { formatPickupDate, officialQuote, PAYMENT_TIMING, PICKUP_METHOD, quoteAcceptanceTime } from '../../lib/quote-order';
 import { paidAmount, paymentMethodLabel } from '../../lib/payments';
+import { isQuoteExpired, quoteValidUntil } from '../../lib/terms';
 import Field from '../ui/Field';
 import EmptyState from '../ui/EmptyState';
 import SectionHeader from '../ui/SectionHeader';
@@ -87,6 +88,8 @@ function RequestSteps({ status }) {
   );
 }
 
+const LONG_DATE = { day: 'numeric', month: 'long', year: 'numeric' };
+
 const actionPriority = { quoted: 2, completed: 1 };
 const priority = (req) => (actionPriority[req.status] ?? 0) * 2 + Number(req.lastMessage?.role === 'owner');
 
@@ -95,6 +98,7 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
   //  - Authentifié (Firebase actif + user connecté) : filtrage auto par ownerUid.
   //  - Local (pas d'user) : recherche manuelle par nom comme avant.
   const isAuthMode = !!user;
+  const [now] = useState(() => Date.now()); // validité des devis, figée au montage de la vue
 
   const [searchName, setSearchName] = useState('');
   const { toReview, refresh: refreshReviews } = useReviewReminders(requests, isAuthMode ? user.uid : null);
@@ -169,6 +173,7 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
             <MyRequestCard key={req.id} req={req} position={queuePositions[req.id]} scheduleEntry={schedule[req.id]}
               allowFeedback={isAuthMode}
               needsReview={toReview.has(req.id)}
+              quoteExpired={isQuoteExpired(req, now)}
               onFeedbackClosed={refreshReviews}
               onCancel={isAuthMode ? onCancel : undefined}
               onRespondQuote={isAuthMode ? onRespondQuote : undefined}
@@ -182,7 +187,7 @@ export default function MyRequestsView({ requests, queuePositions, schedule = {}
   );
 }
 
-function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsReview, onFeedbackClosed, onCancel, onRespondQuote, onRepeat, onDiscussion, onEdit }) {
+function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsReview, quoteExpired, onFeedbackClosed, onCancel, onRespondQuote, onRepeat, onDiscussion, onEdit }) {
   const modelLink = safeModelLink(req.link);
   const [responding, setResponding] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
@@ -221,7 +226,11 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
 
   const quoteActions = isQuoted && hasQuote && (onRespondQuote ? (
     <div className="mt-3">
-      {paidQuote ? (
+      {quoteExpired ? (
+        <p className="mb-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+          Ce devis n’est plus valable depuis le {formatDate(quoteValidUntil(req.quotedAt), LONG_DATE)}. Écris au propriétaire pour en recevoir un nouveau.
+        </p>
+      ) : paidQuote ? (
         <p className="mb-2 text-sm text-stone-700">
           Total à régler lors de la remise <strong>{formatEuros(quote.total)}</strong>.{' '}
           <a className="underline underline-offset-2" href={VIEW_LINKS.orderInfo} target="_blank" rel="noopener">
@@ -229,10 +238,13 @@ function MyRequestCard({ req, position, scheduleEntry, allowFeedback, needsRevie
           </a>
         </p>
       ) : <p className="mb-2 text-sm text-stone-700">Accepte le devis pour mettre ta demande en file.</p>}
+      {!quoteExpired && quoteValidUntil(req.quotedAt) && (
+        <p className="mb-2 text-sm text-stone-600">Valable jusqu’au {formatDate(quoteValidUntil(req.quotedAt), LONG_DATE)}.</p>
+      )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => respond(true)} disabled={responding} className="btn btn-primary">
+        {!quoteExpired && <button type="button" onClick={() => respond(true)} disabled={responding} className="btn btn-primary">
           <ThumbsUp className="w-4 h-4 shrink-0" aria-hidden="true" /> {paidQuote ? 'Commande avec obligation de paiement' : 'Accepter le devis gratuit'}
-        </button>
+        </button>}
         <button type="button" onClick={() => respond(false)} disabled={responding} className="btn btn-secondary">
           <ThumbsDown className="w-4 h-4" aria-hidden="true" /> Refuser
         </button>

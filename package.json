@@ -17,6 +17,8 @@
     "test:rules": "node scripts/test-firestore-rules.js"
   },
   "dependencies": {
+    "@fontsource-variable/inter-tight": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@tailwindcss/vite": "^4.3.0",
     "fflate": "^0.8.3",
     "firebase": "^13.5.0",

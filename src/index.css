@@ -1,4 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+/* Polices servies par le site : pas d'appel à Google Fonts. */
+@import "@fontsource-variable/inter-tight/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
 @import "tailwindcss";
 
 /*
@@ -9,8 +11,8 @@
  * mêmes gris légèrement violacés, pour ne plus mélanger deux familles de gris.
  */
 @theme {
-  --font-sans: 'Inter Tight', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-sans: 'Inter Tight Variable', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, monospace;
 
   --color-violet-50: #f7f3fe;
   --color-violet-100: #efe7fd;
@@ -160,7 +162,6 @@ body {
     border-radius: 0.875rem;
     transition: border-color 0.15s ease;
   }
-  .card-hover:hover { border-color: #d4cedd; }
 
   /* Numéro de passage dans la file. */
   .position-badge {

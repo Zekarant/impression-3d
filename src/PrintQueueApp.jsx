@@ -19,14 +19,6 @@ import Toast from './components/ui/Toast';
 
 import QueueView from './components/views/QueueView';
 import HomeView from './components/views/HomeView';
-import PrivacyView from './components/views/PrivacyView';
-import OrderInfoView from './components/views/OrderInfoView';
-import PricingView from './components/views/PricingView';
-import GalleryView from './components/views/GalleryView';
-import MyRequestsView from './components/views/MyRequestsView';
-// Réservés au propriétaire : chargés seulement quand il en a besoin.
-const AdminView = lazy(() => import('./components/views/AdminView'));
-import SubmissionForm from './components/forms/SubmissionForm';
 import AuthGate from './components/auth/AuthGate';
 
 import PinModal from './components/modals/PinModal';
@@ -36,21 +28,31 @@ import { appCheckHeaders } from './firebase/config';
 import { getAdminSection, getCurrentView, VIEW_LINKS } from './constants/views';
 import AdminGate from './components/auth/AdminGate';
 
-const LOCAL_ADMIN_KEY = 'impression3d_local_admin';
 import ConfirmModal from './components/modals/ConfirmModal';
 import RejectModal from './components/modals/RejectModal';
-const SettingsModal = lazy(() => import('./components/modals/SettingsModal'));
-const CompleteModal = lazy(() => import('./components/modals/CompleteModal'));
-const QuoteModal = lazy(() => import('./components/modals/QuoteModal'));
-const PaymentModal = lazy(() => import('./components/modals/PaymentModal'));
-import RequestDiscussionModal from './components/modals/RequestDiscussionModal';
-import EditRequestModal from './components/modals/EditRequestModal';
 import { formatEuros } from './lib/utils';
 import { needsNewQuote } from './lib/request-edits';
 import { quoteSubmissionPatch } from './lib/quote-order';
 import { batchQuantity } from './lib/batch-progress';
 import { paymentPatch } from './lib/payments';
 import { seller } from './constants/order-info';
+
+// L'accueil et la file s'affichent tout de suite ; le reste se charge à l'ouverture.
+const SubmissionForm = lazy(() => import('./components/forms/SubmissionForm'));
+const MyRequestsView = lazy(() => import('./components/views/MyRequestsView'));
+const PricingView = lazy(() => import('./components/views/PricingView'));
+const GalleryView = lazy(() => import('./components/views/GalleryView'));
+const PrivacyView = lazy(() => import('./components/views/PrivacyView'));
+const OrderInfoView = lazy(() => import('./components/views/OrderInfoView'));
+const AdminView = lazy(() => import('./components/views/AdminView'));
+const RequestDiscussionModal = lazy(() => import('./components/modals/RequestDiscussionModal'));
+const EditRequestModal = lazy(() => import('./components/modals/EditRequestModal'));
+const SettingsModal = lazy(() => import('./components/modals/SettingsModal'));
+const CompleteModal = lazy(() => import('./components/modals/CompleteModal'));
+const QuoteModal = lazy(() => import('./components/modals/QuoteModal'));
+const PaymentModal = lazy(() => import('./components/modals/PaymentModal'));
+
+const LOCAL_ADMIN_KEY = 'impression3d_local_admin';
 
 export default function PrintQueueApp() {
   const auth = useAuth();
@@ -339,10 +341,15 @@ export default function PrintQueueApp() {
   };
 
   const handleReject = async (reason) => {
-    await updateRequest(rejectingId, { status: 'rejected', ownerNotes: reason });
-    notifyServerEvent(rejectingId, 'rejected');
-    setRejectingId(null);
-    showToast('Demande refusée');
+    try {
+      await updateRequest(rejectingId, { status: 'rejected', ownerNotes: reason });
+      notifyServerEvent(rejectingId, 'rejected');
+      setRejectingId(null);
+      showToast('Demande refusée');
+    } catch (e) {
+      console.error('Échec du refus :', e);
+      showToast('Impossible de refuser la demande. Réessaie.', 'error');
+    }
   };
 
   const remindQuote = async (id) => {
@@ -405,6 +412,7 @@ export default function PrintQueueApp() {
       />
 
       <main className="atelier-container py-8 sm:py-10">
+        <Suspense fallback={<p role="status" className="card p-8 text-center text-sm text-zinc-600">Chargement…</p>}>
         {tab === 'home' && <HomeView stats={stats} pausedUntil={pausedUntil} promotions={promotions} reviews={publicReviews} />}
         {tab === 'privacy' && <PrivacyView />}
         {tab === 'orderInfo' && <OrderInfoView />}
@@ -470,7 +478,6 @@ export default function PrintQueueApp() {
           <AdminGate auth={auth} canAdmin={canAdmin} whitelistEnabled={ADMIN_WHITELIST_ENABLED} onLocalUnlock={handleAdminToggle} />
         )}
         {tab === 'admin' && isAdmin && (
-          <Suspense fallback={<p role="status" className="card p-8 text-center text-sm text-zinc-600">Chargement de l’administration…</p>}>
           <AdminView
             section={adminSection}
             stats={stats}
@@ -496,8 +503,8 @@ export default function PrintQueueApp() {
             onReorder={reorderQueue}
             onReject={(id) => setRejectingId(id)}
           />
-          </Suspense>
         )}
+        </Suspense>
       </main>
 
       <Footer />
@@ -512,6 +519,7 @@ export default function PrintQueueApp() {
             setDiscussion({ id, role: 'requester' });
           }} />
       )}
+      <Suspense fallback={null}>
       {discussionRequest && (
         <RequestDiscussionModal key={discussionRequest.id} request={discussionRequest}
           role={discussion.role} onClose={() => setDiscussion(null)} />
@@ -527,6 +535,7 @@ export default function PrintQueueApp() {
               : 'Demande modifiée');
           }} />
       )}
+      </Suspense>
 
       {pinMode && (
         <PinModal

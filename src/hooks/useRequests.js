@@ -83,10 +83,11 @@ export function useRequests({ admin = false, ownerUid } = {}) {
   const updateRequest = useCallback((id, patch, expected) => {
     const next = { ...patch };
     // Au lancement d'une impression, on horodate le départ (sert à la barre
-    // de progression et au planning). On ne réécrit pas si déjà présent.
+    // de progression, au planning et aux statistiques). Une pièce remise en file
+    // puis relancée repart de zéro : son ancien départ ne compte plus.
     if (patch.status === 'printing') {
       const current = data.requests.find(r => r.id === id);
-      if (current && !current.printStartedAt) next.printStartedAt = Date.now();
+      if (current && current.status !== 'printing') next.printStartedAt = Date.now();
     }
     return storage.updateRequest(id, next, expected);
   }, [data.requests]);
@@ -109,14 +110,6 @@ export function useRequests({ admin = false, ownerUid } = {}) {
 
   const deleteRequest = useCallback(id => storage.deleteRequest(id), []);
   const issueInvoice = useCallback((id, seller) => storage.issueInvoice(id, seller), []);
-
-  const moveRequest = useCallback((id, direction) => {
-    const idx = data.requests.findIndex(r => r.id === id);
-    if (idx === -1) return;
-    const neighbour = data.requests[idx + direction];
-    if (!neighbour) return;
-    return storage.swapRequests(id, neighbour.id);
-  }, [data.requests]);
 
   const reorderQueue = useCallback(async (id, targetId, side) => {
     const move = planQueueMove(data.requests, id, targetId, side);
@@ -232,7 +225,6 @@ export function useRequests({ admin = false, ownerUid } = {}) {
     issueInvoice,
     cancelRequest,
     notifyServerEvent,
-    moveRequest,
     reorderQueue,
     addSpool,
     updateSpool,

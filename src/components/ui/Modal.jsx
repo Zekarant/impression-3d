@@ -1,6 +1,17 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export default function Modal({ onClose, children, size = 'md', labelledBy }) {
+  const panelRef = useRef(null);
+  // Lu au premier rendu, avant qu'un champ `autoFocus` ne prenne le focus.
+  const [opener] = useState(() => document.activeElement);
+
+  // Le focus entre dans la fenêtre à l'ouverture et revient au bouton d'origine à la fermeture.
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel.contains(document.activeElement)) panel.focus();
+    return () => opener?.focus?.();
+  }, [opener]);
+
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose?.();
     window.addEventListener('keydown', onKey);
@@ -20,10 +31,12 @@ export default function Modal({ onClose, children, size = 'md', labelledBy }) {
       onClick={(e) => e.target === e.currentTarget && onClose?.()}
     >
       <div
-        role={labelledBy ? 'dialog' : undefined}
-        aria-modal={labelledBy ? true : undefined}
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
         aria-labelledby={labelledBy}
-        className={`bg-white border border-zinc-200 rounded-2xl p-6 w-full max-h-full overflow-y-auto shadow-2xl shadow-zinc-900/20 ${maxW}`}
+        className={`bg-white border border-zinc-200 rounded-2xl p-6 w-full max-h-full overflow-y-auto shadow-2xl shadow-zinc-900/20 focus:outline-none ${maxW}`}
       >
         {children}
       </div>

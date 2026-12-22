@@ -6,10 +6,6 @@ const MAX_SIDE = 1600;
 const MAX_DATA_LENGTH = 800_000;
 export const JPEG_PREFIX = 'data:image/jpeg;base64,';
 
-export function prepareCompletionPhoto(file) {
-  return preparePhoto(file);
-}
-
 // Réduit une photo en JPEG (sans métadonnées) qui tient dans `maxLength` caractères.
 export async function preparePhoto(file, { maxSide = MAX_SIDE, maxLength = MAX_DATA_LENGTH } = {}) {
   if (!/^image\/(?:jpeg|png|webp|heic|heif|avif)$/.test(file.type)) {

@@ -128,14 +128,6 @@ export const localBackend = (() => {
       onChange([]);
       return () => {};
     },
-    swapRequests: (idA, idB) => mutate((s) => {
-      const requests = [...s.requests];
-      const a = requests.findIndex((r) => r.id === idA);
-      const b = requests.findIndex((r) => r.id === idB);
-      if (a === -1 || b === -1) return s;
-      [requests[a], requests[b]] = [requests[b], requests[a]];
-      return { ...s, requests };
-    }),
     reorderQueue: ({ expected, updates }) => mutate((s) => {
       const byId = new Map(s.requests.map(request => [request.id, request]));
       for (const entry of expected) assertQueueMoveRequest(byId.get(entry.id), entry);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Settings2, Euro, Tag } from 'lucide-react';
 import Modal from '../ui/Modal';
 import Field from '../ui/Field';
@@ -9,6 +9,7 @@ import { uid } from '../../lib/utils';
 import PromotionSettings from './PromotionSettings';
 
 export default function SettingsModal({ currentPricing, onSave, onClose }) {
+  const titleId = useId();
   const [tab, setTab] = useState('pricing');
   const [pricing, setPricing] = useState({ ...DEFAULT_PRICING, ...(currentPricing || {}) });
   const [promotions, setPromotions] = useState(() => configuredPromotions(currentPricing)
@@ -39,11 +40,11 @@ export default function SettingsModal({ currentPricing, onSave, onClose }) {
   };
 
   return (
-    <Modal onClose={onClose} size="lg">
+    <Modal onClose={saving ? undefined : onClose} size="lg" labelledBy={titleId}>
       <div className="flex items-center gap-2 text-sm font-medium text-zinc-700 mb-2">
         <Settings2 className="w-3.5 h-3.5" aria-hidden="true" /> Paramètres
       </div>
-      <h3 className="text-2xl font-semibold tracking-tight text-zinc-900 mb-4">Configuration</h3>
+      <h3 id={titleId} className="text-2xl font-semibold tracking-tight text-zinc-900 mb-4">Configuration</h3>
 
       {/* Onglets */}
       <div className="flex flex-wrap gap-1 mb-5 border-b border-zinc-200">

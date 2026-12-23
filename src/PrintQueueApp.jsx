@@ -220,7 +220,7 @@ export default function PrintQueueApp() {
     }
   };
 
-  const savePayment = async (method) => {
+  const savePayment = async (method, address) => {
     const patch = paymentPatch(paymentSource, method);
     await updateRequest(paymentSource.id, patch, paymentSource);
     setPaymentSource(null);
@@ -229,7 +229,7 @@ export default function PrintQueueApp() {
       return;
     }
     try {
-      const invoice = await issueInvoice(paymentSource.id, seller);
+      const invoice = await issueInvoice(paymentSource.id, seller, address);
       showToast(invoice ? `Paiement enregistré · facture ${invoice.number}` : 'Paiement enregistré');
     } catch (e) {
       console.error('Échec de la facture:', e);
@@ -334,7 +334,9 @@ export default function PrintQueueApp() {
       showToast('Demande supprimée');
     } catch (error) {
       console.warn('Suppression de la demande incomplète', error);
-      showToast('Suppression incomplète. Tu peux reprendre le nettoyage dans l’historique.', 'error');
+      if (error.code === 'invoice-locked') setConfirmDeleteId(null);
+      showToast(error.code === 'invoice-locked' ? error.message
+        : 'Suppression incomplète. Tu peux reprendre le nettoyage dans l’historique.', 'error');
     } finally {
       setDeletingRequest(false);
     }

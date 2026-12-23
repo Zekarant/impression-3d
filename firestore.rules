@@ -106,12 +106,22 @@ service cloud.firestore {
             && !exists(/databases/$(database)/documents/config/migration)));
     }
 
+    // Une facture émise se conserve 10 ans après la fin de l'année d'émission.
+    // Même limite que invoiceLocked() dans src/lib/retention.js.
+    function invoiceLocked(d) {
+      let invoice = d.get('invoice', null);
+      return invoice != null && !(invoice is map && invoice.get('issuedAt', null) is number
+        && request.time.year() >= timestamp.value(int(invoice.issuedAt)).year() + 11);
+    }
+
     function adminCanUpdateRequest() {
       let before = resource.data;
       let after = request.resource.data;
       let fields = after.diff(before).affectedKeys();
       return isAdmin()
         && !fields.hasAny(['quote', 'estimate', 'quotedAt', 'quoteAcceptance'])
+        && (!fields.hasAny(['invoice']) || before.get('invoice', null) == null)
+        && (after.get('retentionCleanup', null) != 'request' || !invoiceLocked(before))
         && validPaymentChange(before, after)
         && (after.status != 'quoted' || before.status == 'quoted')
         && (!fields.hasAny(['quantity']) || (before.status == 'pending' && validQuantity(after.quantity)));
@@ -390,7 +400,7 @@ service cloud.firestore {
         && matchesQueueEntry(getAfter(queuePath(requestId)).data, request.resource.data))
         || isRequesterMessageUpdate(requestId))
         && hasStatusAudit(requestId) && validBatchProgress() && canUpdateDuringCleanup();
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() && !invoiceLocked(resource.data);
 
       match /statusHistory/{entryId} {
         allow read: if isAdmin();

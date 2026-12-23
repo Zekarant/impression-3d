@@ -8,9 +8,13 @@
 // Les textes sont figés dans chaque devis envoyé (`quote.order`) : le client garde
 // les conditions en vigueur au moment de sa commande.
 
+import { LEGAL_GUARANTEE, LEGAL_GUARANTEE_TITLE } from '../constants/legal-guarantee.js';
+
 const clean = value => String(value ?? '').trim().replace(/\r\n/g, '\n');
 
 export const DEFAULT_SITE_HOST = 'Vercel Inc., 440 N Barranca Ave #4133, Covina, CA 91723, États-Unis (vercel.com)';
+// Référence admise jusqu'au 30 juin 2028 (BOFiP, BOI-RES-TVA-000253). Elle doit devenir
+// l'article L. 233-3 du CIBS : à changer quand le libellé officiel sera publié.
 export const VAT_NOTICE = 'TVA non applicable, art. 293 B du CGI';
 export const QUOTE_VALIDITY_DAYS = 30;
 
@@ -37,6 +41,7 @@ export function sellerFromEnv(env = {}) {
     name: clean(env.VITE_SELLER_NAME),
     siret,
     address: clean(env.VITE_SELLER_ADDRESS),
+    phone: clean(env.VITE_SELLER_PHONE),
     email: clean(env.VITE_SELLER_EMAIL),
     mediator: clean(env.VITE_SELLER_MEDIATOR),
     host: clean(env.VITE_SITE_HOST) || DEFAULT_SITE_HOST,
@@ -53,6 +58,7 @@ export function sellerLines(seller) {
       `${seller.name || 'Vendeur'} EI (entrepreneur individuel, micro-entreprise)`,
       `SIRET : ${seller.siret}`,
       seller.address && `Adresse : ${seller.address}`,
+      seller.phone && `Téléphone : ${seller.phone}`,
       seller.email && `Contact : ${seller.email}`,
       VAT_NOTICE,
     ].filter(Boolean);
@@ -67,7 +73,7 @@ export function sellerNotice(seller) {
   return sellerLines(seller).join('\n');
 }
 
-// Conditions de vente, en sections { title, paragraphs }.
+// Conditions de vente, en sections { title, paragraphs, boxed }.
 export function buildTerms(seller) {
   const pro = seller.professional;
   const contact = seller.email ? ` ou à ${seller.email}` : '';
@@ -136,13 +142,14 @@ export function buildTerms(seller) {
       title: 'Garanties',
       paragraphs: pro ? [
         'Tu bénéficies de la garantie légale de conformité pendant 2 ans à compter de la remise (articles L217-3 et suivants du Code de la consommation). Si la pièce ne correspond pas au devis ou présente un défaut, je la réimprime ou, si ce n’est pas possible, je te rembourse. Tu n’as pas à prouver que le défaut existait à la remise.',
-        'Tu bénéficies aussi de la garantie des vices cachés (articles 1641 et suivants du Code civil).',
+        'Tu bénéficies aussi de la garantie des vices cachés (articles 1641 et suivants du Code civil). L’encadré ci-dessous détaille tous tes droits.',
         'Ces garanties ne couvrent pas l’usure normale, une mauvaise utilisation ou les limites décrites dans « Fabrication et usage des pièces ».',
       ] : [
         'Tu bénéficies de la garantie des vices cachés (articles 1641 et suivants du Code civil). En plus, si la pièce présente un défaut d’impression, je la réimprime gratuitement.',
         'Cela ne couvre pas l’usure normale, une mauvaise utilisation ou les limites décrites dans « Fabrication et usage des pièces ».',
       ],
     },
+    ...(pro ? [{ title: LEGAL_GUARANTEE_TITLE, paragraphs: LEGAL_GUARANTEE, boxed: true }] : []),
     {
       title: 'Réclamations',
       paragraphs: [

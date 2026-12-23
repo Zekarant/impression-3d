@@ -123,6 +123,51 @@ describe('conservation des demandes', () => {
   });
 });
 
+describe('demandes facturées', () => {
+  const invoice = (year) => ({ number: `F-${year}-001`, issuedAt: Date.UTC(year, 5, 1), amount: 5 });
+  const seedInvoiced = (year, over = {}) => seedRequest({ status: 'picked_up', paid: true, paidAmount: 5, invoice: invoice(year), ...over });
+  const thisYear = new Date().getUTCFullYear();
+
+  it('refuse leur suppression pendant 10 ans sans rien effacer', async () => {
+    await seedInvoiced(thisYear);
+    await seed(db => setDoc(doc(db, 'requests', 'r1', 'messages', 'm1'), { role: 'owner', text: 'message' }));
+    const owner = admin();
+    stockContext.db = owner;
+    await expect(storage.deleteRequest('r1')).rejects.toMatchObject({ code: 'invoice-locked' });
+    await assertFails(updateDoc(doc(owner, 'requests', 'r1'), { retentionCleanup: 'request' }));
+    await assertFails(deleteDoc(doc(owner, 'requests', 'r1')));
+    expect((await getDoc(doc(owner, 'requests', 'r1', 'messages', 'm1'))).exists()).toBe(true);
+  });
+
+  it('refuse de modifier ou retirer une facture émise', async () => {
+    await seedInvoiced(thisYear);
+    const ref = doc(admin(), 'requests', 'r1');
+    await assertFails(updateDoc(ref, { 'invoice.amount': 1 }));
+    await assertFails(updateDoc(ref, { invoice: null }));
+    await assertSucceeds(updateDoc(ref, { ownerNotes: 'note' }));
+  });
+
+  it('autorise la suppression une fois le délai passé', async () => {
+    await seedInvoiced(thisYear - 11);
+    stockContext.db = admin();
+    await assertSucceeds(storage.deleteRequest('r1'));
+  });
+
+  it('émet une facture complète, une seule fois', async () => {
+    await seedRequest({ status: 'picked_up', paid: true, paidAmount: 5, paidAt: Date.now(), paymentMethod: 'cash' });
+    stockContext.db = admin();
+    const seller = { professional: true, siret: '12345678900012', name: 'Test' };
+    const issued = await storage.issueInvoice('r1', seller, '1 rue X');
+    expect(issued).toMatchObject({ customerAddress: '1 rue X', paymentMethod: 'cash', amount: 5 });
+    expect(await storage.issueInvoice('r1', seller, 'autre adresse')).toEqual(issued);
+  });
+
+  it('laisse émettre la première facture', async () => {
+    await seedRequest({ status: 'picked_up', paid: true, paidAmount: 5 });
+    await assertSucceeds(updateDoc(doc(admin(), 'requests', 'r1'), { invoice: invoice(thisYear) }));
+  });
+});
+
 describe('suivi des notifications', () => {
   const delivery = (db, id = 'r1') => doc(db, 'requests', id, 'notificationDelivery', 'ready_email');
   const record = {

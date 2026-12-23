@@ -6,6 +6,21 @@ function timestamp(value) {
   return Number.isFinite(ms) && ms > 0 && ms < 4_102_444_800_000 ? ms : null;
 }
 
+// Une facture se conserve 10 ans à compter de la clôture de l'exercice (31 décembre).
+// Même limite que invoiceLocked() dans firestore.rules.
+const invoiceKeptUntil = issuedAt => Date.UTC(new Date(issuedAt).getUTCFullYear() + 11, 0, 1);
+
+export function invoiceLocked(request, now = Date.now()) {
+  if (!request.invoice) return false;
+  const issuedAt = timestamp(request.invoice.issuedAt);
+  return issuedAt === null || now < invoiceKeptUntil(issuedAt);
+}
+
+export function assertInvoiceUnlocked(request) {
+  if (!invoiceLocked(request)) return;
+  throw Object.assign(new Error('Cette demande porte une facture à conserver 10 ans.'), { code: 'invoice-locked' });
+}
+
 export function retentionDecision(request, audit, now = Date.now()) {
   if (request.retentionCleanup) return { action: request.retentionCleanup, dueAt: now, retry: true };
 
@@ -26,12 +41,13 @@ export function retentionDecision(request, audit, now = Date.now()) {
 
   // Une demande facturée garde sa facture 10 ans (obligation comptable) ;
   // ses détails (fichier, lien, messages) sont purgés comme les autres.
-  const years = request.invoice ? 10 : 1;
   const anniversary = new Date(closedAt);
   const month = anniversary.getUTCMonth();
-  anniversary.setUTCFullYear(anniversary.getUTCFullYear() + years);
+  anniversary.setUTCFullYear(anniversary.getUTCFullYear() + 1);
   if (anniversary.getUTCMonth() !== month) anniversary.setUTCDate(0);
-  const expiresAt = anniversary.getTime();
+  const expiresAt = request.invoice
+    ? invoiceKeptUntil(timestamp(request.invoice.issuedAt) ?? closedAt)
+    : anniversary.getTime();
   if (now >= expiresAt || request.detailsPurgedAt) return { action: 'request', dueAt: expiresAt };
   return { action: 'details', dueAt: closedAt + 90 * DAY_MS };
 }

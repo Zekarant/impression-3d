@@ -359,12 +359,14 @@ Renseigne ces valeurs publiques dans Vercel pour le build de production, puis re
 
 Dans **Admin → Historique → Conservation des données**, clique sur **Vérifier les échéances** lors de tes revues régulières. Publie les règles Firestore de cette version avant d’utiliser les actions de nettoyage.
 
-- Après 90 jours, le nettoyage des demandes récupérées supprime le modèle, le lien, la photo privée et la discussion. Le résumé et le reçu éventuel restent accessibles pendant 12 mois après le retrait. Une demande facturée est gardée 10 ans, la durée de conservation des factures.
+- Après 90 jours, le nettoyage des demandes récupérées supprime le modèle, le lien, la photo privée et la discussion. Le résumé et le reçu éventuel restent accessibles pendant 12 mois après le retrait. Une demande facturée est gardée 10 ans à compter de la fin de l’année d’émission de la facture.
 - Les demandes refusées ou annulées sont signalées après 90 jours sans échange depuis leur clôture. Les demandes en attente ou les devis sans réponse sont signalés pour une vérification manuelle. Si une ancienne demande n’a pas de date de clôture fiable, vérifie-la dans l’historique avant toute suppression.
 - Avant de supprimer une demande complète, archive séparément le justificatif que tu dois conserver. La suppression retire aussi la demande des statistiques et de l’export CSV. Une opération interrompue peut être reprise depuis cette section.
 - **Admin → Historique → Fichiers inutilisés** liste les pièces jointes qui ne sont plus rattachées à une demande, par exemple après le remplacement d’un modèle. Le rattachement est revérifié juste avant chaque suppression, qui est définitive.
 - Pour une demande de retrait d’une photo publique, supprime sa copie dans **Admin → Galerie**. Pour un commentaire public, ouvre le retour de la demande dans **Admin → Historique** et masque l’avis.
 - Pour une demande d’accès, de correction ou d’effacement, vérifie l’identité de la personne avant de traiter les données de son compte. Pour une clôture de compte, vérifie séparément le profil `users`, les abonnements `pushSubscriptions` et le compte Firebase Authentication depuis les consoles administratives. Ces éléments sont distincts des dossiers d’impression.
+
+> ⚠️ Toute variable `VITE_*` lue par le code devient publique dans le JavaScript du site. N’y mets jamais de secret, et lis chaque variable par son nom : `{ ...import.meta.env }` les publierait toutes (vérifié par `src/lib/public-env.test.js`).
 
 ## Vendeur, conditions de vente et factures
 
@@ -376,11 +378,13 @@ La page **Modalités de commande** affiche les conditions de vente et les mentio
 | `VITE_SELLER_EMAIL` | Adresse de contact publique |
 | `VITE_SELLER_SIRET` | Vide tant qu’il n’y a pas de micro-entreprise |
 | `VITE_SELLER_ADDRESS` | Adresse publique, obligatoire avec un SIRET (une domiciliation convient) |
+| `VITE_SELLER_PHONE` | Téléphone public, attendu dans les mentions légales avec un SIRET |
 | `VITE_SELLER_MEDIATOR` | Médiateur de la consommation, obligatoire avec un SIRET |
-| `VITE_SITE_HOST` | Hébergeur affiché dans les mentions légales (Vercel par défaut) |
+| `VITE_SITE_HOST` | Hébergeur affiché dans les mentions légales : nom, adresse et téléphone (Vercel par défaut, sans téléphone) |
 
 - **Sans SIRET** : ventes occasionnelles entre particuliers. Le client reçoit un reçu.
-- **Avec SIRET** : les conditions ajoutent la garantie légale de conformité et l’exclusion de la rétractation pour les pièces sur mesure. À l’enregistrement d’un paiement, une facture numérotée est émise (`F-2027-001`…, compteur `config/invoicing`) et figée sur la demande. Le client la télécharge dans **Mes demandes**.
+- **Avec SIRET** : les conditions ajoutent la garantie légale de conformité, l’encadré réglementaire de l’article D211-2 (`src/constants/legal-guarantee.js`, à ne pas reformuler) et l’exclusion de la rétractation pour les pièces sur mesure. À l’enregistrement d’un paiement, une facture numérotée est émise (`F-2027-001`…, compteur `config/invoicing`) et figée sur la demande. Le client la télécharge dans **Mes demandes**. La fenêtre de paiement demande l’adresse du client, qu’un particulier peut refuser de donner. La facture reprend aussi la date de la vente, le prix unitaire, le paiement et les conditions de règlement (`PAYMENT_TERMS` dans `src/lib/invoices.js`).
+- **Conservation des factures** : une facture émise ne peut plus être modifiée, et sa demande ne peut pas être supprimée avant 10 ans à compter de la fin de l’année d’émission. Les règles Firestore l’imposent : publie-les avec cette version.
 - **Livre des recettes** : **Admin → Historique → Livre des recettes** exporte un encaissement par ligne, trié par date de paiement.
 - **Droits sur le modèle** : avant un devis payant, le propriétaire indique la licence du modèle dans la fenêtre du devis. Un modèle dont la vente est interdite bloque l’envoi. L’auteur à citer apparaît sur le devis et la facture.
 

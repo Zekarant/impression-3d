@@ -135,6 +135,20 @@ describe('facture PDF', () => {
     expect(contents).toContain('F-2027-004');
     expect(contents).toContain('SIRET : 12345678900012');
     expect(contents).toContain('TVA non applicable, art. 293 B du CGI');
+    expect(contents).toContain('1,29');
+    expect(contents).not.toContain('arrondi');
+    expect(contents).not.toContain('Adresse non communiqu');
+
+    const complete = { ...invoiced, paymentMethod: 'transfer', invoice: {
+      ...invoiced.invoice, amount: 4, customerAddress: '1 rue des Tests\n42000 Saint-Étienne',
+      soldAt: Date.parse('2027-03-01T10:00:00Z'), paidAt: invoiced.paidAt, paymentMethod: 'cash', paymentTerms: 'Escompte : néant.',
+    } };
+    const text = createInvoicePdf(complete).internal.pages.flat().join('\n');
+    for (const part of ['1 rue des Tests', '1 mars 2027', '2 mars 2027', 'arrondi', 'Escompte']) expect(text).toContain(part);
+    // Changer le mode de paiement après coup ne modifie pas la facture.
+    expect(text).not.toContain('Virement');
+    const refused = { ...complete, invoice: { ...complete.invoice, customerAddress: null } };
+    expect(createInvoicePdf(refused).internal.pages.flat().join('\n')).toContain('Adresse non communiqu');
     expect(invoicePdfFilename(invoiced)).toBe('facture-F-2027-004.pdf');
     expect(() => createInvoicePdf(request)).toThrow('Facture indisponible');
   });

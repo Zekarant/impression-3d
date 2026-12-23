@@ -9,7 +9,7 @@ import { buildPrintOutcome } from '../print-outcome';
 import { findPreviousPrintRecipe, updatePrintRecipe } from '../print-recipe';
 import { assertQueueMoveRequest } from '../queue-order';
 import { assertRequestVersion, requestEditPatch } from '../request-edits';
-import { retentionDecision } from '../retention';
+import { assertInvoiceUnlocked, retentionDecision } from '../retention';
 import { assertQueueCanStart, publicQueueFields } from '../schedule';
 import { computeRefunds } from '../spools';
 import { statusAuditEntry } from '../status-audit';
@@ -104,6 +104,7 @@ async function cleanupCloudRequest(id, action, checkDeadline) {
     const snapshot = await transaction.get(ref);
     if (!snapshot.exists()) return null;
     const current = { ...snapshot.data(), id };
+    if (action === 'request') assertInvoiceUnlocked(current);
     if (current.retentionCleanup) {
       if (current.retentionCleanup !== action) throw new Error('Termine d’abord le nettoyage déjà commencé.');
       return current;
@@ -195,7 +196,7 @@ export const firestoreRequests = {
 
   // Numéro et contenu écrits dans la même transaction que le compteur : deux
   // paiements simultanés ne peuvent pas recevoir le même numéro.
-  issueInvoice(id, seller) {
+  issueInvoice(id, seller, address) {
     return runTransaction(db, async transaction => {
       const ref = requestRef(id);
       const counterRef = doc(db, 'config', INVOICE_COUNTER_DOC);
@@ -204,7 +205,7 @@ export const firestoreRequests = {
       if (!current) throw new Error('Demande introuvable.');
       if (current.invoice) return current.invoice;
       if (!canIssueInvoice(current, seller)) return null;
-      const next = nextInvoice(counter, current, seller);
+      const next = nextInvoice(counter, current, seller, Date.now(), address);
       transaction.set(counterRef, next.counter);
       transaction.update(ref, { invoice: next.invoice });
       return next.invoice;

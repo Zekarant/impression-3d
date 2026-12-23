@@ -24,8 +24,8 @@ export default function OrderInfoView() {
         )}
         <section className="space-y-5">
           <h2 className={heading}>Conditions de vente</h2>
-          {termsSections.map(({ title, paragraphs }) => (
-            <div key={title} className="space-y-2">
+          {termsSections.map(({ title, paragraphs, boxed }) => (
+            <div key={title} className={boxed ? 'space-y-2 rounded-xl border-2 border-stone-400 p-4' : 'space-y-2'}>
               <h3 className="font-semibold text-stone-900">{title}</h3>
               {paragraphs.map(text => <p key={text} className="break-words">{text}</p>)}
             </div>

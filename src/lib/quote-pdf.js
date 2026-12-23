@@ -5,6 +5,7 @@ import { formatPickupDate, officialQuote, PAYMENT_TIMING, PICKUP_METHOD, quoteAc
 import { formatDate, formatEuros } from './utils.js';
 import { paidAmount, paymentMethodLabel } from './payments.js';
 import { quoteValidUntil } from './terms.js';
+import { LEGAL_GUARANTEE_TITLE } from '../constants/legal-guarantee.js';
 
 const MARGIN = 17;
 const INK = '#21192f';
@@ -71,12 +72,19 @@ function createRequestPdf(request, { receipt = false, invoice = null, total }) {
     header(false);
   }
 
+  // Encadré qui peut courir sur plusieurs pages : chaque ligne trace ses deux bords.
+  let framed = false;
+  const frameEdge = top => pdf.setDrawColor(INK).setLineWidth(0.3).line(MARGIN - 4, top, right + 4, top);
+  const frameSides = step => pdf.setDrawColor(INK).setLineWidth(0.3)
+    .line(MARGIN - 4, y - step + 1.8, MARGIN - 4, y + 1.8).line(right + 4, y - step + 1.8, right + 4, y + 1.8);
+
   function paragraph(value, size = 10, color = MUTED, font = 'normal', step = 5.2) {
     style(size, color, font);
     for (const line of pdf.splitTextToSize(pdfText(value), contentWidth)) {
       reserve(step);
       style(size, color, font);
       pdf.text(line, MARGIN, y);
+      if (framed) frameSides(step);
       y += step;
     }
   }
@@ -153,18 +161,29 @@ function createRequestPdf(request, { receipt = false, invoice = null, total }) {
   if (invoice) {
     paragraph(`Facture n° ${invoice.number}`, 18, INK, 'bold', 8);
     paragraph(`Émise le ${longDate(invoice.issuedAt)}`);
+    if (invoice.soldAt) paragraph(`Date de la vente : ${longDate(invoice.soldAt)}`);
     if (request.id) paragraph(`Référence de la commande : ${request.id}`);
     y += 6;
     if (invoice.seller) block('Vendeur', invoice.seller);
-    if (invoice.customer) block('Client', invoice.customer);
-    table('Désignation', 'Montant', [{
-      label: `${invoice.designation.replace(/\n/g, ' · ')} · Quantité : ${invoice.quantity}`,
+    // Les factures d'avant l'ajout de l'adresse n'ont pas ce champ.
+    const address = invoice.customerAddress === null ? 'Adresse non communiquée, à la demande du client' : invoice.customerAddress;
+    if (invoice.customer) block('Client', [invoice.customer, address].filter(Boolean).join('\n'));
+    const exactUnitPrice = Number.isInteger(Math.round(invoice.amount * 100) / invoice.quantity);
+    const unitPrice = `${formatEuros(invoice.amount / invoice.quantity)}${exactUnitPrice ? '' : ' (arrondi)'}`;
+    table('Désignation', 'Montant HT', [{
+      label: `${invoice.designation.replace(/\n/g, ' · ')} · Quantité : ${invoice.quantity} · Prix unitaire HT : ${unitPrice}`,
       value: formatEuros(invoice.amount),
     }]);
-    totalBox('Total payé', invoice.amount);
-    const paidOn = Number.isFinite(request.paidAt) && request.paidAt > 0 ? ` le ${longDate(request.paidAt)}` : '';
-    paragraph(`Payée${paidOn} · ${paymentMethodLabel(request.paymentMethod) ?? 'mode non renseigné'}`, 11, INK);
+    totalBox('Total HT, payé', invoice.amount);
+    // Paiement figé à l'émission, sauf sur les premières factures.
+    const { paidAt, paymentMethod } = 'paidAt' in invoice ? invoice : request;
+    const paidOn = Number.isFinite(paidAt) && paidAt > 0 ? ` le ${longDate(paidAt)}` : '';
+    paragraph(`Payée${paidOn} · ${paymentMethodLabel(paymentMethod) ?? 'mode non renseigné'}`, 11, INK);
     paragraph(invoice.vatNotice, 11, INK, 'bold');
+    if (invoice.paymentTerms) {
+      y += 3;
+      paragraph(invoice.paymentTerms, 9, MUTED, 'normal', 4.6);
+    }
     return finish();
   }
 
@@ -230,14 +249,29 @@ function createRequestPdf(request, { receipt = false, invoice = null, total }) {
     y += 2;
     // termsText écrit les titres de section en capitales : on les met en gras.
     const isHeading = line => /\p{Lu}/u.test(line) && line === line.toLocaleUpperCase('fr-FR');
+    const boxHeading = LEGAL_GUARANTEE_TITLE.toUpperCase();
+    const closeFrame = () => {
+      if (!framed) return;
+      framed = false;
+      frameEdge(y - 5.2 + 1.8);
+      y += 5.2;
+    };
     for (const line of order.terms.split('\n')) {
       if (isHeading(line)) {
+        closeFrame();
         reserve(16);
+        if (line === boxHeading) {
+          framed = true;
+          frameEdge(y - 3.4);
+          y += 2;
+          frameSides(7.2);
+        }
         paragraph(line, 10.5, INK, 'bold');
-      } else {
+      } else if (line || !framed) {
         paragraph(line);
       }
     }
+    closeFrame();
   }
 
   return finish();

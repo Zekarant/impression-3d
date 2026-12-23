@@ -109,7 +109,7 @@ export function useRequests({ admin = false, ownerUid } = {}) {
   const cancelRequest = useCallback((id) => storage.updateRequest(id, { status: 'cancelled' }), []);
 
   const deleteRequest = useCallback(id => storage.deleteRequest(id), []);
-  const issueInvoice = useCallback((id, seller) => storage.issueInvoice(id, seller), []);
+  const issueInvoice = useCallback((id, seller, address) => storage.issueInvoice(id, seller, address), []);
 
   const reorderQueue = useCallback(async (id, targetId, side) => {
     const move = planQueueMove(data.requests, id, targetId, side);

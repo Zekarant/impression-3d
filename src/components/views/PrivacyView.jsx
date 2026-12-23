@@ -17,9 +17,18 @@ export default function PrivacyView() {
         </section>
         <section className="space-y-2">
           <h2 className="atelier-display text-xl font-semibold text-stone-900">Quelles données et pourquoi ?</h2>
-          <p>Quand tu te connectes avec Google, le site utilise ton identifiant de compte, ton nom et ton adresse e-mail. Le formulaire précise les informations nécessaires pour envoyer ta demande. Le suivi peut aussi contenir tes messages, le devis, le mode de paiement et une photo de la pièce.</p>
+          <p>Quand tu te connectes avec Google, le site utilise ton identifiant de compte, ton nom, ton adresse e-mail et ta photo de profil. Le formulaire précise les informations nécessaires pour envoyer ta demande. Le suivi peut aussi contenir tes messages, le devis, le mode de paiement et une photo de la pièce. Ton adresse postale peut t’être demandée au paiement, uniquement pour la facture. Si tu es un particulier, tu peux refuser de la donner.</p>
           <p>Les informations que tu fournis, y compris le fichier ou le lien si tu en ajoutes un, servent à préparer le devis à ta demande puis, si tu l’acceptes, à réaliser l’impression et organiser la remise. Les notifications de suivi apparaissent dans l’application. Les notifications push sont facultatives et se désactivent dans « Mes demandes ».</p>
           <p>Tu peux laisser un avis après le retrait. La note est affichée sur l’accueil sans ton nom. Ton accord est demandé séparément pour publier ton commentaire ou ajouter la photo de ta pièce à la galerie.</p>
+        </section>
+        <section className="space-y-2">
+          <h2 className="atelier-display text-xl font-semibold text-stone-900">Sur quelle base légale ?</h2>
+          <ul className="list-disc space-y-1 pl-5">
+            <li><strong>Le contrat</strong> : ton compte, ta demande, le devis, l’impression, la remise et nos échanges. Sans ton nom, ton compte et la description de la pièce, je ne peux pas traiter ta demande.</li>
+            <li><strong>Une obligation légale</strong> : les factures et la comptabilité.</li>
+            <li><strong>Ton accord</strong>, que tu peux retirer à tout moment : la publication de ton commentaire ou de la photo de ta pièce, et les notifications push.</li>
+            <li><strong>L’intérêt légitime</strong> : la sécurité du site, le suivi de l’activité et l’affichage de ta note sans ton nom.</li>
+          </ul>
         </section>
         <section className="space-y-2">
           <h2 className="atelier-display text-xl font-semibold text-stone-900">Qui peut voir tes données ?</h2>
@@ -31,6 +40,7 @@ export default function PrivacyView() {
         <section className="space-y-2">
           <h2 className="atelier-display text-xl font-semibold text-stone-900">Combien de temps ?</h2>
           <p className="whitespace-pre-line">{retention || 'Le suivi de ta demande reste accessible dans ton historique après le retrait. Tu peux demander la suppression de tes données. Certains justificatifs peuvent devoir être conservés pour respecter une obligation légale.'}</p>
+          <p>Ton profil de connexion (nom, adresse e-mail, photo Google et date de dernière visite) est conservé tant que ton compte existe. Tu peux demander sa suppression à tout moment.</p>
         </section>
         <section className="space-y-2">
           <h2 className="atelier-display text-xl font-semibold text-stone-900">Tes droits</h2>
